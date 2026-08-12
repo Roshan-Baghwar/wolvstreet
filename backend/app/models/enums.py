@@ -1,0 +1,33 @@
+from enum import Enum
+
+
+class EnrollmentStatus(str, Enum):
+    PENDING = "pending"          # created, awaiting legal consent + payment
+    ACTIVE = "active"            # consent signed, fee paid, in training
+    COMPLETED = "completed"      # finished the 3-month program
+    WITHDRAWN = "withdrawn"      # dropped out
+
+
+class PaymentStatus(str, Enum):
+    PENDING = "pending"
+    PAID = "paid"
+    FAILED = "failed"
+    REFUNDED = "refunded"        # the discretionary fee-return, if the student clears both test phases
+
+
+class ConsentDocumentType(str, Enum):
+    ENROLLMENT_AGREEMENT = "enrollment_agreement"
+    RISK_DISCLOSURE = "risk_disclosure"
+    EVALUATION_TERMS = "evaluation_terms"   # spells out: performance-contingent opportunity, not a guarantee
+
+
+class EvaluationPhase(str, Enum):
+    PART_1_EVALUATION = "part_1_evaluation"          # passes the prop firm's rules-based evaluation
+    PART_2_FUNDED_DISCIPLINE = "part_2_funded_discipline"  # trades the funded account with discipline to a payout
+
+
+class EvaluationStatus(str, Enum):
+    NOT_STARTED = "not_started"
+    IN_PROGRESS = "in_progress"
+    PASSED = "passed"
+    FAILED = "failed"

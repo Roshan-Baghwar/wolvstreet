@@ -1,12 +1,26 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlmodel import SQLModel, create_engine
 
+from app import models  # noqa: F401 — imported so its tables register with SQLModel.metadata
 from app.api.routes import health, waitlist
 from app.core.config import get_settings
 
 settings = get_settings()
+engine = create_engine(settings.DATABASE_URL, echo=False)
 
-app = FastAPI(title=settings.APP_NAME)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Creates tables on startup if they don't exist yet. Fine for dev;
+    # switch to a real migration tool (Alembic) before production.
+    SQLModel.metadata.create_all(engine)
+    yield
+
+
+app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
