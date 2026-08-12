@@ -18,6 +18,12 @@ class Settings(BaseSettings):
     # Database (fill in when you're ready to add persistence)
     DATABASE_URL: str = "sqlite:///./wolvstreet.db"
 
+    # Admin auth — CHANGE JWT_SECRET_KEY in production. Generate with:
+    # python3 -c "import secrets; print(secrets.token_hex(32))"
+    JWT_SECRET_KEY: str = "dev-only-insecure-secret-change-me"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 12  # 12 hours
+
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
