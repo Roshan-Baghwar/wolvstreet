@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
 
     # Comma-separated list of allowed origins for CORS, e.g. "http://localhost:5173,https://wolvstreet.com"
-    CORS_ORIGINS: str = "http://localhost:5173"
+    CORS_ORIGINS: str = "http://localhost:5173,http://localhost:5174"
 
     # Database (fill in when you're ready to add persistence)
     DATABASE_URL: str = "sqlite:///./wolvstreet.db"
