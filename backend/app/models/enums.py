@@ -31,3 +31,8 @@ class EvaluationStatus(str, Enum):
     IN_PROGRESS = "in_progress"
     PASSED = "passed"
     FAILED = "failed"
+
+
+class PaymentSource(str, Enum):
+    MANUAL = "manual"
+    GATEWAY_LINK = "gateway_link"

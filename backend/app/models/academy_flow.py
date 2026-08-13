@@ -31,8 +31,13 @@ class Payment(SQLModel, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     enrollment_id: uuid.UUID = Field(foreign_key="enrollment.id", index=True)
     amount: Decimal
+    currency: str = Field(default="INR")
     status: PaymentStatus = Field(default=PaymentStatus.PENDING)
-    gateway_ref: Optional[str] = None   # reference id from the payment gateway
+    source: PaymentSource = Field(default=PaymentSource.MANUAL)
+    gateway_ref: Optional[str] = None
+    gateway_order_id: Optional[str] = None
+    gateway_payment_id: Optional[str] = None
+    consent_warning: bool = Field(default=False)
     paid_at: Optional[datetime] = None
 
 

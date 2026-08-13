@@ -5,7 +5,7 @@ from typing import Optional
 
 from pydantic import BaseModel
 
-from app.models.enums import PaymentStatus
+from app.models.enums import PaymentSource, PaymentStatus
 
 
 class PaymentCreateRequest(BaseModel):
@@ -17,8 +17,13 @@ class PaymentResponse(BaseModel):
     id: uuid.UUID
     enrollment_id: uuid.UUID
     amount: Decimal
+    currency: str
     status: PaymentStatus
+    source: PaymentSource
     gateway_ref: Optional[str] = None
+    gateway_order_id: Optional[str] = None
+    gateway_payment_id: Optional[str] = None
+    consent_warning: bool
     paid_at: Optional[datetime] = None
 
 

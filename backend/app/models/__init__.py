@@ -8,6 +8,7 @@ from app.models.enums import (
     EvaluationPhase,
     EvaluationStatus,
     PaymentStatus,
+    PaymentSource,
 )
 
 __all__ = [
@@ -24,4 +25,5 @@ __all__ = [
     "EvaluationPhase",
     "EvaluationStatus",
     "AdminUser",
+    "PaymentSource",
 ]
