@@ -1,5 +1,6 @@
 from typing import List
 
+from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
@@ -39,7 +40,7 @@ def list_students(
 
 @router.get("/{student_id}", response_model=StudentResponse)
 def get_student(
-    student_id: str,
+    student_id: UUID,
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> Student:

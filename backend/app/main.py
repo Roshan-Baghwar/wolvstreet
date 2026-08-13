@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import SQLModel, create_engine
 
 from app import models  # noqa: F401 — imported so its tables register with SQLModel.metadata
-from app.api.routes import health, waitlist, auth, cohorts, students
+from app.api.routes import health, waitlist, auth, cohorts, students, enrollments
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -35,6 +35,7 @@ app.include_router(waitlist.router, prefix=settings.API_V1_PREFIX)
 app.include_router(auth.router, prefix=settings.API_V1_PREFIX)
 app.include_router(students.router, prefix=settings.API_V1_PREFIX)
 app.include_router(cohorts.router, prefix=settings.API_V1_PREFIX)
+app.include_router(enrollments.router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/")
