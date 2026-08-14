@@ -1,5 +1,5 @@
 from app.models.academy import Cohort, Student
-from app.models.academy_flow import EvaluationAttempt, LegalConsent, Payment, Payout
+from app.models.academy_flow import EvaluationAttempt, LegalConsent, Payment, Reward
 from app.models.enrollment import Enrollment
 from app.models.admin_user import AdminUser
 from app.models.enums import (
@@ -23,7 +23,7 @@ __all__ = [
     "LegalConsent",
     "Payment",
     "EvaluationAttempt",
-    "Payout",
+    "Reward",
     "EnrollmentStatus",
     "PaymentStatus",
     "ConsentDocumentType",

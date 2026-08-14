@@ -52,3 +52,8 @@ class SubscriptionStatus(str, Enum):
     ACTIVE = "active"
     PAST_DUE = "past_due"
     CANCELLED = "cancelled"
+
+
+class EvaluationPhase(str, Enum):
+    WOLVS_PRE_EVALUATION = "wolvs_pre_evaluation"
+    WOLVS_FINAL_EVALUATION = "wolvs_final_evaluation"

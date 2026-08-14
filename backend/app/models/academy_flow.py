@@ -57,7 +57,7 @@ class EvaluationAttempt(SQLModel, table=True):
     notes: Optional[str] = None
 
 
-class Payout(SQLModel, table=True):
+class Reward(SQLModel, table=True):
     """Only created if a student actually clears both evaluation phases.
     Its existence in the data — rather than a flag on Enrollment — is what
     keeps 'not guaranteed' true in the schema, not just in the wording."""
