@@ -10,6 +10,7 @@ from app.models.enums import (
     EvaluationPhase,
     EvaluationStatus,
     PaymentStatus,
+    PaymentSource,
 )
 
 

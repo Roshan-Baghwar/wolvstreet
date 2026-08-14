@@ -57,3 +57,10 @@ class SubscriptionStatus(str, Enum):
 class EvaluationPhase(str, Enum):
     WOLVS_PRE_EVALUATION = "wolvs_pre_evaluation"
     WOLVS_FINAL_EVALUATION = "wolvs_final_evaluation"
+
+
+class LeadStatus(str, Enum):
+    NEW = "new"
+    CONTACTED = "contacted"
+    CONVERTED = "converted"
+    CLOSED = "closed"

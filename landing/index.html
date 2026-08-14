@@ -84,6 +84,19 @@
   .capture input[type=email]::placeholder{color:var(--muted);}
   .capture button{background:var(--silver); color:var(--bg); border:none; font-weight:600; padding:14px 22px; font-size:12.5px; letter-spacing:0.06em; text-transform:uppercase; cursor:pointer;}
   .capture button:hover{background:var(--text);}
+
+  .join-form{display:flex; flex-direction:column; gap:14px;}
+  .field-row{display:flex; flex-direction:column; gap:8px;}
+  .join-form input[type=text], .join-form input[type=email], .join-form input[type=tel], .join-form textarea{
+    background:var(--surface); border:1px solid var(--line); color:var(--text);
+    padding:13px 15px; font-size:14px; font-family:'Inter', sans-serif; outline:none; resize:vertical;
+  }
+  .join-form input::placeholder, .join-form textarea::placeholder{color:var(--muted);}
+  .join-form input:focus, .join-form textarea:focus{border-color:var(--silver);}
+  .field-label{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.1em;}
+  .radio-group{display:flex; flex-direction:column; gap:10px;}
+  .radio-opt{display:flex; align-items:center; gap:10px; font-size:14px; color:var(--text); cursor:pointer;}
+  .radio-opt input[type=radio]{accent-color:var(--silver); width:16px; height:16px; cursor:pointer;}
   .confirm{display:none; margin-top:16px; max-width:440px; padding:14px 18px; border:1px solid var(--silver); font-size:13px; color:var(--silver);}
 
   section{padding:80px 0; border-bottom:1px solid var(--line);}
@@ -162,7 +175,7 @@
       <a href="#about">About</a>
       <a href="#contact">Contact</a>
     </div>
-    <a href="#join" class="nav-cta">Get Updates</a>
+    <a href="#join" class="nav-cta">Join WOLVSTREET</a>
   </nav>
 </header>
 
@@ -217,14 +230,34 @@
   <section id="join">
     <div class="section-head">
       <span class="section-num mono">00</span>
-      <h2 class="display">Enter the desk</h2>
+      <h2 class="display">Join WOLVSTREET</h2>
     </div>
-    <p class="lede">Track record drops, tooling notes, and word when desk seats open. No spam, no signals, no promises.</p>
-    <form class="capture" style="margin-top:24px;" onsubmit="return handleJoin(event)">
-      <input type="email" id="email-input" placeholder="you@domain.com" required>
-      <button type="submit" class="mono">Get Updates</button>
+    <p class="lede">Tell us who you are and what you're interested in. We'll reach out to invite you to the Ranchi office — enrollment and payment happen in person, not here.</p>
+
+    <form class="join-form" id="join-form" onsubmit="return handleJoin(event)" style="margin-top:28px; max-width:520px;">
+      <div class="field-row">
+        <input type="text" id="join-name" placeholder="Full name" required>
+      </div>
+      <div class="field-row">
+        <input type="email" id="join-email" placeholder="you@domain.com" required>
+      </div>
+      <div class="field-row">
+        <input type="tel" id="join-phone" placeholder="Phone number" required>
+      </div>
+      <div class="field-row">
+        <label class="field-label mono">Interested in</label>
+        <div class="radio-group">
+          <label class="radio-opt"><input type="radio" name="interest" value="academy" checked> <span>WOLVS Academy — 3-Month Training</span></label>
+          <label class="radio-opt"><input type="radio" name="interest" value="wolvs_floor"> <span>WOLVS Floor — Guided Trading</span></label>
+          <label class="radio-opt"><input type="radio" name="interest" value=""> <span>Not sure yet</span></label>
+        </div>
+      </div>
+      <div class="field-row">
+        <textarea id="join-message" placeholder="Anything you want us to know before we call? (optional)" rows="3"></textarea>
+      </div>
+      <button type="submit" class="btn btn-primary mono" style="width:100%;">Join WOLVSTREET</button>
     </form>
-    <div class="confirm mono" id="confirm-msg">You're on the list. First note goes out soon.</div>
+    <div class="confirm mono" id="confirm-msg">Thanks — we've got your details. We'll call to schedule your office visit.</div>
   </section>
 
   <section id="about">
@@ -370,7 +403,7 @@
       <div>
         <h2 class="display">The journey begins with one account.</h2>
         <p class="lede" style="margin-top:10px;">One trader. One set of rules. One objective. Build the desk.</p>
-        <a href="#join" class="btn btn-primary" style="display:inline-block; margin-top:20px;">Get Updates</a>
+        <a href="#join" class="btn btn-primary" style="display:inline-block; margin-top:20px;">Join WOLVSTREET</a>
       </div>
       <div class="foot-links mono">
         <a href="#">X / Twitter</a>
@@ -393,44 +426,50 @@
 
   async function handleJoin(e){
     e.preventDefault();
-    const emailInput = document.getElementById('email-input');
-    const email = emailInput.value.trim();
-    const form = document.querySelector('.capture');
+    const form = document.getElementById('join-form');
     const confirm = document.getElementById('confirm-msg');
-    const button = form.querySelector('button');
+    const button = form.querySelector('button[type=submit]');
 
-    if(!email) return false;
+    const full_name = document.getElementById('join-name').value.trim();
+    const email = document.getElementById('join-email').value.trim();
+    const phone = document.getElementById('join-phone').value.trim();
+    const message = document.getElementById('join-message').value.trim();
+    const interestInput = form.querySelector('input[name=interest]:checked');
+    const interested_in = interestInput && interestInput.value ? interestInput.value : null;
+
+    if(!full_name || !email || !phone) return false;
 
     button.disabled = true;
-    button.textContent = 'Joining...';
+    button.textContent = 'Sending...';
 
     try {
-      const res = await fetch(`${API_BASE}/waitlist`, {
+      const res = await fetch(`${API_BASE}/leads`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
+        body: JSON.stringify({
+          full_name,
+          email,
+          phone,
+          interested_in,
+          message: message || null
+        })
       });
 
       if(res.status === 201){
         form.style.display = 'none';
-        confirm.textContent = "You're on the list. First note goes out soon.";
+        confirm.textContent = "Thanks — we've got your details. We'll call to schedule your office visit.";
         confirm.style.display = 'block';
-      } else if(res.status === 409){
-        confirm.textContent = "You're already on the list.";
-        confirm.style.display = 'block';
-        button.disabled = false;
-        button.textContent = 'Get Updates';
       } else {
         throw new Error('Unexpected response: ' + res.status);
       }
     } catch (err) {
-      confirm.textContent = "Something went wrong — try again in a moment.";
+      confirm.textContent = "Something went wrong — try again in a moment, or reach out directly.";
       confirm.style.display = 'block';
       confirm.style.borderColor = '#8B4B4B';
       confirm.style.color = '#D98787';
       button.disabled = false;
-      button.textContent = 'Get Updates';
-      console.error('Waitlist signup failed:', err);
+      button.textContent = 'Join WOLVSTREET';
+      console.error('Lead submission failed:', err);
     }
     return false;
   }
