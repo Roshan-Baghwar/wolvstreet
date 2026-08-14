@@ -1,6 +1,28 @@
 # WolvStreet
 
-A proprietary trading desk, built in public — starting with one trader.
+A proprietary trading desk, built in public — starting with one trader. The WhiteWolf...!
+
+                    WOLVSTREET
+                         │
+                ┌────────┴────────┐
+                │                 │
+          WOLVSTREET ACADEMY   WOLVSTREET DESK
+                │                 │
+          ┌─────┴─────┐           │
+          │           │           │
+      TRAINING   GUIDED TRADING   │
+          │           │           │
+          └─────┬─────┘           │
+                │                 │
+          TRADER DEVELOPMENT      │
+                │                 │
+          INTERNAL EVALUATION     │
+                │                 │
+                └────────────► TRADERS
+                                  │
+                           CAPITAL ALLOCATION
+                                  │
+                             TRADING PROFITS
 
 ## Structure
 

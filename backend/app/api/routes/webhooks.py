@@ -12,6 +12,7 @@ from app.core.deps import get_session
 from app.models import Enrollment, Payment
 from app.models.enums import EnrollmentStatus, PaymentStatus
 from app.services.consent import get_missing_consents
+from app.services.subscription import advance_subscription_if_recurring
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 settings = get_settings()
@@ -86,6 +87,8 @@ async def razorpay_webhook(request: Request, session: Session = Depends(get_sess
     if enrollment is not None and enrollment.status == EnrollmentStatus.PENDING:
         enrollment.status = EnrollmentStatus.ACTIVE
         session.add(enrollment)
+
+    advance_subscription_if_recurring(session, payment.enrollment_id)
 
     session.commit()
 

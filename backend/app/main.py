@@ -6,7 +6,8 @@ from sqlmodel import SQLModel, create_engine
 
 from app import models  # noqa: F401 — imported so its tables register with SQLModel.metadata
 from app.api.routes import (
-    auth, cohorts, consents, enrollments, gateway, health, payments, students, waitlist, webhooks,
+    auth, cohorts, consents, enrollments, gateway, health, payments, products, students,
+    subscriptions, waitlist, webhooks,
 )
 from app.core.config import get_settings
 
@@ -42,6 +43,8 @@ app.include_router(consents.router, prefix=settings.API_V1_PREFIX)
 app.include_router(payments.router, prefix=settings.API_V1_PREFIX)
 app.include_router(gateway.router, prefix=settings.API_V1_PREFIX)
 app.include_router(webhooks.router, prefix=settings.API_V1_PREFIX)
+app.include_router(products.router, prefix=settings.API_V1_PREFIX)
+app.include_router(subscriptions.router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/")

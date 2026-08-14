@@ -10,14 +10,16 @@ from app.models.enums import EnrollmentStatus
 
 class EnrollmentCreateRequest(BaseModel):
     student_id: uuid.UUID
-    cohort_id: uuid.UUID
-    fee_amount: Optional[Decimal] = None  # falls back to the model default (45000.00) if omitted
+    product_id: uuid.UUID
+    cohort_id: Optional[uuid.UUID] = None
+    fee_amount: Optional[Decimal] = None
 
 
 class EnrollmentResponse(BaseModel):
     id: uuid.UUID
     student_id: uuid.UUID
-    cohort_id: uuid.UUID
+    product_id: uuid.UUID
+    cohort_id: Optional[uuid.UUID] = None
     status: EnrollmentStatus
     fee_amount: Decimal
     enrolled_at: datetime

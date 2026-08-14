@@ -36,3 +36,19 @@ class EvaluationStatus(str, Enum):
 class PaymentSource(str, Enum):
     MANUAL = "manual"
     GATEWAY_LINK = "gateway_link"
+
+
+class ProductType(str, Enum):
+    ACADEMY = "academy"
+    WOLVS_FLOOR = "wolvs_floor"
+
+
+class BillingCycle(str, Enum):
+    ONE_TIME = "one_time"
+    MONTHLY = "monthly"
+
+
+class SubscriptionStatus(str, Enum):
+    ACTIVE = "active"
+    PAST_DUE = "past_due"
+    CANCELLED = "cancelled"
