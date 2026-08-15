@@ -1,4 +1,4 @@
-# WolvStreet
+# WOLVSTREET
 
 A proprietary trading desk, built in public — starting with one trader. The WhiteWolf...!
 
