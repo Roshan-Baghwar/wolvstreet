@@ -38,4 +38,7 @@ __all__ = [
     "BillingCycle",
     "SubscriptionStatus",
     "LeadStatus",
+    "Product",
+    "Subscription",
+    "Lead",
 ]

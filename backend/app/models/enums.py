@@ -21,11 +21,6 @@ class ConsentDocumentType(str, Enum):
     EVALUATION_TERMS = "evaluation_terms"   # spells out: performance-contingent opportunity, not a guarantee
 
 
-class EvaluationPhase(str, Enum):
-    PART_1_EVALUATION = "part_1_evaluation"          # passes the prop firm's rules-based evaluation
-    PART_2_FUNDED_DISCIPLINE = "part_2_funded_discipline"  # trades the funded account with discipline to a payout
-
-
 class EvaluationStatus(str, Enum):
     NOT_STARTED = "not_started"
     IN_PROGRESS = "in_progress"

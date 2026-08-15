@@ -12,15 +12,11 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     API_V1_PREFIX: str = "/api/v1"
 
-    # Comma-separated list of allowed origins for CORS, e.g. "http://localhost:5173,https://wolvstreet.com"
     CORS_ORIGINS: str = "http://localhost:5173,http://localhost:5174"
 
-    # Database (fill in when you're ready to add persistence)
-    DATABASE_URL: str = "sqlite:///./wolvstreet.db"
+    DATABASE_URL: str
 
-    # Admin auth — CHANGE JWT_SECRET_KEY in production. Generate with:
-    # python3 -c "import secrets; print(secrets.token_hex(32))"
-    JWT_SECRET_KEY: str = "dev-only-insecure-secret-change-me"
+    JWT_SECRET_KEY: str
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 12  # 12 hours
 
