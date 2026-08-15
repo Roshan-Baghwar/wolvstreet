@@ -42,6 +42,51 @@ wolvstreet/
 └── README.md
 ```
 
+## Target architecture direction
+
+The repo is evolving from a simple landing + backend + demo frontend into a WOLVSTREET ecosystem architecture.
+
+The long-term business model is:
+
+- WOLVSTREET = parent company / ecosystem
+- WOLVS = flagship social trading product
+- WOLVS Academy = education product
+- WOLVS Floor = guided trading / trading gym
+- WOLVS Desk = internal proprietary trading operation
+
+The target repository shape is therefore a modular monorepo:
+
+```text
+wolvstreet/
+├── apps/
+│   ├── web/
+│   ├── wolvs/
+│   ├── academy/
+│   ├── floor/
+│   └── admin/
+├── backend/
+│   └── app/
+├── packages/
+│   ├── types/
+│   └── ui/
+├── docs/
+│   └── architecture/
+├── infra/
+│   ├── docker/
+│   └── deployment/
+├── README.md
+├── .env.example
+├── docker-compose.yml
+└── .gitignore
+```
+
+This repo is not being rewritten destructively. The working code is preserved and the architecture is being clarified incrementally.
+
+Documentation for the target architecture and the migration plan lives in:
+
+- [docs/architecture/README.md](docs/architecture/README.md)
+- [docs/architecture/target-architecture.md](docs/architecture/target-architecture.md)
+
 ## Why a landing/ folder separate from frontend/
 
 `landing/index.html` is the static waitlist page you already have — no build step,
