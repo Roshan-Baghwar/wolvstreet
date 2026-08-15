@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Join WOLVSTREET — WOLVS Academy & WOLVS Floor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Expanded:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0B0D0F;
+    --surface:#14171A;
+    --surface-2:#1B1F23;
+    --text:#EDEAE2;
+    --muted:#8B9198;
+    --silver:#C9A24B;
+    --line: rgba(237,234,226,0.09);
+    --maxw: 1080px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html{scroll-behavior:smooth;}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:'Inter', sans-serif;
+    -webkit-font-smoothing:antialiased;
+    line-height:1.6;
+  }
+  ::selection{background:var(--silver); color:var(--bg);}
+  a{color:inherit;}
+  .wrap{max-width:var(--maxw); margin:0 auto; padding:0 28px;}
+  .mono{font-family:'IBM Plex Mono', monospace; letter-spacing:0.02em;}
+  .display{font-family:'Archivo Expanded', sans-serif;}
+
+  header{
+    position:sticky; top:0; z-index:20;
+    background:rgba(10,10,11,0.88);
+    backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--line);
+  }
+  nav.wrap{display:flex; align-items:center; justify-content:space-between; padding:18px 28px;}
+  .brand-name{font-size:19px; font-weight:800; letter-spacing:0.05em; text-decoration:none;}
+  .back-link{font-size:12.5px; color:var(--muted); text-decoration:none; letter-spacing:0.04em; display:flex; align-items:center; gap:6px;}
+  .back-link:hover{color:var(--text);}
+
+  .hero{padding:64px 0 8px;}
+  .eyebrow{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.2em; margin-bottom:18px;}
+  h1{font-size:clamp(32px,5vw,48px); font-weight:800; letter-spacing:-0.01em; max-width:680px;}
+  .hero-sub{max-width:600px; margin-top:18px; font-size:16px; color:var(--muted); line-height:1.75;}
+  .hero-sub strong{color:var(--text); font-weight:600;}
+
+  section{padding:56px 0;}
+  .cards{display:grid; grid-template-columns:1fr 1fr; gap:24px; margin-top:12px;}
+  @media (max-width:760px){ .cards{grid-template-columns:1fr;} }
+
+  .card{
+    border:1px solid var(--line); background:var(--surface);
+    padding:32px; display:flex; flex-direction:column; cursor:pointer;
+    transition:border-color .15s ease, background .15s ease;
+  }
+  .card:hover{border-color:var(--silver);}
+  .card.selected{border-color:var(--silver); background:var(--surface-2);}
+  .card-num{font-size:11px; color:var(--silver); text-transform:uppercase; letter-spacing:0.14em; margin-bottom:14px;}
+  .card-title{font-size:24px; font-weight:800; font-family:'Archivo Expanded', sans-serif; margin-bottom:4px;}
+  .card-subtitle{font-size:13px; color:var(--muted); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:20px;}
+  .card-desc{font-size:14.5px; color:var(--muted); line-height:1.75; margin-bottom:22px;}
+  .card-list{list-style:none; display:flex; flex-direction:column; gap:10px; margin-bottom:24px;}
+  .card-list li{font-size:13.5px; color:var(--text); padding-left:18px; position:relative;}
+  .card-list li::before{content:'—'; position:absolute; left:0; color:var(--silver);}
+  .card-meta{margin-top:auto; padding-top:18px; border-top:1px solid var(--line); display:flex; justify-content:space-between; font-size:11.5px; color:var(--muted); text-transform:uppercase; letter-spacing:0.06em;}
+  .card-select-tag{font-size:11px; color:var(--silver); text-transform:uppercase; letter-spacing:0.08em; margin-top:16px; display:flex; align-items:center; gap:8px;}
+  .card-select-tag .dot{width:14px; height:14px; border:1px solid var(--silver); border-radius:50%; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;}
+  .card.selected .card-select-tag .dot::after{content:''; width:7px; height:7px; background:var(--silver); border-radius:50%;}
+
+  .kicker{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.18em; margin-bottom:14px;}
+  h2{font-size:clamp(22px,3vw,28px); font-weight:800; letter-spacing:-0.01em;}
+  .lede{max-width:600px; color:var(--muted); font-size:15px; margin-top:12px; line-height:1.75;}
+
+  .join-form{display:flex; flex-direction:column; gap:14px; max-width:520px; margin-top:28px;}
+  .field-row{display:flex; flex-direction:column; gap:8px;}
+  .join-form input[type=text], .join-form input[type=email], .join-form input[type=tel], .join-form textarea{
+    background:var(--surface); border:1px solid var(--line); color:var(--text);
+    padding:13px 15px; font-size:14px; font-family:'Inter', sans-serif; outline:none; resize:vertical;
+  }
+  .join-form input::placeholder, .join-form textarea::placeholder{color:var(--muted);}
+  .join-form input:focus, .join-form textarea:focus{border-color:var(--silver);}
+  .field-label{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.1em;}
+  .radio-group{display:flex; flex-direction:column; gap:10px;}
+  .radio-opt{display:flex; align-items:center; gap:10px; font-size:14px; color:var(--text); cursor:pointer;}
+  .radio-opt input[type=radio]{accent-color:var(--silver); width:16px; height:16px; cursor:pointer;}
+
+  .btn-primary{
+    background:var(--silver); color:var(--bg); border:none; font-weight:600;
+    padding:14px 22px; font-size:12.5px; letter-spacing:0.06em; text-transform:uppercase; cursor:pointer;
+  }
+  .btn-primary:hover{background:var(--text);}
+  .btn-primary:disabled{opacity:0.6; cursor:default;}
+
+  .confirm{display:none; margin-top:16px; max-width:520px; padding:14px 18px; border:1px solid var(--silver); font-size:13px; color:var(--silver);}
+
+  footer{padding:48px 0 40px; border-top:1px solid var(--line); margin-top:24px;}
+  .disclaimer{font-size:11.5px; color:var(--muted); max-width:680px; line-height:1.7;}
+</style>
+</head>
+<body>
+
+<header>
+  <nav class="wrap">
+    <a href="index.html" class="brand-name display">WOLVSTREET<span style="color:var(--silver);">.</span></a>
+    <a href="index.html" class="back-link mono">&larr; Back to site</a>
+  </nav>
+</header>
+
+<main class="wrap">
+
+  <section class="hero" style="padding-bottom:0;">
+    <div class="eyebrow mono">Two ways in</div>
+    <h1 class="display">Join WOLVSTREET</h1>
+    <p class="hero-sub">
+      Pick the path that fits where you are. Both start the same way —
+      <strong>you come to the Ranchi office</strong>, we talk, and enrollment
+      and payment happen in person, not on this page.
+    </p>
+  </section>
+
+  <section style="padding-top:32px;">
+    <div class="cards">
+
+      <div class="card" data-value="academy" onclick="selectCard('academy')">
+        <div class="card-num mono">01 — Academy</div>
+        <div class="card-title display">WOLVS Academy</div>
+        <div class="card-subtitle mono">3-Month Training</div>
+        <p class="card-desc">
+          Start here if you're new to trading or don't yet have a structured
+          system. Over three months you'll build market fundamentals, a
+          defined strategy, and the risk discipline to execute it —
+          finishing with hands-on preparation for a funded evaluation.
+        </p>
+        <ul class="card-list">
+          <li>Market fundamentals, charts, platform usage</li>
+          <li>Strategy, setups, risk & position sizing</li>
+          <li>Live-market execution, journaling, trade review</li>
+        </ul>
+        <div class="card-meta">
+          <span>Best for: beginners</span>
+          <span>3 months · Ranchi</span>
+        </div>
+        <div class="card-select-tag mono"><span class="dot"></span> Select WOLVS Academy</div>
+      </div>
+
+      <div class="card" data-value="wolvs_floor" onclick="selectCard('wolvs_floor')">
+        <div class="card-num mono">02 — Floor</div>
+        <div class="card-title display">WOLVS Floor</div>
+        <div class="card-subtitle mono">Guided Trading</div>
+        <p class="card-desc">
+          For traders who already know how to trade but struggle to
+          execute alone. WOLVS Floor enforces risk and discipline — a
+          fixed risk per trade, a fixed number of trades — while every
+          entry, exit, and setup stays entirely yours.
+        </p>
+        <ul class="card-list">
+          <li>Daily risk & discipline enforcement</li>
+          <li>You decide entries, exits, and setups — always</li>
+          <li>Ongoing monthly membership, in-office</li>
+        </ul>
+        <div class="card-meta">
+          <span>Best for: experienced traders</span>
+          <span>Monthly · Ranchi</span>
+        </div>
+        <div class="card-select-tag mono"><span class="dot"></span> Select WOLVS Floor</div>
+      </div>
+
+    </div>
+  </section>
+
+  <section id="join" style="padding-top:8px;">
+    <div class="kicker mono">Ready?</div>
+    <h2 class="display">Tell us who you are</h2>
+    <p class="lede">Pick a card above (or leave it unselected if you're not sure yet), fill this in, and we'll call to schedule your office visit.</p>
+
+    <form class="join-form" id="join-form" onsubmit="return handleJoin(event)">
+      <div class="field-row">
+        <input type="text" id="join-name" placeholder="Full name" required>
+      </div>
+      <div class="field-row">
+        <input type="email" id="join-email" placeholder="you@domain.com" required>
+      </div>
+      <div class="field-row">
+        <input type="tel" id="join-phone" placeholder="Phone number" required>
+      </div>
+      <div class="field-row">
+        <label class="field-label mono">Interested in</label>
+        <div class="radio-group" id="radio-group">
+          <label class="radio-opt"><input type="radio" name="interest" value="academy"> <span>WOLVS Academy — 3-Month Training</span></label>
+          <label class="radio-opt"><input type="radio" name="interest" value="wolvs_floor"> <span>WOLVS Floor — Guided Trading</span></label>
+          <label class="radio-opt"><input type="radio" name="interest" value="" checked> <span>Not sure yet</span></label>
+        </div>
+      </div>
+      <div class="field-row">
+        <textarea id="join-message" placeholder="Anything you want us to know before we call? (optional)" rows="3"></textarea>
+      </div>
+      <button type="submit" class="btn-primary mono">Join WOLVSTREET</button>
+    </form>
+    <div class="confirm mono" id="confirm-msg">Thanks — we've got your details. We'll call to schedule your office visit.</div>
+  </section>
+
+  <footer>
+    <div class="disclaimer">
+      WolvStreet is the trading brand of an individual trading personal and prop-firm-funded capital.
+      It does not manage third-party funds, is not a registered investment adviser or broker-dealer, and
+      nothing on this page is a solicitation to invest or an offer of securities. Trading futures, CFDs,
+      and forex/metals involves substantial risk of loss.
+    </div>
+  </footer>
+
+</main>
+
+<script>
+  function selectCard(value){
+    document.querySelectorAll('.card').forEach(c => c.classList.remove('selected'));
+    document.querySelector(`.card[data-value="${value}"]`).classList.add('selected');
+    document.querySelector(`input[name=interest][value="${value}"]`).checked = true;
+  }
+
+  // keep cards in sync if someone clicks the radio directly instead of the card
+  document.querySelectorAll('input[name=interest]').forEach(input => {
+    input.addEventListener('change', () => {
+      document.querySelectorAll('.card').forEach(c => c.classList.remove('selected'));
+      if(input.value){
+        const card = document.querySelector(`.card[data-value="${input.value}"]`);
+        if(card) card.classList.add('selected');
+      }
+    });
+  });
+
+  const API_BASE = 'http://localhost:8000/api/v1';
+
+  async function handleJoin(e){
+    e.preventDefault();
+    const form = document.getElementById('join-form');
+    const confirm = document.getElementById('confirm-msg');
+    const button = form.querySelector('button[type=submit]');
+
+    const full_name = document.getElementById('join-name').value.trim();
+    const email = document.getElementById('join-email').value.trim();
+    const phone = document.getElementById('join-phone').value.trim();
+    const message = document.getElementById('join-message').value.trim();
+    const interestInput = form.querySelector('input[name=interest]:checked');
+    const interested_in = interestInput && interestInput.value ? interestInput.value : null;
+
+    if(!full_name || !email || !phone) return false;
+
+    button.disabled = true;
+    button.textContent = 'Sending...';
+
+    try {
+      const res = await fetch(`${API_BASE}/leads`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ full_name, email, phone, interested_in, message: message || null })
+      });
+
+      if(res.status === 201){
+        form.style.display = 'none';
+        confirm.textContent = "Thanks — we've got your details. We'll call to schedule your office visit.";
+        confirm.style.display = 'block';
+      } else {
+        throw new Error('Unexpected response: ' + res.status);
+      }
+    } catch (err) {
+      confirm.textContent = "Something went wrong — try again in a moment, or reach out directly.";
+      confirm.style.display = 'block';
+      confirm.style.borderColor = '#8B4B4B';
+      confirm.style.color = '#D98787';
+      button.disabled = false;
+      button.textContent = 'Join WOLVSTREET';
+      console.error('Lead submission failed:', err);
+    }
+    return false;
+  }
+</script>
+
+</body>
+</html>

@@ -175,7 +175,7 @@
       <a href="#about">About</a>
       <a href="#contact">Contact</a>
     </div>
-    <a href="#join" class="nav-cta">Join WOLVSTREET</a>
+    <a href="join.html" class="nav-cta">Join WOLVSTREET</a>
   </nav>
 </header>
 
@@ -225,39 +225,6 @@
         <span>One move</span>
       </div>
     </div>
-  </section>
-
-  <section id="join">
-    <div class="section-head">
-      <span class="section-num mono">00</span>
-      <h2 class="display">Join WOLVSTREET</h2>
-    </div>
-    <p class="lede">Tell us who you are and what you're interested in. We'll reach out to invite you to the Ranchi office — enrollment and payment happen in person, not here.</p>
-
-    <form class="join-form" id="join-form" onsubmit="return handleJoin(event)" style="margin-top:28px; max-width:520px;">
-      <div class="field-row">
-        <input type="text" id="join-name" placeholder="Full name" required>
-      </div>
-      <div class="field-row">
-        <input type="email" id="join-email" placeholder="you@domain.com" required>
-      </div>
-      <div class="field-row">
-        <input type="tel" id="join-phone" placeholder="Phone number" required>
-      </div>
-      <div class="field-row">
-        <label class="field-label mono">Interested in</label>
-        <div class="radio-group">
-          <label class="radio-opt"><input type="radio" name="interest" value="academy" checked> <span>WOLVS Academy — 3-Month Training</span></label>
-          <label class="radio-opt"><input type="radio" name="interest" value="wolvs_floor"> <span>WOLVS Floor — Guided Trading</span></label>
-          <label class="radio-opt"><input type="radio" name="interest" value=""> <span>Not sure yet</span></label>
-        </div>
-      </div>
-      <div class="field-row">
-        <textarea id="join-message" placeholder="Anything you want us to know before we call? (optional)" rows="3"></textarea>
-      </div>
-      <button type="submit" class="btn btn-primary mono" style="width:100%;">Join WOLVSTREET</button>
-    </form>
-    <div class="confirm mono" id="confirm-msg">Thanks — we've got your details. We'll call to schedule your office visit.</div>
   </section>
 
   <section id="about">
@@ -403,7 +370,7 @@
       <div>
         <h2 class="display">The journey begins with one account.</h2>
         <p class="lede" style="margin-top:10px;">One trader. One set of rules. One objective. Build the desk.</p>
-        <a href="#join" class="btn btn-primary" style="display:inline-block; margin-top:20px;">Join WOLVSTREET</a>
+        <a href="join.html" class="btn btn-primary" style="display:inline-block; margin-top:20px;">Join WOLVSTREET</a>
       </div>
       <div class="foot-links mono">
         <a href="#">X / Twitter</a>
@@ -419,61 +386,6 @@
   </footer>
 
 </main>
-
-<script>
-  // Point this at your backend. Change for production once deployed.
-  const API_BASE = 'http://localhost:8000/api/v1';
-
-  async function handleJoin(e){
-    e.preventDefault();
-    const form = document.getElementById('join-form');
-    const confirm = document.getElementById('confirm-msg');
-    const button = form.querySelector('button[type=submit]');
-
-    const full_name = document.getElementById('join-name').value.trim();
-    const email = document.getElementById('join-email').value.trim();
-    const phone = document.getElementById('join-phone').value.trim();
-    const message = document.getElementById('join-message').value.trim();
-    const interestInput = form.querySelector('input[name=interest]:checked');
-    const interested_in = interestInput && interestInput.value ? interestInput.value : null;
-
-    if(!full_name || !email || !phone) return false;
-
-    button.disabled = true;
-    button.textContent = 'Sending...';
-
-    try {
-      const res = await fetch(`${API_BASE}/leads`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          full_name,
-          email,
-          phone,
-          interested_in,
-          message: message || null
-        })
-      });
-
-      if(res.status === 201){
-        form.style.display = 'none';
-        confirm.textContent = "Thanks — we've got your details. We'll call to schedule your office visit.";
-        confirm.style.display = 'block';
-      } else {
-        throw new Error('Unexpected response: ' + res.status);
-      }
-    } catch (err) {
-      confirm.textContent = "Something went wrong — try again in a moment, or reach out directly.";
-      confirm.style.display = 'block';
-      confirm.style.borderColor = '#8B4B4B';
-      confirm.style.color = '#D98787';
-      button.disabled = false;
-      button.textContent = 'Join WOLVSTREET';
-      console.error('Lead submission failed:', err);
-    }
-    return false;
-  }
-</script>
 
 </body>
 </html>
