@@ -12,7 +12,6 @@ class EnrollmentCreateRequest(BaseModel):
     student_id: uuid.UUID
     product_id: uuid.UUID
     cohort_id: Optional[uuid.UUID] = None
-    fee_amount: Optional[Decimal] = None
 
 
 class EnrollmentResponse(BaseModel):
