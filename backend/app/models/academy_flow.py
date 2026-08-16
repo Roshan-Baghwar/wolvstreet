@@ -90,6 +90,7 @@ class EvaluationRetryPayment(SQLModel, table=True):
     )
 
     amount: Decimal = Field(default=Decimal("15000.00"))
+    currency: str = Field(default="INR")
 
     status: EvaluationRetryPaymentStatus = Field(
         default=EvaluationRetryPaymentStatus.PENDING

@@ -229,7 +229,7 @@ def create_evaluation_cycle(
 
         retry_payment = session.exec(
             select(EvaluationRetryPayment).where(
-                EvaluationRetryPayment.failed_cycle_id
+                EvaluationRetryPayment.retry_of_cycle_id
                 == failed_cycle.id
             )
         ).first()
@@ -348,6 +348,7 @@ def create_evaluation_attempt(
 
     attempt = EvaluationAttempt(
         evaluation_cycle_id=cycle.id,
+        enrollment_id=cycle.enrollment_id,
         phase=payload.phase,
         account_provider=payload.account_provider,
         account_size=payload.account_size,
@@ -473,7 +474,7 @@ def create_evaluation_retry_payment(
 
     existing = session.exec(
         select(EvaluationRetryPayment).where(
-            EvaluationRetryPayment.failed_cycle_id == cycle.id
+            EvaluationRetryPayment.retry_of_cycle_id == cycle.id
         )
     ).first()
 
@@ -484,7 +485,8 @@ def create_evaluation_retry_payment(
         )
 
     retry_payment = EvaluationRetryPayment(
-        failed_cycle_id=cycle.id,
+        enrollment_id=cycle.enrollment_id,
+        retry_of_cycle_id=cycle.id,
         amount=EVALUATION_RETRY_FEE,
     )
 

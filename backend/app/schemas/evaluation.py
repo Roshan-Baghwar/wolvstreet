@@ -51,7 +51,7 @@ class EvaluationAttemptStatusUpdateRequest(BaseModel):
 
 class EvaluationRetryPaymentResponse(BaseModel):
     id: uuid.UUID
-    failed_cycle_id: uuid.UUID
+    retry_of_cycle_id: uuid.UUID
     amount: Decimal
     currency: str
     status: EvaluationRetryPaymentStatus
