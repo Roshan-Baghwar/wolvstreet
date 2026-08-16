@@ -1,10 +1,18 @@
 from app.models.academy import Cohort, Student
-from app.models.academy_flow import EvaluationAttempt, LegalConsent, Payment, Reward
 from app.models.enrollment import Enrollment
 from app.models.admin_user import AdminUser
 from app.models.product import Product
 from app.models.subscription import Subscription
 from app.models.lead import Lead
+
+from app.models.academy_flow import (
+    EvaluationAttempt,
+    EvaluationCycle,
+    EvaluationRetryPayment,
+    LegalConsent,
+    Payment,
+    Reward,
+)
 
 from app.models.enums import (
     ConsentDocumentType,
@@ -41,4 +49,6 @@ __all__ = [
     "Product",
     "Subscription",
     "Lead",
+    "EvaluationRetryPayment",
+    "EvaluationCycle",
 ]

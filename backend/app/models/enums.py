@@ -28,6 +28,13 @@ class EvaluationStatus(str, Enum):
     FAILED = "failed"
 
 
+class EvaluationRetryPaymentStatus(str, Enum):
+    PENDING = "pending"
+    PAID = "paid"
+    FAILED = "failed"
+    REFUNDED = "refunded"
+
+
 class PaymentSource(str, Enum):
     MANUAL = "manual"
     GATEWAY_LINK = "gateway_link"

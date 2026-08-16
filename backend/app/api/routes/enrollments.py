@@ -6,7 +6,6 @@ from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
 from app.models import AdminUser, Cohort, Enrollment, Product, Student
-from app.models.enums import ProductType
 from app.schemas.enrollment import (
     EnrollmentCreateRequest,
     EnrollmentResponse,

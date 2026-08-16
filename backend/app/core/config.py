@@ -8,7 +8,7 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    APP_NAME: str = "WolvStreet API"
+    APP_NAME: str = "WOLVSTREET API"
     ENVIRONMENT: str = "development"
     API_V1_PREFIX: str = "/api/v1"
 
