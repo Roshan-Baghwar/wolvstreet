@@ -23,3 +23,7 @@ frontend/.env
 .vscode/
 .idea/
 *.swp
+
+# --- Test / local databases ---
+*.sqlite
+*.sqlite3
