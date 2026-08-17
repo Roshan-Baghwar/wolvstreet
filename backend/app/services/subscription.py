@@ -38,6 +38,9 @@ def advance_subscription_if_recurring(session: Session, enrollment_id) -> None:
         return
 
     subscription.next_billing_date = add_one_month(subscription.next_billing_date)
+    # Terminal status: never reactivate a CANCELLED subscription.
+    if subscription.status == SubscriptionStatus.CANCELLED:
+        return
     if subscription.status != SubscriptionStatus.ACTIVE:
         subscription.status = SubscriptionStatus.ACTIVE
     session.add(subscription)

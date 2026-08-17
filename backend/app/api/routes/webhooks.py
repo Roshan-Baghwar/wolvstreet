@@ -17,8 +17,6 @@ from app.services.subscription import advance_subscription_if_recurring
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 
-settings = get_settings()
-
 
 def _verify_signature(
     body: bytes,
@@ -64,6 +62,8 @@ async def razorpay_webhook(
         "X-Razorpay-Signature",
         "",
     )
+
+    settings = get_settings()
 
     if not _verify_signature(
         body,
