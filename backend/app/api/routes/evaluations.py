@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import List
 from uuid import UUID
@@ -630,17 +630,17 @@ def update_evaluation_attempt_status(
 
     if payload.status == EvaluationStatus.IN_PROGRESS:
         if attempt.started_at is None:
-            attempt.started_at = datetime.utcnow()
+            attempt.started_at = datetime.now(timezone.utc)
 
     if payload.status in {
         EvaluationStatus.PASSED,
         EvaluationStatus.FAILED,
     }:
         if attempt.started_at is None:
-            attempt.started_at = datetime.utcnow()
+            attempt.started_at = datetime.now(timezone.utc)
 
         if attempt.ended_at is None:
-            attempt.ended_at = datetime.utcnow()
+            attempt.ended_at = datetime.now(timezone.utc)
 
     attempt.status = payload.status
 
@@ -755,7 +755,7 @@ def update_evaluation_retry_payment_status(
 
     if payload.status == EvaluationRetryPaymentStatus.PAID:
         if payment.paid_at is None:
-            payment.paid_at = datetime.utcnow()
+            payment.paid_at = datetime.now(timezone.utc)
 
     if payload.gateway_ref is not None:
         payment.gateway_ref = payload.gateway_ref

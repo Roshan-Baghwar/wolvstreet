@@ -1,7 +1,7 @@
 import hashlib
 import hmac
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -218,7 +218,7 @@ async def razorpay_webhook(
     )
 
     payment.status = PaymentStatus.PAID
-    payment.paid_at = datetime.utcnow()
+    payment.paid_at = datetime.now(timezone.utc)
     payment.consent_warning = bool(missing)
 
     session.add(payment)

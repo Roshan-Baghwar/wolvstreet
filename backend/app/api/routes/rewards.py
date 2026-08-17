@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -159,8 +159,8 @@ def disburse_reward(
             detail="This reward has already been disbursed.",
         )
 
-    reward.received_at = payload.received_at or datetime.utcnow()
-    reward.paid_to_student_at = datetime.utcnow()
+    reward.received_at = payload.received_at or datetime.now(timezone.utc)
+    reward.paid_to_student_at = datetime.now(timezone.utc)
 
     session.add(reward)
     session.commit()

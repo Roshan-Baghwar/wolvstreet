@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List
 from uuid import UUID
 
@@ -181,7 +181,7 @@ def update_payment_status(
                 ),
             )
 
-        payment.paid_at = datetime.utcnow()
+        payment.paid_at = datetime.now(timezone.utc)
 
         enrollment = session.get(
             Enrollment,
