@@ -13,7 +13,6 @@ from app.models import (
     EvaluationAttempt,
     EvaluationCycle,
     EvaluationRetryPayment,
-    Reward,
 )
 from app.models.enums import (
     EnrollmentStatus,
@@ -29,10 +28,6 @@ from app.schemas.evaluation import (
     EvaluationCycleResponse,
     EvaluationRetryPaymentResponse,
     EvaluationRetryPaymentStatusUpdateRequest,
-)
-from app.schemas.reward import (
-    RewardCreateRequest,
-    RewardResponse,
 )
 
 router = APIRouter(tags=["evaluations"])
@@ -348,106 +343,6 @@ def list_evaluation_cycles(
     )
 
     return list(session.exec(query))
-
-
-# ============================================================
-# REWARD
-# ============================================================
-
-
-@router.post(
-    "/evaluation-cycles/{cycle_id}/reward",
-    response_model=RewardResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-def create_reward_for_cycle(
-    cycle_id: UUID,
-    payload: RewardCreateRequest,
-    session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
-) -> Reward:
-    """
-    Create the reward for a fully passed evaluation cycle.
-
-    A reward can only be created when both:
-    - WOLVS_PRE_EVALUATION is PASSED
-    - WOLVS_FINAL_EVALUATION is PASSED
-
-    Only one reward may exist for a cycle.
-    """
-
-    cycle = _get_cycle_or_404(
-        cycle_id,
-        session,
-    )
-
-    attempts = _get_cycle_attempts(
-        cycle.id,
-        session,
-    )
-
-    pre_attempt = next(
-        (
-            attempt
-            for attempt in attempts
-            if attempt.phase
-            == EvaluationPhase.WOLVS_PRE_EVALUATION
-        ),
-        None,
-    )
-
-    final_attempt = next(
-        (
-            attempt
-            for attempt in attempts
-            if attempt.phase
-            == EvaluationPhase.WOLVS_FINAL_EVALUATION
-        ),
-        None,
-    )
-
-    if (
-        pre_attempt is None
-        or final_attempt is None
-        or pre_attempt.status != EvaluationStatus.PASSED
-        or final_attempt.status != EvaluationStatus.PASSED
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                "A reward can only be created when both "
-                "Pre-Evaluation and Final-Evaluation exist "
-                "and have PASSED."
-            ),
-        )
-
-    existing_reward = session.exec(
-        select(Reward).where(
-            Reward.evaluation_cycle_id == cycle.id
-        )
-    ).first()
-
-    if existing_reward is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A reward already exists for this evaluation cycle.",
-        )
-
-    reward = Reward(
-        evaluation_cycle_id=cycle.id,
-        amount_retained_by_wolvstreet=(
-            payload.amount_retained_by_wolvstreet
-        ),
-    )
-
-    if payload.amount_to_student is not None:
-        reward.amount_to_student = payload.amount_to_student
-
-    session.add(reward)
-    session.commit()
-    session.refresh(reward)
-
-    return reward
 
 
 # ============================================================

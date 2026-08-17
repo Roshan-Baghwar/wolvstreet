@@ -1098,3 +1098,972 @@ def test_cannot_create_retry_from_non_failed_cycle(
     )
 
     assert response.status_code == 400
+
+
+# ============================================================================
+# 10. REWARD: CANNOT CREATE WITHOUT PRE ATTEMPT
+# ============================================================================
+
+
+def test_reward_cannot_create_without_pre_attempt(
+    client,
+    headers,
+    product,
+):
+    student = create_student(
+        client,
+        headers,
+        "reward-no-pre@example.com",
+    )
+
+    enrollment = create_enrollment(
+        client,
+        headers,
+        student["id"],
+        product["id"],
+    )
+
+    activate_enrollment(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    response = create_cycle(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    assert response.status_code == 201
+
+    cycle = response.json()
+
+    # Try to create reward without any PRE attempt
+    response = client.post(
+        f"/api/v1/evaluation-cycles/{cycle['id']}/reward",
+        json={
+            "amount_retained_by_wolvstreet": "10000.00",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 400
+    assert "Pre-Evaluation" in response.json()["detail"]
+
+
+# ============================================================================
+# 11. REWARD: CANNOT CREATE WHEN PRE NOT PASSED
+# ============================================================================
+
+
+def test_reward_cannot_create_when_pre_not_passed(
+    client,
+    headers,
+    product,
+):
+    student = create_student(
+        client,
+        headers,
+        "reward-pre-not-passed@example.com",
+    )
+
+    enrollment = create_enrollment(
+        client,
+        headers,
+        student["id"],
+        product["id"],
+    )
+
+    activate_enrollment(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    response = create_cycle(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    assert response.status_code == 201
+
+    cycle = response.json()
+
+    # Create PRE but leave it NOT_STARTED
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_PRE_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    # Try to create reward when PRE is not PASSED
+    response = client.post(
+        f"/api/v1/evaluation-cycles/{cycle['id']}/reward",
+        json={
+            "amount_retained_by_wolvstreet": "10000.00",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 400
+    assert "PASSED" in response.json()["detail"]
+
+
+# ============================================================================
+# 12. REWARD: CANNOT CREATE WHEN FINAL MISSING
+# ============================================================================
+
+
+def test_reward_cannot_create_when_final_missing(
+    client,
+    headers,
+    product,
+):
+    student = create_student(
+        client,
+        headers,
+        "reward-no-final@example.com",
+    )
+
+    enrollment = create_enrollment(
+        client,
+        headers,
+        student["id"],
+        product["id"],
+    )
+
+    activate_enrollment(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    response = create_cycle(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    assert response.status_code == 201
+
+    cycle = response.json()
+
+    # Create and PASS PRE
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_PRE_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    pre = response.json()
+
+    response = update_attempt_status(
+        client,
+        headers,
+        pre["id"],
+        EvaluationStatus.PASSED.value,
+    )
+
+    assert response.status_code == 200
+
+    # Try to create reward without FINAL attempt
+    response = client.post(
+        f"/api/v1/evaluation-cycles/{cycle['id']}/reward",
+        json={
+            "amount_retained_by_wolvstreet": "10000.00",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 400
+    assert "Final-Evaluation" in response.json()["detail"]
+
+
+# ============================================================================
+# 13. REWARD: CANNOT CREATE WHEN FINAL NOT PASSED
+# ============================================================================
+
+
+def test_reward_cannot_create_when_final_not_passed(
+    client,
+    headers,
+    product,
+):
+    student = create_student(
+        client,
+        headers,
+        "reward-final-not-passed@example.com",
+    )
+
+    enrollment = create_enrollment(
+        client,
+        headers,
+        student["id"],
+        product["id"],
+    )
+
+    activate_enrollment(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    response = create_cycle(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    assert response.status_code == 201
+
+    cycle = response.json()
+
+    # Create and PASS PRE
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_PRE_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    pre = response.json()
+
+    response = update_attempt_status(
+        client,
+        headers,
+        pre["id"],
+        EvaluationStatus.PASSED.value,
+    )
+
+    assert response.status_code == 200
+
+    # Create FINAL but leave it NOT_STARTED
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_FINAL_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    # Try to create reward when FINAL is not PASSED
+    response = client.post(
+        f"/api/v1/evaluation-cycles/{cycle['id']}/reward",
+        json={
+            "amount_retained_by_wolvstreet": "10000.00",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 400
+    assert "Final-Evaluation" in response.json()["detail"]
+    assert "PASSED" in response.json()["detail"]
+
+
+# ============================================================================
+# 14. REWARD: CAN CREATE WHEN BOTH PASSED
+# ============================================================================
+
+
+def test_reward_can_create_when_both_passed(
+    client,
+    headers,
+    product,
+):
+    student = create_student(
+        client,
+        headers,
+        "reward-both-passed@example.com",
+    )
+
+    enrollment = create_enrollment(
+        client,
+        headers,
+        student["id"],
+        product["id"],
+    )
+
+    activate_enrollment(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    response = create_cycle(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    assert response.status_code == 201
+
+    cycle = response.json()
+
+    # Create and PASS PRE
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_PRE_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    pre = response.json()
+
+    response = update_attempt_status(
+        client,
+        headers,
+        pre["id"],
+        EvaluationStatus.PASSED.value,
+    )
+
+    assert response.status_code == 200
+
+    # Create and PASS FINAL
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_FINAL_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    final = response.json()
+
+    response = update_attempt_status(
+        client,
+        headers,
+        final["id"],
+        EvaluationStatus.PASSED.value,
+    )
+
+    assert response.status_code == 200
+
+    # Now reward can be created
+    response = client.post(
+        f"/api/v1/evaluation-cycles/{cycle['id']}/reward",
+        json={
+            "amount_retained_by_wolvstreet": "10000.00",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+
+    reward = response.json()
+
+    assert reward["evaluation_cycle_id"] == cycle["id"]
+    assert "amount_to_student" in reward
+    assert "amount_retained_by_wolvstreet" in reward
+    assert Decimal(reward["amount_retained_by_wolvstreet"]) == Decimal(
+        "10000.00"
+    )
+
+
+# ============================================================================
+# 15. REWARD: DUPLICATE CREATION REJECTED
+# ============================================================================
+
+
+def test_reward_duplicate_creation_rejected(
+    client,
+    headers,
+    product,
+):
+    student = create_student(
+        client,
+        headers,
+        "reward-duplicate@example.com",
+    )
+
+    enrollment = create_enrollment(
+        client,
+        headers,
+        student["id"],
+        product["id"],
+    )
+
+    activate_enrollment(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    response = create_cycle(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    assert response.status_code == 201
+
+    cycle = response.json()
+
+    # Create and PASS PRE
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_PRE_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    pre = response.json()
+
+    response = update_attempt_status(
+        client,
+        headers,
+        pre["id"],
+        EvaluationStatus.PASSED.value,
+    )
+
+    assert response.status_code == 200
+
+    # Create and PASS FINAL
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_FINAL_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    final = response.json()
+
+    response = update_attempt_status(
+        client,
+        headers,
+        final["id"],
+        EvaluationStatus.PASSED.value,
+    )
+
+    assert response.status_code == 200
+
+    # Create first reward
+    response = client.post(
+        f"/api/v1/evaluation-cycles/{cycle['id']}/reward",
+        json={
+            "amount_retained_by_wolvstreet": "10000.00",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+
+    # Try to create duplicate
+    response = client.post(
+        f"/api/v1/evaluation-cycles/{cycle['id']}/reward",
+        json={
+            "amount_retained_by_wolvstreet": "5000.00",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    assert "already exists" in response.json()["detail"]
+
+
+# ============================================================================
+# 16. REWARD: GET EXISTING REWARD
+# ============================================================================
+
+
+def test_reward_get_existing_reward(
+    client,
+    headers,
+    product,
+):
+    student = create_student(
+        client,
+        headers,
+        "reward-get@example.com",
+    )
+
+    enrollment = create_enrollment(
+        client,
+        headers,
+        student["id"],
+        product["id"],
+    )
+
+    activate_enrollment(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    response = create_cycle(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    assert response.status_code == 201
+
+    cycle = response.json()
+
+    # Create and PASS both PRE and FINAL
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_PRE_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    pre = response.json()
+
+    response = update_attempt_status(
+        client,
+        headers,
+        pre["id"],
+        EvaluationStatus.PASSED.value,
+    )
+
+    assert response.status_code == 200
+
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_FINAL_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    final = response.json()
+
+    response = update_attempt_status(
+        client,
+        headers,
+        final["id"],
+        EvaluationStatus.PASSED.value,
+    )
+
+    assert response.status_code == 200
+
+    # Create reward
+    response = client.post(
+        f"/api/v1/evaluation-cycles/{cycle['id']}/reward",
+        json={
+            "amount_retained_by_wolvstreet": "10000.00",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+
+    created_reward = response.json()
+
+    # GET the reward
+    response = client.get(
+        f"/api/v1/evaluation-cycles/{cycle['id']}/reward",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    retrieved_reward = response.json()
+
+    assert retrieved_reward["id"] == created_reward["id"]
+    assert retrieved_reward["evaluation_cycle_id"] == cycle["id"]
+
+
+# ============================================================================
+# 17. REWARD: GET NON-EXISTENT REWARD
+# ============================================================================
+
+
+def test_reward_get_non_existent_reward(
+    client,
+    headers,
+    product,
+):
+    student = create_student(
+        client,
+        headers,
+        "reward-get-none@example.com",
+    )
+
+    enrollment = create_enrollment(
+        client,
+        headers,
+        student["id"],
+        product["id"],
+    )
+
+    activate_enrollment(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    response = create_cycle(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    assert response.status_code == 201
+
+    cycle = response.json()
+
+    # Try to GET reward when none exists
+    response = client.get(
+        f"/api/v1/evaluation-cycles/{cycle['id']}/reward",
+        headers=headers,
+    )
+
+    assert response.status_code == 404
+    assert "No reward" in response.json()["detail"]
+
+
+# ============================================================================
+# 18. REWARD: DISBURSE SUCCESSFULLY
+# ============================================================================
+
+
+def test_reward_disburse_successfully(
+    client,
+    headers,
+    product,
+):
+    student = create_student(
+        client,
+        headers,
+        "reward-disburse@example.com",
+    )
+
+    enrollment = create_enrollment(
+        client,
+        headers,
+        student["id"],
+        product["id"],
+    )
+
+    activate_enrollment(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    response = create_cycle(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    assert response.status_code == 201
+
+    cycle = response.json()
+
+    # Create and PASS both PRE and FINAL
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_PRE_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    pre = response.json()
+
+    response = update_attempt_status(
+        client,
+        headers,
+        pre["id"],
+        EvaluationStatus.PASSED.value,
+    )
+
+    assert response.status_code == 200
+
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_FINAL_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    final = response.json()
+
+    response = update_attempt_status(
+        client,
+        headers,
+        final["id"],
+        EvaluationStatus.PASSED.value,
+    )
+
+    assert response.status_code == 200
+
+    # Create reward
+    response = client.post(
+        f"/api/v1/evaluation-cycles/{cycle['id']}/reward",
+        json={
+            "amount_retained_by_wolvstreet": "10000.00",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+
+    reward = response.json()
+
+    # Disburse reward
+    response = client.patch(
+        f"/api/v1/rewards/{reward['id']}/disburse",
+        json={},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    disbursed = response.json()
+
+    assert disbursed["id"] == reward["id"]
+    assert disbursed["paid_to_student_at"] is not None
+    assert disbursed["received_at"] is not None
+
+
+# ============================================================================
+# 19. REWARD: DISBURSE WITH EXPLICIT RECEIVED_AT
+# ============================================================================
+
+
+def test_reward_disburse_with_explicit_received_at(
+    client,
+    headers,
+    product,
+):
+    student = create_student(
+        client,
+        headers,
+        "reward-disburse-explicit@example.com",
+    )
+
+    enrollment = create_enrollment(
+        client,
+        headers,
+        student["id"],
+        product["id"],
+    )
+
+    activate_enrollment(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    response = create_cycle(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    assert response.status_code == 201
+
+    cycle = response.json()
+
+    # Create and PASS both PRE and FINAL
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_PRE_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    pre = response.json()
+
+    response = update_attempt_status(
+        client,
+        headers,
+        pre["id"],
+        EvaluationStatus.PASSED.value,
+    )
+
+    assert response.status_code == 200
+
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_FINAL_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    final = response.json()
+
+    response = update_attempt_status(
+        client,
+        headers,
+        final["id"],
+        EvaluationStatus.PASSED.value,
+    )
+
+    assert response.status_code == 200
+
+    # Create reward
+    response = client.post(
+        f"/api/v1/evaluation-cycles/{cycle['id']}/reward",
+        json={
+            "amount_retained_by_wolvstreet": "10000.00",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+
+    reward = response.json()
+
+    # Disburse with explicit received_at
+    explicit_received_at = "2026-08-15T10:30:00Z"
+    response = client.patch(
+        f"/api/v1/rewards/{reward['id']}/disburse",
+        json={
+            "received_at": explicit_received_at,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    disbursed = response.json()
+
+    assert disbursed["id"] == reward["id"]
+    assert disbursed["paid_to_student_at"] is not None
+    # Verify the timestamp was preserved (format may normalize without Z suffix)
+    assert "2026-08-15T10:30:00" in disbursed["received_at"]
+
+
+# ============================================================================
+# 20. REWARD: CANNOT DISBURSE TWICE
+# ============================================================================
+
+
+def test_reward_cannot_disburse_twice(
+    client,
+    headers,
+    product,
+):
+    student = create_student(
+        client,
+        headers,
+        "reward-disburse-twice@example.com",
+    )
+
+    enrollment = create_enrollment(
+        client,
+        headers,
+        student["id"],
+        product["id"],
+    )
+
+    activate_enrollment(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    response = create_cycle(
+        client,
+        headers,
+        enrollment["id"],
+    )
+
+    assert response.status_code == 201
+
+    cycle = response.json()
+
+    # Create and PASS both PRE and FINAL
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_PRE_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    pre = response.json()
+
+    response = update_attempt_status(
+        client,
+        headers,
+        pre["id"],
+        EvaluationStatus.PASSED.value,
+    )
+
+    assert response.status_code == 200
+
+    response = create_attempt(
+        client,
+        headers,
+        cycle["id"],
+        EvaluationPhase.WOLVS_FINAL_EVALUATION.value,
+    )
+
+    assert response.status_code == 201
+
+    final = response.json()
+
+    response = update_attempt_status(
+        client,
+        headers,
+        final["id"],
+        EvaluationStatus.PASSED.value,
+    )
+
+    assert response.status_code == 200
+
+    # Create reward
+    response = client.post(
+        f"/api/v1/evaluation-cycles/{cycle['id']}/reward",
+        json={
+            "amount_retained_by_wolvstreet": "10000.00",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+
+    reward = response.json()
+
+    # Disburse first time
+    response = client.patch(
+        f"/api/v1/rewards/{reward['id']}/disburse",
+        json={},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    # Try to disburse again
+    response = client.patch(
+        f"/api/v1/rewards/{reward['id']}/disburse",
+        json={},
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    assert "already been disbursed" in response.json()["detail"]
