@@ -35,6 +35,7 @@ class EvaluationAttemptCreateRequest(BaseModel):
 class EvaluationAttemptResponse(BaseModel):
     id: uuid.UUID
     evaluation_cycle_id: uuid.UUID
+    enrollment_id: uuid.UUID
     phase: EvaluationPhase
     status: EvaluationStatus
     account_provider: Optional[str] = None
@@ -51,6 +52,7 @@ class EvaluationAttemptStatusUpdateRequest(BaseModel):
 
 class EvaluationRetryPaymentResponse(BaseModel):
     id: uuid.UUID
+    enrollment_id: uuid.UUID
     retry_of_cycle_id: uuid.UUID
     amount: Decimal
     currency: str

@@ -67,11 +67,7 @@ def create_enrollment(
         student_id=payload.student_id,
         product_id=payload.product_id,
         cohort_id=payload.cohort_id,
-        fee_amount=(
-            payload.fee_amount
-            if payload.fee_amount is not None
-            else product.price
-        ),
+        fee_amount=product.price,
     )
 
     session.add(enrollment)

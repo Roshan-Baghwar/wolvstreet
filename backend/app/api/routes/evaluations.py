@@ -13,8 +13,10 @@ from app.models import (
     EvaluationAttempt,
     EvaluationCycle,
     EvaluationRetryPayment,
+    Reward,
 )
 from app.models.enums import (
+    EnrollmentStatus,
     EvaluationPhase,
     EvaluationRetryPaymentStatus,
     EvaluationStatus,
@@ -28,15 +30,19 @@ from app.schemas.evaluation import (
     EvaluationRetryPaymentResponse,
     EvaluationRetryPaymentStatusUpdateRequest,
 )
+from app.schemas.reward import (
+    RewardCreateRequest,
+    RewardResponse,
+)
 
 router = APIRouter(tags=["evaluations"])
 
-OPEN_STATUSES = {
-    EvaluationStatus.NOT_STARTED,
-    EvaluationStatus.IN_PROGRESS,
-}
-
 EVALUATION_RETRY_FEE = Decimal("15000.00")
+
+
+# ============================================================
+# HELPERS
+# ============================================================
 
 
 def _get_enrollment_or_404(
@@ -97,6 +103,57 @@ def _get_cycle_attempt(
     ).first()
 
 
+def _get_cycle_attempts(
+    cycle_id: UUID,
+    session: Session,
+) -> List[EvaluationAttempt]:
+    return list(
+        session.exec(
+            select(EvaluationAttempt).where(
+                EvaluationAttempt.evaluation_cycle_id == cycle_id
+            )
+        )
+    )
+
+
+def _cycle_has_failed(
+    attempts: List[EvaluationAttempt],
+) -> bool:
+    return any(
+        attempt.status == EvaluationStatus.FAILED
+        for attempt in attempts
+    )
+
+
+def _cycle_has_fully_passed(
+    attempts: List[EvaluationAttempt],
+) -> bool:
+    pre_attempt = next(
+        (
+            attempt
+            for attempt in attempts
+            if attempt.phase == EvaluationPhase.WOLVS_PRE_EVALUATION
+        ),
+        None,
+    )
+
+    final_attempt = next(
+        (
+            attempt
+            for attempt in attempts
+            if attempt.phase == EvaluationPhase.WOLVS_FINAL_EVALUATION
+        ),
+        None,
+    )
+
+    return (
+        pre_attempt is not None
+        and final_attempt is not None
+        and pre_attempt.status == EvaluationStatus.PASSED
+        and final_attempt.status == EvaluationStatus.PASSED
+    )
+
+
 # ============================================================
 # EVALUATION CYCLES
 # ============================================================
@@ -113,7 +170,10 @@ def create_evaluation_cycle(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> EvaluationCycle:
-    _get_enrollment_or_404(enrollment_id, session)
+    enrollment = _get_enrollment_or_404(
+        enrollment_id,
+        session,
+    )
 
     if payload.enrollment_id != enrollment_id:
         raise HTTPException(
@@ -121,10 +181,29 @@ def create_evaluation_cycle(
             detail="Enrollment ID in request body does not match URL.",
         )
 
+    # --------------------------------------------------------
+    # ENROLLMENT GATE
+    # --------------------------------------------------------
+
+    # Every evaluation cycle, including a retry cycle, requires
+    # an ACTIVE enrollment.
+    if enrollment.status != EnrollmentStatus.ACTIVE:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Evaluation cycles can only be created for "
+                "ACTIVE enrollments."
+            ),
+        )
+
     existing_cycles = session.exec(
         select(EvaluationCycle)
-        .where(EvaluationCycle.enrollment_id == enrollment_id)
-        .order_by(EvaluationCycle.cycle_number.desc())
+        .where(
+            EvaluationCycle.enrollment_id == enrollment_id
+        )
+        .order_by(
+            EvaluationCycle.cycle_number.desc()
+        )
     ).all()
 
     next_cycle_number = (
@@ -142,13 +221,14 @@ def create_evaluation_cycle(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
-                    "An evaluation cycle already exists for this enrollment. "
-                    "A new cycle requires a paid retry fee."
+                    "An evaluation cycle already exists for this "
+                    "enrollment. A new cycle requires a paid "
+                    "retry fee."
                 ),
             )
 
     # --------------------------------------------------------
-    # RETRY CYCLE
+    # RETRY EVALUATION CYCLE
     # --------------------------------------------------------
 
     else:
@@ -166,55 +246,32 @@ def create_evaluation_cycle(
         if failed_cycle.enrollment_id != enrollment_id:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Retry source cycle does not belong to this enrollment.",
-            )
-
-        # Determine whether this cycle actually failed.
-        attempts = session.exec(
-            select(EvaluationAttempt).where(
-                EvaluationAttempt.evaluation_cycle_id == failed_cycle.id
-            )
-        ).all()
-
-        pre_attempt = next(
-            (
-                attempt
-                for attempt in attempts
-                if attempt.phase == EvaluationPhase.WOLVS_PRE_EVALUATION
-            ),
-            None,
-        )
-
-        final_attempt = next(
-            (
-                attempt
-                for attempt in attempts
-                if attempt.phase == EvaluationPhase.WOLVS_FINAL_EVALUATION
-            ),
-            None,
-        )
-
-        cycle_failed = (
-            pre_attempt is not None
-            and pre_attempt.status == EvaluationStatus.FAILED
-        ) or (
-            final_attempt is not None
-            and final_attempt.status == EvaluationStatus.FAILED
-        )
-
-        if not cycle_failed:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
                 detail=(
-                    "A retry cycle can only be created after the "
-                    "previous evaluation cycle has failed."
+                    "Retry source cycle does not belong "
+                    "to this enrollment."
                 ),
             )
 
-        # Only one retry cycle may be created from a failed cycle.
+        failed_cycle_attempts = _get_cycle_attempts(
+            failed_cycle.id,
+            session,
+        )
+
+        # A retry can only originate from a genuinely failed cycle.
+        if not _cycle_has_failed(failed_cycle_attempts):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "A retry cycle can only be created after "
+                    "the previous evaluation cycle has failed."
+                ),
+            )
+
+        # A failed cycle can only produce one immediate retry cycle.
         existing_retry = session.exec(
             select(EvaluationCycle).where(
-                EvaluationCycle.retry_of_cycle_id == failed_cycle.id
+                EvaluationCycle.retry_of_cycle_id
+                == failed_cycle.id
             )
         ).first()
 
@@ -222,11 +279,12 @@ def create_evaluation_cycle(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
-                    "A retry cycle has already been created for "
-                    "this failed evaluation cycle."
+                    "A retry cycle has already been created "
+                    "for this failed evaluation cycle."
                 ),
             )
 
+        # A retry payment must exist and be PAID.
         retry_payment = session.exec(
             select(EvaluationRetryPayment).where(
                 EvaluationRetryPayment.retry_of_cycle_id
@@ -238,8 +296,8 @@ def create_evaluation_cycle(
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail=(
-                    "A ₹15,000 evaluation retry fee must be paid "
-                    "before starting a new evaluation cycle."
+                    "A ₹15,000 evaluation retry fee must be "
+                    "paid before starting a new evaluation cycle."
                 ),
             )
 
@@ -247,7 +305,8 @@ def create_evaluation_cycle(
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail=(
-                    "The ₹15,000 evaluation retry fee has not been paid."
+                    "The ₹15,000 evaluation retry fee has "
+                    "not been paid."
                 ),
             )
 
@@ -273,15 +332,122 @@ def list_evaluation_cycles(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> List[EvaluationCycle]:
-    _get_enrollment_or_404(enrollment_id, session)
+    _get_enrollment_or_404(
+        enrollment_id,
+        session,
+    )
 
     query = (
         select(EvaluationCycle)
-        .where(EvaluationCycle.enrollment_id == enrollment_id)
-        .order_by(EvaluationCycle.cycle_number.asc())
+        .where(
+            EvaluationCycle.enrollment_id == enrollment_id
+        )
+        .order_by(
+            EvaluationCycle.cycle_number.asc()
+        )
     )
 
     return list(session.exec(query))
+
+
+# ============================================================
+# REWARD
+# ============================================================
+
+
+@router.post(
+    "/evaluation-cycles/{cycle_id}/reward",
+    response_model=RewardResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_reward_for_cycle(
+    cycle_id: UUID,
+    payload: RewardCreateRequest,
+    session: Session = Depends(get_session),
+    _admin: AdminUser = Depends(get_current_admin),
+) -> Reward:
+    """
+    Create the reward for a fully passed evaluation cycle.
+
+    A reward can only be created when both:
+    - WOLVS_PRE_EVALUATION is PASSED
+    - WOLVS_FINAL_EVALUATION is PASSED
+
+    Only one reward may exist for a cycle.
+    """
+
+    cycle = _get_cycle_or_404(
+        cycle_id,
+        session,
+    )
+
+    attempts = _get_cycle_attempts(
+        cycle.id,
+        session,
+    )
+
+    pre_attempt = next(
+        (
+            attempt
+            for attempt in attempts
+            if attempt.phase
+            == EvaluationPhase.WOLVS_PRE_EVALUATION
+        ),
+        None,
+    )
+
+    final_attempt = next(
+        (
+            attempt
+            for attempt in attempts
+            if attempt.phase
+            == EvaluationPhase.WOLVS_FINAL_EVALUATION
+        ),
+        None,
+    )
+
+    if (
+        pre_attempt is None
+        or final_attempt is None
+        or pre_attempt.status != EvaluationStatus.PASSED
+        or final_attempt.status != EvaluationStatus.PASSED
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "A reward can only be created when both "
+                "Pre-Evaluation and Final-Evaluation exist "
+                "and have PASSED."
+            ),
+        )
+
+    existing_reward = session.exec(
+        select(Reward).where(
+            Reward.evaluation_cycle_id == cycle.id
+        )
+    ).first()
+
+    if existing_reward is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A reward already exists for this evaluation cycle.",
+        )
+
+    reward = Reward(
+        evaluation_cycle_id=cycle.id,
+        amount_retained_by_wolvstreet=(
+            payload.amount_retained_by_wolvstreet
+        ),
+    )
+
+    if payload.amount_to_student is not None:
+        reward.amount_to_student = payload.amount_to_student
+
+    session.add(reward)
+    session.commit()
+    session.refresh(reward)
+
+    return reward
 
 
 # ============================================================
@@ -300,7 +466,51 @@ def create_evaluation_attempt(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> EvaluationAttempt:
-    cycle = _get_cycle_or_404(cycle_id, session)
+    cycle = _get_cycle_or_404(
+        cycle_id,
+        session,
+    )
+
+    attempts = _get_cycle_attempts(
+        cycle.id,
+        session,
+    )
+
+    # --------------------------------------------------------
+    # FAILED CYCLE GATE
+    # --------------------------------------------------------
+
+    # A failed cycle is permanently closed.
+    #
+    # Paying the retry fee does NOT reopen this cycle.
+    # It allows creation of a NEW EvaluationCycle.
+    if _cycle_has_failed(attempts):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "This evaluation cycle has already failed. "
+                "No further attempts can be created on this "
+                "cycle. Pay the retry fee to start a new cycle."
+            ),
+        )
+
+    # --------------------------------------------------------
+    # FULLY PASSED CYCLE GATE
+    # --------------------------------------------------------
+
+    if _cycle_has_fully_passed(attempts):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Both Pre-Evaluation and Final-Evaluation "
+                "have PASSED for this cycle. No further "
+                "attempts can be created."
+            ),
+        )
+
+    # --------------------------------------------------------
+    # PHASE UNIQUENESS
+    # --------------------------------------------------------
 
     existing_attempt = _get_cycle_attempt(
         cycle.id,
@@ -341,8 +551,8 @@ def create_evaluation_attempt(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=(
-                    "WOLVS Pre-Evaluation must be PASSED before "
-                    "Final-Evaluation can start."
+                    "WOLVS Pre-Evaluation must be PASSED "
+                    "before Final-Evaluation can start."
                 ),
             )
 
@@ -370,12 +580,19 @@ def list_evaluation_attempts(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> List[EvaluationAttempt]:
-    _get_cycle_or_404(cycle_id, session)
+    _get_cycle_or_404(
+        cycle_id,
+        session,
+    )
 
     query = (
         select(EvaluationAttempt)
-        .where(EvaluationAttempt.evaluation_cycle_id == cycle_id)
-        .order_by(EvaluationAttempt.phase.asc())
+        .where(
+            EvaluationAttempt.evaluation_cycle_id == cycle_id
+        )
+        .order_by(
+            EvaluationAttempt.phase.asc()
+        )
     )
 
     return list(session.exec(query))
@@ -391,9 +608,13 @@ def update_evaluation_attempt_status(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> EvaluationAttempt:
-    attempt = _get_attempt_or_404(attempt_id, session)
+    attempt = _get_attempt_or_404(
+        attempt_id,
+        session,
+    )
 
-    # A completed attempt can never be reopened or have its result changed.
+    # A completed attempt can never be reopened or have
+    # its final result changed.
     if attempt.status in {
         EvaluationStatus.PASSED,
         EvaluationStatus.FAILED,
@@ -402,8 +623,8 @@ def update_evaluation_attempt_status(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=(
-                    "A completed evaluation attempt cannot be reopened "
-                    "or have its result changed."
+                    "A completed evaluation attempt cannot be "
+                    "reopened or have its result changed."
                 ),
             )
 
@@ -448,22 +669,22 @@ def create_evaluation_retry_payment(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> EvaluationRetryPayment:
-    """Create the ₹15,000 payment required for a new evaluation cycle."""
+    """
+    Create the ₹15,000 payment required for a new
+    evaluation cycle after a failed cycle.
+    """
 
-    cycle = _get_cycle_or_404(cycle_id, session)
-
-    attempts = session.exec(
-        select(EvaluationAttempt).where(
-            EvaluationAttempt.evaluation_cycle_id == cycle.id
-        )
-    ).all()
-
-    cycle_failed = any(
-        attempt.status == EvaluationStatus.FAILED
-        for attempt in attempts
+    cycle = _get_cycle_or_404(
+        cycle_id,
+        session,
     )
 
-    if not cycle_failed:
+    attempts = _get_cycle_attempts(
+        cycle.id,
+        session,
+    )
+
+    if not _cycle_has_failed(attempts):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
@@ -474,14 +695,18 @@ def create_evaluation_retry_payment(
 
     existing = session.exec(
         select(EvaluationRetryPayment).where(
-            EvaluationRetryPayment.retry_of_cycle_id == cycle.id
+            EvaluationRetryPayment.retry_of_cycle_id
+            == cycle.id
         )
     ).first()
 
     if existing is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="A retry payment already exists for this evaluation cycle.",
+            detail=(
+                "A retry payment already exists for "
+                "this evaluation cycle."
+            ),
         )
 
     retry_payment = EvaluationRetryPayment(
@@ -518,6 +743,7 @@ def update_evaluation_retry_payment_status(
             detail="Evaluation retry payment not found.",
         )
 
+    # A paid retry payment cannot be reversed.
     if (
         payment.status == EvaluationRetryPaymentStatus.PAID
         and payload.status != EvaluationRetryPaymentStatus.PAID
@@ -528,7 +754,8 @@ def update_evaluation_retry_payment_status(
         )
 
     if payload.status == EvaluationRetryPaymentStatus.PAID:
-        payment.paid_at = datetime.utcnow()
+        if payment.paid_at is None:
+            payment.paid_at = datetime.utcnow()
 
     if payload.gateway_ref is not None:
         payment.gateway_ref = payload.gateway_ref
