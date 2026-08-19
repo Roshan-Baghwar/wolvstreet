@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { AlertCircle, ArrowRight, LockKeyhole, Mail } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
-import { loginAdmin } from '../../api/auth'
+import { Navigate, useNavigate } from 'react-router-dom'
+import { useAuth } from '../../auth/AuthContext'
 import './Login.css'
 
 function Login() {
   const navigate = useNavigate()
+  const { isAuthenticated, isLoading, login } = useAuth()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -19,16 +20,25 @@ function Login() {
     setIsSubmitting(true)
 
     try {
-      const data = await loginAdmin(email, password)
-
-      localStorage.setItem('wolvs_access_token', data.access_token)
-
+      await login(email, password)
       navigate('/admin', { replace: true })
     } catch (err) {
       setError(err.message || 'Unable to sign in.')
     } finally {
       setIsSubmitting(false)
     }
+  }
+
+  if (isLoading) {
+    return (
+      <main className="login-page" role="status" aria-live="polite">
+        <span>Validating session...</span>
+      </main>
+    )
+  }
+
+  if (isAuthenticated) {
+    return <Navigate to="/admin" replace />
   }
 
   return (

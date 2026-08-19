@@ -1,11 +1,14 @@
 import './App.css'
 import AppRouter from './app/App'
+import { AuthProvider } from './auth/AuthContext'
 
 function App() {
   return (
-    <div className="app">
-      <AppRouter />
-    </div>
+    <AuthProvider>
+      <div className="app">
+        <AppRouter />
+      </div>
+    </AuthProvider>
   )
 }
 

@@ -13,6 +13,7 @@
   X,
 } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
+import { useAuth } from '../../auth/AuthContext'
 import './Sidebar.css'
 
 const navigationGroups = [
@@ -89,6 +90,10 @@ const navigationGroups = [
 ]
 
 function Sidebar({ isOpen, onClose }) {
+  const { admin } = useAuth()
+  const adminName = admin?.full_name?.trim() || 'Administrator'
+  const adminInitial = adminName.charAt(0).toUpperCase() || 'A'
+
   return (
     <aside
       className={`admin-sidebar ${isOpen ? 'open' : ''}`}
@@ -151,10 +156,10 @@ function Sidebar({ isOpen, onClose }) {
 
       <div className="sidebar-footer">
         <div className="sidebar-user">
-          <div className="user-avatar">A</div>
+          <div className="user-avatar">{adminInitial}</div>
 
           <div className="user-copy">
-            <div className="user-name">Administrator</div>
+            <div className="user-name">{adminName}</div>
             <div className="user-role">Academy Admin</div>
           </div>
         </div>
