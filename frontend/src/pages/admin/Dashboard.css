@@ -1,0 +1,159 @@
+/* =========================================
+   WOLVS Academy — Admin Dashboard
+   ========================================= */
+
+.dashboard {
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+.page-intro {
+  margin-bottom: 24px;
+}
+
+.page-intro h2 {
+  margin: 0 0 5px;
+  color: #111315;
+  font-size: 25px;
+  font-weight: 650;
+}
+
+.page-intro p {
+  color: #777c82;
+  font-size: 13px;
+}
+
+/* Statistics */
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.stat-card {
+  min-height: 110px;
+  box-sizing: border-box;
+  padding: 18px;
+  background: #fff;
+  border: 1px solid #e1e3e6;
+  border-radius: 8px;
+}
+
+.stat-label {
+  display: block;
+  color: #777c82;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.stat-value {
+  display: block;
+  margin-top: 14px;
+  color: #111315;
+  font-size: 28px;
+  font-weight: 650;
+}
+
+/* Dashboard panels */
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 20px;
+}
+
+.dashboard-panel {
+  min-height: 280px;
+  background: #fff;
+  border: 1px solid #e1e3e6;
+  border-radius: 8px;
+}
+
+.panel-header {
+  padding: 18px 20px;
+  border-bottom: 1px solid #eceef0;
+}
+
+.panel-header h3 {
+  margin: 0 0 4px;
+  color: #17191c;
+  font-size: 15px;
+}
+
+.panel-header p {
+  color: #858a90;
+  font-size: 12px;
+}
+
+/* Empty state */
+
+.empty-state {
+  min-height: 190px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #777c82;
+}
+
+.empty-state-icon {
+  margin-bottom: 10px;
+  font-size: 28px;
+}
+
+.empty-state strong {
+  color: #3a3d41;
+  font-size: 13px;
+}
+
+.empty-state p {
+  margin-top: 4px;
+  font-size: 11px;
+}
+
+/* Quick actions */
+
+.quick-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 20px;
+}
+
+.quick-actions button {
+  padding: 12px;
+  border: 1px solid #dfe1e4;
+  border-radius: 6px;
+  background: #fafafa;
+  color: #33363a;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.quick-actions button:hover {
+  background: #f0f1f3;
+}
+
+/* Tablet */
+
+@media (max-width: 1100px) {
+  .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Mobile */
+
+@media (max-width: 600px) {
+  .stats-grid {
+    grid-template-columns: 1fr;
+  }
+}
