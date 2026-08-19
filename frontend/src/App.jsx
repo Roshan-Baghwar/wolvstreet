@@ -1,12 +1,11 @@
-import { BrowserRouter } from 'react-router-dom'
-import AppRouter from './app/App.jsx'
 import './App.css'
+import AppRouter from './app/App'
 
 function App() {
   return (
-    <BrowserRouter>
+    <div className="app">
       <AppRouter />
-    </BrowserRouter>
+    </div>
   )
 }
 

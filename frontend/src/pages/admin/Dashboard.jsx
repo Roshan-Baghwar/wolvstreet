@@ -1,13 +1,64 @@
+import {
+  Award,
+  BookOpen,
+  CalendarDays,
+  CreditCard,
+  GraduationCap,
+  IndianRupee,
+  ShieldCheck,
+  Users,
+} from 'lucide-react'
 import './Dashboard.css'
 
 const stats = [
-  { label: 'Students', value: '—' },
-  { label: 'Leads', value: '—' },
-  { label: 'Active Enrollments', value: '—' },
-  { label: 'Payments', value: '—' },
-  { label: 'Subscriptions', value: '—' },
-  { label: 'Evaluations', value: '—' },
-  { label: 'Rewards', value: '—' },
+  {
+    label: 'Students',
+    value: '42',
+    meta: 'Total registered',
+    icon: Users,
+  },
+  {
+    label: 'Leads',
+    value: '18',
+    meta: 'Active prospects',
+    icon: BookOpen,
+  },
+  {
+    label: 'Active Enrollments',
+    value: '31',
+    meta: 'Currently enrolled',
+    icon: GraduationCap,
+  },
+  {
+    label: 'Payments',
+    value: '12',
+    meta: 'This month',
+    icon: CreditCard,
+  },
+  {
+    label: 'Subscriptions',
+    value: '24',
+    meta: 'Active subscriptions',
+    icon: CalendarDays,
+  },
+  {
+    label: 'Evaluations',
+    value: '11',
+    meta: 'Pending review',
+    icon: ShieldCheck,
+  },
+  {
+    label: 'Rewards',
+    value: '7',
+    meta: 'Ready to disburse',
+    icon: Award,
+  },
+  {
+    label: 'Revenue',
+    value: '₹1.84L',
+    meta: 'This month',
+    icon: IndianRupee,
+  },
 ]
 
 function Dashboard() {
@@ -15,20 +66,33 @@ function Dashboard() {
     <div className="dashboard">
       <div className="page-intro">
         <div>
+          <span className="page-kicker">ACADEMY OPERATIONS</span>
+
           <h2>Overview</h2>
-          <p>
-            Monitor WOLVS Academy operations from one place.
-          </p>
+          
         </div>
       </div>
 
       <section className="stats-grid">
-        {stats.map((stat) => (
-          <article className="stat-card" key={stat.label}>
-            <span className="stat-label">{stat.label}</span>
-            <strong className="stat-value">{stat.value}</strong>
-          </article>
-        ))}
+        {stats.map((stat) => {
+          const Icon = stat.icon
+
+          return (
+            <article className="stat-card" key={stat.label}>
+              <div className="stat-card-top">
+                <span className="stat-label">{stat.label}</span>
+
+                <span className="stat-icon">
+                  <Icon size={17} strokeWidth={1.7} />
+                </span>
+              </div>
+
+              <strong className="stat-value">{stat.value}</strong>
+
+              <span className="stat-meta">{stat.meta}</span>
+            </article>
+          )
+        })}
       </section>
 
       <section className="dashboard-grid">
@@ -41,9 +105,15 @@ function Dashboard() {
           </div>
 
           <div className="empty-state">
-            <span className="empty-state-icon">○</span>
+            <span className="empty-state-icon">
+              <CalendarDays size={25} strokeWidth={1.5} />
+            </span>
+
             <strong>No activity yet</strong>
-            <p>Activity data will be connected to the backend.</p>
+
+            <p>
+              Activity data will be connected to the backend.
+            </p>
           </div>
         </article>
 
