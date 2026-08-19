@@ -1,0 +1,344 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Eye, Plus, Search, UserPlus, Users, X } from 'lucide-react'
+import { createStudent, getStudents } from '../../api/students'
+import './Students.css'
+
+function getInitials(name) {
+  const words = name.trim().split(/\s+/).filter(Boolean)
+  return words.slice(0, 2).map((word) => word.charAt(0)).join('').toUpperCase() || 'S'
+}
+
+function formatJoinedDate(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '--'
+
+  return new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(date)
+}
+
+function StudentDialog({ onClose, onCreated }) {
+  const [form, setForm] = useState({ full_name: '', email: '', phone: '' })
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [error, setError] = useState('')
+  const nameInputRef = useRef(null)
+
+  useEffect(() => {
+    nameInputRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    function handleKeyDown(event) {
+      if (event.key === 'Escape' && !isSubmitting) onClose()
+    }
+
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [isSubmitting, onClose])
+
+  function updateField(event) {
+    const { name, value } = event.target
+    setForm((current) => ({ ...current, [name]: value }))
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault()
+    if (isSubmitting) return
+
+    const student = {
+      full_name: form.full_name.trim(),
+      email: form.email.trim(),
+      phone: form.phone.trim(),
+    }
+
+    if (!student.full_name || !student.email || !student.phone) {
+      setError('Full name, email, and phone are required.')
+      return
+    }
+
+    setError('')
+    setIsSubmitting(true)
+
+    try {
+      const createdStudent = await createStudent(student)
+      onCreated(createdStudent)
+    } catch (requestError) {
+      if (requestError.status === 422) {
+        setError('Please check the student details and try again.')
+      } else {
+        setError(requestError.message || 'Unable to add this student.')
+      }
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  function handleBackdropClick(event) {
+    if (event.target === event.currentTarget && !isSubmitting) onClose()
+  }
+
+  return (
+    <div className="student-dialog-backdrop" onMouseDown={handleBackdropClick}>
+      <section
+        className="student-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-student-title"
+      >
+        <div className="student-dialog-header">
+          <div>
+            <span>ACADEMY STUDENT</span>
+            <h2 id="add-student-title">Add Student</h2>
+          </div>
+          <button
+            type="button"
+            aria-label="Close add student dialog"
+            onClick={onClose}
+            disabled={isSubmitting}
+          >
+            <X size={18} strokeWidth={1.8} />
+          </button>
+        </div>
+
+        <form className="student-form" onSubmit={handleSubmit}>
+          {error && <div className="student-form-error" role="alert">{error}</div>}
+
+          <label>
+            <span>Full Name</span>
+            <input
+              ref={nameInputRef}
+              type="text"
+              name="full_name"
+              value={form.full_name}
+              onChange={updateField}
+              autoComplete="name"
+              required
+            />
+          </label>
+
+          <label>
+            <span>Email</span>
+            <input
+              type="email"
+              name="email"
+              value={form.email}
+              onChange={updateField}
+              autoComplete="email"
+              required
+            />
+          </label>
+
+          <label>
+            <span>Phone</span>
+            <input
+              type="tel"
+              name="phone"
+              value={form.phone}
+              onChange={updateField}
+              autoComplete="tel"
+              required
+            />
+          </label>
+
+          <div className="student-form-actions">
+            <button type="button" className="student-cancel" onClick={onClose} disabled={isSubmitting}>
+              Cancel
+            </button>
+            <button type="submit" className="student-submit" disabled={isSubmitting}>
+              {isSubmitting ? 'Adding...' : 'Add Student'}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  )
+}
+
+function StudentsPage() {
+  const [students, setStudents] = useState([])
+  const [search, setSearch] = useState('')
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const addButtonRef = useRef(null)
+
+  useEffect(() => {
+    let isCurrent = true
+
+    async function loadStudents() {
+      try {
+        const data = await getStudents()
+        if (isCurrent) setStudents(data)
+      } catch (requestError) {
+        if (isCurrent) setError(requestError.message || 'Unable to load students.')
+      } finally {
+        if (isCurrent) setIsLoading(false)
+      }
+    }
+
+    loadStudents()
+    return () => {
+      isCurrent = false
+    }
+  }, [])
+
+  const closeDialog = useCallback(() => {
+    setDialogOpen(false)
+    requestAnimationFrame(() => addButtonRef.current?.focus())
+  }, [])
+
+  const handleCreated = useCallback((student) => {
+    setStudents((current) => [student, ...current])
+    setSuccess(`${student.full_name} was added successfully.`)
+    setDialogOpen(false)
+    requestAnimationFrame(() => addButtonRef.current?.focus())
+  }, [])
+
+  const filteredStudents = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    if (!query) return students
+
+    return students.filter((student) => (
+      student.full_name.toLowerCase().includes(query)
+      || student.email.toLowerCase().includes(query)
+      || student.phone.toLowerCase().includes(query)
+    ))
+  }, [search, students])
+
+  const countLabel = `${filteredStudents.length} ${filteredStudents.length === 1 ? 'student' : 'students'}`
+  const isDatabaseEmpty = !isLoading && !error && students.length === 0
+  const hasNoMatches = !isLoading && !error && students.length > 0 && filteredStudents.length === 0
+
+  function openDialog() {
+    setSuccess('')
+    setDialogOpen(true)
+  }
+
+  return (
+    <div className="students-page">
+      <header className="students-page-header">
+        <div>
+          <span className="page-kicker">ACADEMY MANAGEMENT</span>
+          <h2>Students</h2>
+          <p>Manage registered Academy students.</p>
+        </div>
+        <button
+          ref={addButtonRef}
+          type="button"
+          className="add-student-button"
+          onClick={openDialog}
+        >
+          <Plus size={17} strokeWidth={1.8} />
+          Add Student
+        </button>
+      </header>
+
+      {error && <div className="students-alert students-alert-error" role="alert">{error}</div>}
+      {success && <div className="students-alert students-alert-success" role="status">{success}</div>}
+
+      <section className="students-panel" aria-busy={isLoading}>
+        <div className="students-toolbar">
+          <label className="students-search">
+            <Search size={16} strokeWidth={1.8} aria-hidden="true" />
+            <span className="visually-hidden">Search students</span>
+            <input
+              type="search"
+              placeholder="Search students..."
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              disabled={isLoading || isDatabaseEmpty}
+            />
+          </label>
+          <span className="students-count">{isLoading ? 'Loading students...' : countLabel}</span>
+        </div>
+
+        {isLoading ? (
+          <div className="students-loading" role="status" aria-label="Loading students">
+            {[1, 2, 3, 4].map((row) => <span key={row} />)}
+          </div>
+        ) : isDatabaseEmpty ? (
+          <div className="students-empty-state">
+            <span className="students-empty-icon"><UserPlus size={24} strokeWidth={1.6} /></span>
+            <h3>No students yet</h3>
+            <p>Add your first Academy student to get started.</p>
+            <button type="button" onClick={openDialog}>
+              <Plus size={16} strokeWidth={1.8} /> Add Student
+            </button>
+          </div>
+        ) : hasNoMatches ? (
+          <div className="students-empty-state">
+            <span className="students-empty-icon"><Search size={24} strokeWidth={1.6} /></span>
+            <h3>No matching students</h3>
+            <p>Try searching with a different name, email, or phone number.</p>
+          </div>
+        ) : error ? (
+          <div className="students-empty-state students-unavailable">
+            <span className="students-empty-icon"><Users size={24} strokeWidth={1.6} /></span>
+            <h3>Student records unavailable</h3>
+            <p>The page structure is ready while the request issue is resolved.</p>
+          </div>
+        ) : (
+          <>
+            <div className="students-table-wrap">
+              <table className="students-table">
+                <thead>
+                  <tr>
+                    <th>Student</th>
+                    <th>Email</th>
+                    <th>Phone</th>
+                    <th>Joined</th>
+                    <th><span className="visually-hidden">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredStudents.map((student) => (
+                    <tr key={student.id}>
+                      <td>
+                        <div className="student-identity">
+                          <span className="student-avatar">{getInitials(student.full_name)}</span>
+                          <strong>{student.full_name}</strong>
+                        </div>
+                      </td>
+                      <td>{student.email}</td>
+                      <td>{student.phone}</td>
+                      <td>{formatJoinedDate(student.created_at)}</td>
+                      <td>
+                        <span
+                          className="student-view student-view-disabled"
+                          title="Student details coming soon"
+                        >
+                          <Eye size={15} aria-hidden="true" /> View
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="students-mobile-list">
+              {filteredStudents.map((student) => (
+                <article className="student-mobile-card" key={student.id}>
+                  <span className="student-avatar">{getInitials(student.full_name)}</span>
+                  <div>
+                    <strong>{student.full_name}</strong>
+                    <a href={`mailto:${student.email}`}>{student.email}</a>
+                    <a href={`tel:${student.phone}`}>{student.phone}</a>
+                    <span>Joined {formatJoinedDate(student.created_at)}</span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+
+      {dialogOpen && <StudentDialog onClose={closeDialog} onCreated={handleCreated} />}
+    </div>
+  )
+}
+
+export default StudentsPage
