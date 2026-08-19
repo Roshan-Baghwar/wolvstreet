@@ -110,6 +110,43 @@ def test_empty_dashboard_summary_returns_zeros(client, headers):
     }
 
 
+@pytest.mark.parametrize(
+    ("lead_status", "expected_active_leads"),
+    [
+        (LeadStatus.NEW, 1),
+        (LeadStatus.ASSIGNED, 1),
+        (LeadStatus.CONTACTED, 1),
+        (LeadStatus.FOLLOW_UP, 1),
+        (LeadStatus.INTERESTED, 1),
+        (LeadStatus.VISIT_SCHEDULED, 1),
+        (LeadStatus.UNREACHABLE, 1),
+        (LeadStatus.CONVERTED, 0),
+        (LeadStatus.NOT_INTERESTED, 0),
+        (LeadStatus.CLOSED, 0),
+    ],
+)
+def test_dashboard_active_lead_status_rule(
+    client,
+    headers,
+    lead_status,
+    expected_active_leads,
+):
+    with Session(test_engine) as session:
+        session.add(
+            Lead(
+                full_name="Dashboard Status Lead",
+                email=f"{lead_status.value}@example.com",
+                phone="1",
+                status=lead_status,
+            )
+        )
+        session.commit()
+
+    response = client.get("/api/v1/admin/dashboard/summary", headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["active_leads"] == expected_active_leads
+
+
 def test_dashboard_summary_counts_only_intended_records(client, headers):
     now = datetime.utcnow()
     previous_month = now.replace(day=1) - timedelta(days=1)
@@ -292,7 +329,7 @@ def test_dashboard_summary_counts_only_intended_records(client, headers):
     assert response.status_code == 200, response.text
     assert response.json() == {
         "students": 2,
-        "active_leads": 2,
+        "active_leads": 7,
         "active_enrollments": 1,
         "payments_this_month": 1,
         "active_subscriptions": 1,

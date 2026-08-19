@@ -76,7 +76,17 @@ def get_dashboard_summary(
         active_leads=_count(
             session,
             Lead,
-            Lead.status.in_([LeadStatus.NEW, LeadStatus.CONTACTED]),
+            Lead.status.in_(
+                [
+                    LeadStatus.NEW,
+                    LeadStatus.ASSIGNED,
+                    LeadStatus.CONTACTED,
+                    LeadStatus.FOLLOW_UP,
+                    LeadStatus.INTERESTED,
+                    LeadStatus.VISIT_SCHEDULED,
+                    LeadStatus.UNREACHABLE,
+                ]
+            ),
         ),
         active_enrollments=_count(
             session,

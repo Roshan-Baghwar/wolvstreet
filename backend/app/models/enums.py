@@ -63,6 +63,12 @@ class EvaluationPhase(str, Enum):
 
 class LeadStatus(str, Enum):
     NEW = "new"
+    ASSIGNED = "assigned"
     CONTACTED = "contacted"
+    FOLLOW_UP = "follow_up"
+    INTERESTED = "interested"
+    VISIT_SCHEDULED = "visit_scheduled"
     CONVERTED = "converted"
+    NOT_INTERESTED = "not_interested"
+    UNREACHABLE = "unreachable"
     CLOSED = "closed"
