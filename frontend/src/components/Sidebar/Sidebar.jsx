@@ -1,0 +1,171 @@
+﻿import {
+  BarChart3,
+  BookOpen,
+  CreditCard,
+  FileCheck2,
+  GraduationCap,
+  LayoutDashboard,
+  Package,
+  Receipt,
+  ShieldCheck,
+  Users,
+  WalletCards,
+  X,
+} from 'lucide-react'
+import { NavLink } from 'react-router-dom'
+import { useAuth } from '../../auth/AuthContext'
+import './Sidebar.css'
+
+const navigationGroups = [
+  {
+    title: 'Academy',
+    items: [
+      {
+        label: 'Dashboard',
+        path: '/admin',
+        icon: LayoutDashboard,
+      },
+      {
+        label: 'Students',
+        path: '/admin/students',
+        icon: GraduationCap,
+      },
+      {
+        label: 'Leads',
+        path: '/admin/leads',
+        icon: Users,
+      },
+      {
+        label: 'Cohorts',
+        path: '/admin/cohorts',
+        icon: BookOpen,
+      },
+      {
+        label: 'Products',
+        path: '/admin/products',
+        icon: Package,
+      },
+      {
+        label: 'Enrollments',
+        path: '/admin/enrollments',
+        icon: FileCheck2,
+      },
+    ],
+  },
+  {
+    title: 'Finance',
+    items: [
+      {
+        label: 'Payments',
+        path: '/admin/payments',
+        icon: CreditCard,
+      },
+      {
+        label: 'Subscriptions',
+        path: '/admin/subscriptions',
+        icon: WalletCards,
+      },
+    ],
+  },
+  {
+    title: 'Operations',
+    items: [
+      {
+        label: 'Evaluations',
+        path: '/admin/evaluations',
+        icon: BarChart3,
+      },
+      {
+        label: 'Rewards',
+        path: '/admin/rewards',
+        icon: Receipt,
+      },
+      {
+        label: 'Consents',
+        path: '/admin/consents',
+        icon: ShieldCheck,
+      },
+    ],
+  },
+]
+
+function Sidebar({ isOpen, onClose }) {
+  const { admin } = useAuth()
+  const adminName = admin?.full_name?.trim() || 'Administrator'
+  const adminInitial = adminName.charAt(0).toUpperCase() || 'A'
+
+  return (
+    <aside
+      className={`admin-sidebar ${isOpen ? 'open' : ''}`}
+      aria-label="Academy navigation"
+    >
+      <div className="sidebar-brand">
+        <div className="brand-mark">W</div>
+
+        <div className="brand-copy">
+          <div className="brand-name">WOLVS</div>
+          <div className="brand-product">Academy</div>
+        </div>
+
+        <button
+          type="button"
+          className="sidebar-close"
+          aria-label="Close navigation"
+          onClick={onClose}
+        >
+          <X size={19} strokeWidth={1.8} />
+        </button>
+      </div>
+
+      <nav className="sidebar-nav">
+        {navigationGroups.map((group) => (
+          <div className="sidebar-group" key={group.title}>
+            <div className="sidebar-section-title">
+              {group.title}
+            </div>
+
+            <div className="sidebar-group-items">
+              {group.items.map((item) => {
+                const Icon = item.icon
+
+                return (
+                  <NavLink
+                    key={item.path}
+                    to={item.path}
+                    end={item.path === '/admin'}
+                    onClick={onClose}
+                    className={({ isActive }) =>
+                      `sidebar-link ${isActive ? 'active' : ''}`
+                    }
+                  >
+                    <Icon
+                      className="sidebar-link-icon"
+                      size={17}
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
+
+                    <span>{item.label}</span>
+                  </NavLink>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+
+      <div className="sidebar-footer">
+        <div className="sidebar-user">
+          <div className="user-avatar">{adminInitial}</div>
+
+          <div className="user-copy">
+            <div className="user-name">{adminName}</div>
+            <div className="user-role">Academy Admin</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  )
+}
+
+export default Sidebar

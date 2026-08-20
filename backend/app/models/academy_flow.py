@@ -3,6 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
+from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 from app.models.enums import (
@@ -17,6 +18,14 @@ from app.models.enums import (
 
 class LegalConsent(SQLModel, table=True):
     """A signed document tied to one enrollment."""
+
+    __table_args__ = (
+        UniqueConstraint(
+            "enrollment_id",
+            "document_type",
+            name="uq_legalconsent_enrollment_document_type",
+        ),
+    )
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     enrollment_id: uuid.UUID = Field(foreign_key="enrollment.id", index=True)
