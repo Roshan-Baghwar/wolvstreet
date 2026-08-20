@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight, Eye, Search, Users, X } from 'lucide-react'
-import { getLeads, updateLeadStatus } from '../../api/leads'
+import { CheckCircle2, ChevronRight, Eye, Search, Users, X } from 'lucide-react'
+import { convertLeadToStudent, getLeads, updateLeadStatus } from '../../api/leads'
 import './Leads.css'
 
 const LEAD_STATUS = {
@@ -61,9 +61,14 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
     lead.status === 'assigned' ? '' : lead.status,
   )
   const [isUpdating, setIsUpdating] = useState(false)
-  const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
+  const [statusError, setStatusError] = useState('')
+  const [statusSuccess, setStatusSuccess] = useState('')
+  const [isConfirmingConversion, setIsConfirmingConversion] = useState(false)
+  const [isConverting, setIsConverting] = useState(false)
+  const [conversionError, setConversionError] = useState('')
+  const [conversionSuccess, setConversionSuccess] = useState('')
   const closeButtonRef = useRef(null)
+  const isBusy = isUpdating || isConverting
 
   useEffect(() => {
     closeButtonRef.current?.focus()
@@ -77,12 +82,12 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
 
   useEffect(() => {
     function handleKeyDown(event) {
-      if (event.key === 'Escape' && !isUpdating) onClose()
+      if (event.key === 'Escape' && !isBusy) onClose()
     }
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [isUpdating, onClose])
+  }, [isBusy, onClose])
 
   useEffect(() => {
     setNextStatus(lead.status === 'assigned' ? '' : lead.status)
@@ -92,23 +97,44 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
     event.preventDefault()
     if (isUpdating || !nextStatus || nextStatus === lead.status) return
 
-    setError('')
-    setSuccess('')
+    setStatusError('')
+    setStatusSuccess('')
     setIsUpdating(true)
 
     try {
       const updatedLead = await updateLeadStatus(lead.id, nextStatus)
       onUpdated(updatedLead)
-      setSuccess(`Status updated to ${LEAD_STATUS[updatedLead.status].label}.`)
+      setStatusSuccess(`Status updated to ${LEAD_STATUS[updatedLead.status].label}.`)
     } catch (requestError) {
-      setError(requestError.message || 'Unable to update lead status.')
+      setStatusError(requestError.message || 'Unable to update lead status.')
     } finally {
       setIsUpdating(false)
     }
   }
 
+  async function handleConvert() {
+    if (isBusy || lead.status === 'converted') return
+
+    setConversionError('')
+    setConversionSuccess('')
+    setStatusError('')
+    setStatusSuccess('')
+    setIsConverting(true)
+
+    try {
+      const student = await convertLeadToStudent(lead.id)
+      onUpdated({ ...lead, status: 'converted' })
+      setIsConfirmingConversion(false)
+      setConversionSuccess(`Student created successfully for ${student.full_name || lead.full_name}.`)
+    } catch (requestError) {
+      setConversionError(requestError.message || 'Unable to convert lead to student.')
+    } finally {
+      setIsConverting(false)
+    }
+  }
+
   function handleBackdrop(event) {
-    if (event.target === event.currentTarget && !isUpdating) onClose()
+    if (event.target === event.currentTarget && !isBusy) onClose()
   }
 
   return (
@@ -129,7 +155,7 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
             type="button"
             aria-label="Close lead details"
             onClick={onClose}
-            disabled={isUpdating}
+            disabled={isBusy}
           >
             <X size={19} strokeWidth={1.8} />
           </button>
@@ -153,15 +179,63 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
             <p>{lead.message?.trim() || 'No message provided.'}</p>
           </section>
 
+          <section className="lead-conversion-section" aria-labelledby="lead-conversion-title">
+            <div className="lead-conversion-heading">
+              <div>
+                <h3 id="lead-conversion-title">Convert to Student</h3>
+                <p>Create a Student record using this lead's existing name, email, and phone.</p>
+              </div>
+            </div>
+
+            {conversionError && (
+              <div className="lead-drawer-alert lead-drawer-error" role="alert">{conversionError}</div>
+            )}
+            {conversionSuccess && (
+              <div className="lead-drawer-alert lead-drawer-success" role="status">{conversionSuccess}</div>
+            )}
+
+            {lead.status === 'converted' ? (
+              <div className="lead-converted-state">
+                <CheckCircle2 size={18} aria-hidden="true" />
+                <span>Converted to Student</span>
+              </div>
+            ) : isConfirmingConversion ? (
+              <div className="lead-conversion-confirmation">
+                <strong>Convert this lead?</strong>
+                <p>A Student record will be created and the lead will become converted. This does not enroll the student in an Academy program.</p>
+                <div className="lead-conversion-actions">
+                  <button type="button" onClick={() => setIsConfirmingConversion(false)} disabled={isConverting}>
+                    Cancel
+                  </button>
+                  <button type="button" onClick={handleConvert} disabled={isConverting}>
+                    {isConverting ? 'Converting...' : 'Convert Lead'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="lead-convert-button"
+                onClick={() => {
+                  setConversionError('')
+                  setIsConfirmingConversion(true)
+                }}
+                disabled={isBusy}
+              >
+                Convert to Student
+              </button>
+            )}
+          </section>
+
           <form className="lead-status-form" onSubmit={handleUpdate}>
             <h3>Update Status</h3>
 
-            {error && <div className="lead-drawer-alert lead-drawer-error" role="alert">{error}</div>}
-            {success && <div className="lead-drawer-alert lead-drawer-success" role="status">{success}</div>}
+            {statusError && <div className="lead-drawer-alert lead-drawer-error" role="alert">{statusError}</div>}
+            {statusSuccess && <div className="lead-drawer-alert lead-drawer-success" role="status">{statusSuccess}</div>}
 
             <label>
               <span>New status</span>
-              <select value={nextStatus} onChange={(event) => setNextStatus(event.target.value)}>
+              <select value={nextStatus} onChange={(event) => setNextStatus(event.target.value)} disabled={isBusy}>
                 {lead.status === 'assigned' && <option value="">Select a status</option>}
                 {STATUS_UPDATE_OPTIONS.map(([value, config]) => (
                   <option value={value} key={value}>{config.label}</option>
@@ -171,7 +245,7 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
 
             <button
               type="submit"
-              disabled={isUpdating || !nextStatus || nextStatus === lead.status}
+              disabled={isBusy || !nextStatus || nextStatus === lead.status}
             >
               {isUpdating ? 'Updating...' : 'Update Status'}
             </button>

@@ -2,6 +2,7 @@ from typing import List
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
@@ -31,6 +32,18 @@ def create_consent(
 ) -> LegalConsent:
     _get_enrollment_or_404(enrollment_id, session)
 
+    existing = session.exec(
+        select(LegalConsent).where(
+            LegalConsent.enrollment_id == enrollment_id,
+            LegalConsent.document_type == payload.document_type,
+        )
+    ).first()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This consent document has already been recorded for this enrollment.",
+        )
+
     consent = LegalConsent(
         enrollment_id=enrollment_id,
         document_type=payload.document_type,
@@ -38,7 +51,14 @@ def create_consent(
         ip_address=payload.ip_address,
     )
     session.add(consent)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This consent document has already been recorded for this enrollment.",
+        ) from exc
     session.refresh(consent)
     return consent
 

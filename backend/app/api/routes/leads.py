@@ -5,7 +5,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
-from app.models import AdminUser, Lead
+from app.models import AdminUser, Lead, Student
+from app.schemas.academy import StudentResponse
+from app.models.enums import LeadStatus
 from app.schemas.lead import LeadCreateRequest, LeadResponse, LeadStatusUpdateRequest
 
 router = APIRouter(prefix="/leads", tags=["leads"])
@@ -55,3 +57,54 @@ def update_lead_status(
     session.commit()
     session.refresh(lead)
     return lead
+
+
+@router.post(
+    "/{lead_id}/convert",
+    response_model=StudentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def convert_lead_to_student(
+    lead_id: UUID,
+    session: Session = Depends(get_session),
+    _admin: AdminUser = Depends(get_current_admin),
+) -> Student:
+    lead = session.get(Lead, lead_id)
+
+    if lead is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Lead not found.",
+        )
+
+    if lead.status == LeadStatus.CONVERTED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Lead has already been converted.",
+        )
+
+    existing_student = session.exec(
+        select(Student).where(Student.email == lead.email)
+    ).first()
+
+    if existing_student is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A student with this email already exists.",
+        )
+
+    student = Student(
+        full_name=lead.full_name,
+        email=lead.email,
+        phone=lead.phone,
+    )
+
+    session.add(student)
+
+    lead.status = LeadStatus.CONVERTED
+    session.add(lead)
+
+    session.commit()
+    session.refresh(student)
+
+    return student

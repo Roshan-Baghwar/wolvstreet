@@ -456,9 +456,90 @@
 }
 
 .lead-message h3,
+.lead-conversion-section h3,
 .lead-status-form h3 {
   margin: 0 0 9px;
   font-size: 13px;
+}
+
+.lead-conversion-section {
+  padding: 19px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.lead-conversion-heading p,
+.lead-conversion-confirmation p {
+  margin: 0 0 13px;
+  color: var(--text-supporting);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.lead-convert-button,
+.lead-conversion-actions button {
+  min-height: 42px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.lead-convert-button {
+  width: 100%;
+  border: 1px solid var(--wolvs-black);
+  background: var(--wolvs-black);
+  color: #fff;
+}
+
+.lead-conversion-confirmation {
+  padding: 14px;
+  border: 1px solid #dfcfb1;
+  border-radius: var(--radius-sm);
+  background: var(--wolvs-gold-soft);
+}
+
+.lead-conversion-confirmation strong {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.lead-conversion-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+
+.lead-conversion-actions button:first-child {
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-card);
+  color: var(--text-primary);
+}
+
+.lead-conversion-actions button:last-child {
+  border: 1px solid var(--wolvs-black);
+  background: var(--wolvs-black);
+  color: #fff;
+}
+
+.lead-converted-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 12px;
+  border: 1px solid #cfe4d6;
+  border-radius: var(--radius-sm);
+  background: var(--status-success-soft);
+  color: var(--status-success);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.lead-convert-button:disabled,
+.lead-conversion-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .lead-message p {

@@ -10,3 +10,9 @@ export function updateLeadStatus(leadId, status) {
     body: JSON.stringify({ status }),
   })
 }
+
+export function convertLeadToStudent(leadId) {
+  return apiRequest(`/leads/${leadId}/convert`, {
+    method: 'POST',
+  })
+}
