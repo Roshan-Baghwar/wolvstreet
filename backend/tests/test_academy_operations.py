@@ -1,0 +1,204 @@
+import os
+
+os.environ["DATABASE_URL"] = "sqlite:///./test_academy_operations.sqlite"
+os.environ["JWT_SECRET_KEY"] = "testsecret"
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, SQLModel, create_engine
+
+from app.core.deps import get_session
+from app.core.security import create_access_token, hash_password
+from app.main import app
+from app.models import AdminUser
+
+
+engine = create_engine(
+    "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+)
+
+
+def override_get_session():
+    with Session(engine) as session:
+        yield session
+
+
+@pytest.fixture(autouse=True)
+def database():
+    SQLModel.metadata.drop_all(engine)
+    SQLModel.metadata.create_all(engine)
+    app.dependency_overrides[get_session] = override_get_session
+    yield
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+@pytest.fixture
+def headers():
+    with Session(engine) as session:
+        admin = AdminUser(
+            email="academy-ops-admin@example.com",
+            hashed_password=hash_password("password"),
+            full_name="Academy Ops Admin",
+        )
+        session.add(admin)
+        session.commit()
+        session.refresh(admin)
+        return {"Authorization": f"Bearer {create_access_token(str(admin.id))}"}
+
+
+def create_cohort(client, headers, name="Cohort A"):
+    response = client.post("/api/v1/cohorts", headers=headers, json={
+        "name": name, "city": "Ranchi",
+        "start_date": "2026-09-01", "end_date": "2026-12-01",
+    })
+    assert response.status_code == 201
+    return response.json()
+
+
+def create_session(client, headers, cohort_id, day="2026-09-10"):
+    return client.post(f"/api/v1/cohorts/{cohort_id}/sessions", headers=headers, json={
+        "title": "Market Structure", "session_date": day,
+        "start_time": "10:00:00", "end_time": "12:00:00",
+    })
+
+
+def create_product(client, headers):
+    response = client.post("/api/v1/products", headers=headers, json={
+        "name": "Academy", "type": "academy", "price": "1000.00",
+        "billing_cycle": "one_time", "duration_months": 3,
+    })
+    assert response.status_code == 201
+    return response.json()
+
+
+def create_enrollment(client, headers, cohort_id, email, status="active"):
+    student = client.post("/api/v1/students", headers=headers, json={
+        "full_name": email.split("@")[0].title(), "email": email, "phone": "9999999999",
+    }).json()
+    product = create_product(client, headers)
+    enrollment = client.post("/api/v1/enrollments", headers=headers, json={
+        "student_id": student["id"], "product_id": product["id"], "cohort_id": cohort_id,
+    }).json()
+    if status != "pending":
+        enrollment = client.patch(
+            f"/api/v1/enrollments/{enrollment['id']}/status",
+            headers=headers, json={"status": status},
+        ).json()
+    return student, enrollment
+
+
+def test_session_create_list_get_and_status_update(client, headers):
+    cohort = create_cohort(client, headers)
+    created = create_session(client, headers, cohort["id"])
+    assert created.status_code == 201
+    assert created.json()["status"] == "scheduled"
+    assert client.get(f"/api/v1/academy/sessions/{created.json()['id']}", headers=headers).status_code == 200
+    listed = client.get(f"/api/v1/cohorts/{cohort['id']}/sessions", headers=headers)
+    assert [item["id"] for item in listed.json()] == [created.json()["id"]]
+    updated = client.patch(
+        f"/api/v1/academy/sessions/{created.json()['id']}/status",
+        headers=headers, json={"status": "completed"},
+    )
+    assert updated.json()["status"] == "completed"
+
+
+def test_session_validation(client, headers):
+    cohort = create_cohort(client, headers)
+    missing = create_session(client, headers, "00000000-0000-0000-0000-000000000000")
+    assert missing.status_code == 404
+    invalid_time = client.post(f"/api/v1/cohorts/{cohort['id']}/sessions", headers=headers, json={
+        "title": "Bad", "session_date": "2026-09-10",
+        "start_time": "12:00:00", "end_time": "10:00:00",
+    })
+    assert invalid_time.status_code == 400
+    outside = create_session(client, headers, cohort["id"], "2027-01-01")
+    assert outside.status_code == 400
+
+
+@pytest.mark.parametrize("enrollment_status", ["pending", "withdrawn", "completed"])
+def test_only_active_enrollment_can_receive_attendance(client, headers, enrollment_status):
+    cohort = create_cohort(client, headers)
+    academy_session = create_session(client, headers, cohort["id"]).json()
+    _, enrollment = create_enrollment(client, headers, cohort["id"], f"{enrollment_status}@example.com", enrollment_status)
+    response = client.post(f"/api/v1/academy/sessions/{academy_session['id']}/attendance", headers=headers, json={
+        "enrollment_id": enrollment["id"], "status": "present",
+    })
+    assert response.status_code == 400
+
+
+def test_attendance_uniqueness_scope_and_correction(client, headers):
+    cohort = create_cohort(client, headers)
+    other_cohort = create_cohort(client, headers, "Cohort B")
+    session_one = create_session(client, headers, cohort["id"]).json()
+    session_two = create_session(client, headers, cohort["id"], "2026-09-11").json()
+    student, enrollment = create_enrollment(client, headers, cohort["id"], "active@example.com")
+    _, second_enrollment = create_enrollment(client, headers, cohort["id"], "second@example.com")
+    _, outsider = create_enrollment(client, headers, other_cohort["id"], "outsider@example.com")
+
+    url = f"/api/v1/academy/sessions/{session_one['id']}/attendance"
+    first = client.post(url, headers=headers, json={"enrollment_id": enrollment["id"], "status": "absent"})
+    assert first.status_code == 201
+    assert client.post(url, headers=headers, json={"enrollment_id": enrollment["id"], "status": "present"}).status_code == 409
+    assert client.post(url, headers=headers, json={"enrollment_id": second_enrollment["id"], "status": "present"}).status_code == 201
+    assert client.post(
+        f"/api/v1/academy/sessions/{session_two['id']}/attendance", headers=headers,
+        json={"enrollment_id": enrollment["id"], "status": "late"},
+    ).status_code == 201
+    assert client.post(url, headers=headers, json={"enrollment_id": outsider["id"], "status": "present"}).status_code == 400
+
+    corrected = client.patch(f"/api/v1/attendance/{first.json()['id']}", headers=headers, json={
+        "status": "present", "checked_in_at": "2026-09-10T10:05:00", "notes": "Corrected",
+    })
+    assert corrected.status_code == 200
+    assert corrected.json()["status"] == "present"
+    assert corrected.json()["enrollment_id"] == enrollment["id"]
+
+    roster = client.get(f"/api/v1/academy/sessions/{session_one['id']}/roster", headers=headers)
+    assert roster.status_code == 200
+    rows = {row["enrollment_id"]: row for row in roster.json()}
+    assert enrollment["id"] in rows and second_enrollment["id"] in rows
+    assert outsider["id"] not in rows
+    assert rows[enrollment["id"]]["student_id"] == student["id"]
+    assert rows[enrollment["id"]]["attendance"]["status"] == "present"
+
+    withdrawn = client.patch(
+        f"/api/v1/enrollments/{enrollment['id']}/status",
+        headers=headers, json={"status": "withdrawn"},
+    )
+    assert withdrawn.status_code == 200
+    historical_roster = client.get(
+        f"/api/v1/academy/sessions/{session_one['id']}/roster", headers=headers,
+    ).json()
+    historical_rows = {row["enrollment_id"]: row for row in historical_roster}
+    assert historical_rows[enrollment["id"]]["enrollment_status"] == "withdrawn"
+    assert historical_rows[enrollment["id"]]["attendance"]["status"] == "present"
+
+    completed = client.patch(
+        f"/api/v1/enrollments/{second_enrollment['id']}/status",
+        headers=headers, json={"status": "completed"},
+    )
+    assert completed.status_code == 200
+    completed_roster = client.get(
+        f"/api/v1/academy/sessions/{session_one['id']}/roster", headers=headers,
+    ).json()
+    completed_rows = {row["enrollment_id"]: row for row in completed_roster}
+    assert completed_rows[second_enrollment["id"]]["enrollment_status"] == "completed"
+    assert completed_rows[second_enrollment["id"]]["attendance"]["status"] == "present"
+
+
+def test_absent_or_excused_cannot_have_check_in(client, headers):
+    cohort = create_cohort(client, headers)
+    academy_session = create_session(client, headers, cohort["id"]).json()
+    _, enrollment = create_enrollment(client, headers, cohort["id"], "checkin@example.com")
+    response = client.post(
+        f"/api/v1/academy/sessions/{academy_session['id']}/attendance",
+        headers=headers,
+        json={"enrollment_id": enrollment["id"], "status": "absent", "checked_in_at": "2026-09-10T10:00:00"},
+    )
+    assert response.status_code == 400

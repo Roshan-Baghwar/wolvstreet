@@ -8,6 +8,19 @@ class EnrollmentStatus(str, Enum):
     WITHDRAWN = "withdrawn"      # dropped out
 
 
+class AcademySessionStatus(str, Enum):
+    SCHEDULED = "scheduled"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+
+
+class AttendanceStatus(str, Enum):
+    PRESENT = "present"
+    ABSENT = "absent"
+    LATE = "late"
+    EXCUSED = "excused"
+
+
 class PaymentStatus(str, Enum):
     PENDING = "pending"
     PAID = "paid"

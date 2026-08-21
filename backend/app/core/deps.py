@@ -12,7 +12,7 @@ from app.models import AdminUser
 settings = get_settings()
 engine = create_engine(settings.DATABASE_URL, echo=False)
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/login")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/token")
 
 
 def get_session() -> Generator[Session, None, None]:
