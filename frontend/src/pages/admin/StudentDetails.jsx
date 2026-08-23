@@ -3,6 +3,7 @@ import { ArrowLeft, CalendarDays, Mail, Phone, UserRound } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import { getStudent } from '../../api/students'
 import StudentEnrollmentWorkspace from '../../components/Students/StudentEnrollmentWorkspace'
+import StudentAttendancePanel from '../../components/Students/StudentAttendancePanel'
 import './StudentDetails.css'
 
 function formatDate(value) {
@@ -17,6 +18,7 @@ export default function StudentDetails() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
   const [notFound, setNotFound] = useState(false)
+  const [activeSection, setActiveSection] = useState('enrollments')
 
   useEffect(() => {
     let current = true
@@ -38,7 +40,10 @@ export default function StudentDetails() {
       <span className="student-details-avatar">{student.full_name.charAt(0).toUpperCase()}</span>
       <div><span className="student-details-kicker">STUDENT PROFILE</span><h1>{student.full_name}</h1><div className="student-details-contact"><a href={`mailto:${student.email}`}><Mail size={14} />{student.email}</a><a href={`tel:${student.phone}`}><Phone size={14} />{student.phone}</a><span><CalendarDays size={14} />Joined {formatDate(student.created_at)}</span></div></div>
     </header>
-    <nav className="student-details-tabs" aria-label="Student sections"><span className="active">Overview & Enrollments</span></nav>
-    <StudentEnrollmentWorkspace student={student} />
+    <nav className="student-details-tabs" aria-label="Student sections">
+      <button type="button" className={activeSection === 'enrollments' ? 'active' : ''} onClick={() => setActiveSection('enrollments')}>Overview & Enrollments</button>
+      <button type="button" className={activeSection === 'attendance' ? 'active' : ''} onClick={() => setActiveSection('attendance')}>Attendance</button>
+    </nav>
+    {activeSection === 'enrollments' ? <StudentEnrollmentWorkspace student={student} /> : <StudentAttendancePanel studentId={student.id} />}
   </div>
 }

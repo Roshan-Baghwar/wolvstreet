@@ -254,3 +254,6 @@
 .profile-menu > button:focus-visible {
   outline-offset: -2px;
 }
+
+.admin-header p, .admin-header button,
+.header-user-copy span { font-size: var(--font-meta); line-height: 1.45; }

@@ -410,3 +410,7 @@
     padding: 16px;
   }
 }
+
+.stat-label, .stat-meta, .dashboard-error, .panel-header p,
+.empty-state p, .quick-actions button { font-size: var(--font-meta); line-height: 1.5; }
+.empty-state strong { font-size: var(--font-body); }

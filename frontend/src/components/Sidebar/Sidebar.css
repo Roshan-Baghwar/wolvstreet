@@ -314,3 +314,9 @@
     flex: 0 0 32px;
   }
 }
+
+.brand-product,
+.sidebar-section-title,
+.user-role { font-size: var(--font-micro); }
+.sidebar-link,
+.user-name { font-size: var(--font-meta); line-height: 1.4; }

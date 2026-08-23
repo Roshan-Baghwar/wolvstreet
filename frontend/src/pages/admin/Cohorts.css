@@ -89,3 +89,41 @@
 .row-error { display: block; margin-top: 7px; color: var(--status-danger); font-size: 10px; }
 @media (max-width: 1050px) { .cohort-grid, .cohorts-loading { grid-template-columns: repeat(2, 1fr); }.roster-row { grid-template-columns: 1fr; }.attendance-summary { justify-content: flex-start; } }
 @media (max-width: 680px) { .cohorts-page-header h2 { font-size: 25px; }.cohort-grid, .cohorts-loading { grid-template-columns: 1fr; padding: 14px; }.ops-detail-panel, .session-detail-panel { width: 100vw; }.ops-panel-content { padding: 20px 16px; }.ops-panel-header { padding: 0 16px; }.cohort-facts { grid-template-columns: 1fr; gap: 13px; }.cohort-facts div, .cohort-facts div:first-child { padding: 0 0 13px; border: 0; border-bottom: 1px solid var(--border-light); }.cohort-facts div:last-child { padding: 0; }.session-create-form { grid-template-columns: 1fr; }.session-create-form label { grid-column: 1; }.session-card { grid-template-columns: 42px minmax(0,1fr) 16px; }.session-card .ops-status { grid-column: 2; }.session-title-row { flex-direction: column; }.session-facts { flex-direction: column; gap: 8px; }.roster-row { padding: 13px; }.attendance-fields { grid-template-columns: 1fr; }.section-heading { align-items: flex-start; }.section-heading .primary-button { white-space: nowrap; } }
+
+/* Academy operations are high-frequency reading surfaces. */
+.cohorts-page-header p,
+.cohorts-panel-heading span,
+.cohort-card-top,
+.cohort-date-range,
+.cohort-card-footer > span,
+.ops-alert,
+.ops-empty p,
+.session-title-row p,
+.session-facts,
+.session-notes p,
+.cancelled-notice,
+.ops-loading,
+.row-error { font-size: var(--font-meta); line-height: 1.5; }
+.cohort-card-footer button,
+.primary-button,
+.secondary-button,
+.back-button,
+.attendance-options button,
+.attendance-actions button { font-size: var(--font-meta); }
+.cohort-facts dt,
+.session-date-block span,
+.ops-status,
+.roster-student .enrollment-state { font-size: var(--font-micro); }
+.cohort-facts dd,
+.session-card > div:nth-child(2) strong,
+.session-card > div:nth-child(2) span,
+.roster-student strong,
+.roster-student a,
+.roster-student div > span { font-size: var(--font-body); line-height: 1.45; }
+.session-create-form label,
+.attendance-fields label,
+.session-status-control { font-size: var(--font-meta); }
+.session-create-form input,
+.session-create-form textarea,
+.attendance-fields input,
+.session-status-control select { font-size: var(--font-body); }

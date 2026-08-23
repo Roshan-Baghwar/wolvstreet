@@ -202,3 +202,114 @@ def test_absent_or_excused_cannot_have_check_in(client, headers):
         json={"enrollment_id": enrollment["id"], "status": "absent", "checked_in_at": "2026-09-10T10:00:00"},
     )
     assert response.status_code == 400
+
+
+def test_student_attendance_empty_summary_and_not_found(client, headers):
+    cohort = create_cohort(client, headers)
+    student, _ = create_enrollment(
+        client, headers, cohort["id"], "empty-history@example.com"
+    )
+    response = client.get(
+        f"/api/v1/students/{student['id']}/attendance", headers=headers,
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "summary": {
+            "total_recorded": 0,
+            "present": 0,
+            "late": 0,
+            "absent": 0,
+            "excused": 0,
+            "attendance_percentage": 0.0,
+        },
+        "records": [],
+    }
+
+    missing = client.get(
+        "/api/v1/students/00000000-0000-0000-0000-000000000000/attendance",
+        headers=headers,
+    )
+    assert missing.status_code == 404
+    assert missing.json()["detail"] == "Student not found."
+
+
+def test_student_attendance_history_summary_order_and_student_scope(client, headers):
+    cohort = create_cohort(client, headers)
+    student, enrollment = create_enrollment(
+        client, headers, cohort["id"], "history@example.com"
+    )
+    _, other_enrollment = create_enrollment(
+        client, headers, cohort["id"], "other-history@example.com"
+    )
+    attendance_statuses = ["present", "late", "absent", "excused"]
+    session_ids = []
+    for index, attendance_status in enumerate(attendance_statuses, start=10):
+        academy_session = create_session(
+            client, headers, cohort["id"], f"2026-09-{index}"
+        ).json()
+        session_ids.append(academy_session["id"])
+        response = client.post(
+            f"/api/v1/academy/sessions/{academy_session['id']}/attendance",
+            headers=headers,
+            json={
+                "enrollment_id": enrollment["id"],
+                "status": attendance_status,
+                "notes": f"{attendance_status} note",
+            },
+        )
+        assert response.status_code == 201
+
+    other_session = create_session(
+        client, headers, cohort["id"], "2026-09-20"
+    ).json()
+    assert client.post(
+        f"/api/v1/academy/sessions/{other_session['id']}/attendance",
+        headers=headers,
+        json={"enrollment_id": other_enrollment["id"], "status": "present"},
+    ).status_code == 201
+
+    history = client.get(
+        f"/api/v1/students/{student['id']}/attendance", headers=headers,
+    )
+    assert history.status_code == 200
+    data = history.json()
+    assert data["summary"] == {
+        "total_recorded": 4,
+        "present": 1,
+        "late": 1,
+        "absent": 1,
+        "excused": 1,
+        "attendance_percentage": 66.67,
+    }
+    assert [record["academy_session_id"] for record in data["records"]] == list(
+        reversed(session_ids)
+    )
+    assert {record["student_id"] for record in data["records"]} == {student["id"]}
+    assert data["records"][0]["cohort_name"] == cohort["name"]
+    assert data["records"][0]["notes"] == "excused note"
+
+
+@pytest.mark.parametrize("final_status", ["completed", "withdrawn"])
+def test_student_attendance_remains_visible_for_inactive_enrollment(
+    client, headers, final_status,
+):
+    cohort = create_cohort(client, headers)
+    student, enrollment = create_enrollment(
+        client, headers, cohort["id"], f"{final_status}-history@example.com"
+    )
+    academy_session = create_session(client, headers, cohort["id"]).json()
+    assert client.post(
+        f"/api/v1/academy/sessions/{academy_session['id']}/attendance",
+        headers=headers,
+        json={"enrollment_id": enrollment["id"], "status": "present"},
+    ).status_code == 201
+    assert client.patch(
+        f"/api/v1/enrollments/{enrollment['id']}/status",
+        headers=headers, json={"status": final_status},
+    ).status_code == 200
+
+    history = client.get(
+        f"/api/v1/students/{student['id']}/attendance", headers=headers,
+    ).json()
+    assert history["summary"]["total_recorded"] == 1
+    assert history["records"][0]["enrollment_status"] == final_status

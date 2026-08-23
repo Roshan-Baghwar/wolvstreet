@@ -39,3 +39,7 @@ export function updateAttendance(attendanceId, payload) {
     body: JSON.stringify(payload),
   })
 }
+
+export function getStudentAttendance(studentId) {
+  return apiRequest(`/students/${studentId}/attendance`)
+}
