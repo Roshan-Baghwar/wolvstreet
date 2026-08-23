@@ -308,3 +308,10 @@
     font-size: 25px;
   }
 }
+
+/* Login copy and controls should remain comfortable on every viewport. */
+.login-page label,
+.login-page p,
+.login-page a,
+.login-page button { font-size: var(--font-meta); line-height: 1.5; }
+.login-page input { font-size: var(--font-body); }

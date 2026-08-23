@@ -754,3 +754,13 @@
     padding-left: 16px;
   }
 }
+
+.leads-page-header p, .lead-summary-card span, .leads-page-alert,
+.leads-count, .lead-contact a, .lead-view-button { font-size: var(--font-meta); line-height: 1.45; }
+.leads-search input, .leads-filter select, .leads-table td,
+.lead-identity strong { font-size: var(--font-body); line-height: 1.45; }
+.leads-table th, .lead-status { font-size: var(--font-micro); }
+.lead-drawer label, .lead-drawer input, .lead-drawer select,
+.lead-drawer textarea, .lead-drawer button, .lead-drawer p,
+.lead-drawer dd, .lead-drawer a, .lead-mobile-card a,
+.lead-mobile-card > span, .lead-mobile-card button { font-size: var(--font-meta); line-height: 1.5; }

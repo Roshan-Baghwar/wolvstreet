@@ -78,6 +78,12 @@
   --transition-fast: 140ms ease;
   --transition-normal: 200ms ease;
 
+  /* Admin typography scale */
+  --font-micro: 12px;
+  --font-meta: 13px;
+  --font-body: 14px;
+  --font-control: 14px;
+
   font-family: var(--font-sans);
   font-size: 16px;
   line-height: 1.5;

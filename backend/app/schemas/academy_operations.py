@@ -64,3 +64,35 @@ class SessionRosterRowResponse(BaseModel):
     student_phone: str
     enrollment_status: EnrollmentStatus
     attendance: Optional[AttendanceResponse] = None
+
+
+class StudentAttendanceSummaryResponse(BaseModel):
+    total_recorded: int
+    present: int
+    late: int
+    absent: int
+    excused: int
+    attendance_percentage: float
+
+
+class StudentAttendanceRecordResponse(BaseModel):
+    attendance_id: uuid.UUID
+    student_id: uuid.UUID
+    enrollment_id: uuid.UUID
+    enrollment_status: EnrollmentStatus
+    academy_session_id: uuid.UUID
+    session_title: str
+    session_date: date
+    start_time: time
+    end_time: time
+    cohort_id: uuid.UUID
+    cohort_name: str
+    status: AttendanceStatus
+    checked_in_at: Optional[datetime]
+    notes: Optional[str]
+    recorded_at: datetime
+
+
+class StudentAttendanceHistoryResponse(BaseModel):
+    summary: StudentAttendanceSummaryResponse
+    records: list[StudentAttendanceRecordResponse]

@@ -25,9 +25,78 @@ from app.schemas.academy_operations import (
     AttendanceResponse,
     AttendanceUpdateRequest,
     SessionRosterRowResponse,
+    StudentAttendanceHistoryResponse,
+    StudentAttendanceRecordResponse,
+    StudentAttendanceSummaryResponse,
 )
 
 router = APIRouter(tags=["academy-operations"])
+
+
+@router.get(
+    "/students/{student_id}/attendance",
+    response_model=StudentAttendanceHistoryResponse,
+)
+def get_student_attendance(
+    student_id: UUID,
+    session: Session = Depends(get_session),
+    _admin: AdminUser = Depends(get_current_admin),
+) -> StudentAttendanceHistoryResponse:
+    if session.get(Student, student_id) is None:
+        raise HTTPException(status_code=404, detail="Student not found.")
+
+    statement = (
+        select(Attendance, Enrollment, AcademySession, Cohort)
+        .join(Enrollment, Enrollment.id == Attendance.enrollment_id)
+        .join(AcademySession, AcademySession.id == Attendance.academy_session_id)
+        .join(Cohort, Cohort.id == AcademySession.cohort_id)
+        .where(Enrollment.student_id == student_id)
+        .order_by(
+            AcademySession.session_date.desc(),
+            AcademySession.start_time.desc(),
+        )
+    )
+    rows = session.exec(statement).all()
+    counts = {attendance_status: 0 for attendance_status in AttendanceStatus}
+    records = []
+    for attendance, enrollment, academy_session, cohort in rows:
+        counts[attendance.status] += 1
+        records.append(StudentAttendanceRecordResponse(
+            attendance_id=attendance.id,
+            student_id=student_id,
+            enrollment_id=enrollment.id,
+            enrollment_status=enrollment.status,
+            academy_session_id=academy_session.id,
+            session_title=academy_session.title,
+            session_date=academy_session.session_date,
+            start_time=academy_session.start_time,
+            end_time=academy_session.end_time,
+            cohort_id=cohort.id,
+            cohort_name=cohort.name,
+            status=attendance.status,
+            checked_in_at=attendance.checked_in_at,
+            notes=attendance.notes,
+            recorded_at=attendance.recorded_at,
+        ))
+
+    denominator = (
+        counts[AttendanceStatus.PRESENT]
+        + counts[AttendanceStatus.LATE]
+        + counts[AttendanceStatus.ABSENT]
+    )
+    attended = counts[AttendanceStatus.PRESENT] + counts[AttendanceStatus.LATE]
+    percentage = round(attended / denominator * 100, 2) if denominator else 0.0
+    return StudentAttendanceHistoryResponse(
+        summary=StudentAttendanceSummaryResponse(
+            total_recorded=len(records),
+            present=counts[AttendanceStatus.PRESENT],
+            late=counts[AttendanceStatus.LATE],
+            absent=counts[AttendanceStatus.ABSENT],
+            excused=counts[AttendanceStatus.EXCUSED],
+            attendance_percentage=percentage,
+        ),
+        records=records,
+    )
 
 
 def _get_academy_session(session: Session, session_id: UUID) -> AcademySession:
