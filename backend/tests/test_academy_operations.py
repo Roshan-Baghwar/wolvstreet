@@ -93,6 +93,75 @@ def create_enrollment(client, headers, cohort_id, email, status="active"):
     return student, enrollment
 
 
+def test_cohort_create_get_and_validation(client, headers):
+    cohort = create_cohort(client, headers)
+    fetched = client.get(f"/api/v1/cohorts/{cohort['id']}", headers=headers)
+    assert fetched.status_code == 200
+    assert fetched.json() == cohort
+    missing = client.get(
+        "/api/v1/cohorts/00000000-0000-0000-0000-000000000000", headers=headers,
+    )
+    assert missing.status_code == 404
+    assert missing.json()["detail"] == "Cohort not found."
+
+    invalid_payloads = [
+        {"name": " ", "city": "Ranchi", "start_date": "2026-09-01", "end_date": "2026-12-01"},
+        {"name": "Cohort", "city": " ", "start_date": "2026-09-01", "end_date": "2026-12-01"},
+        {"name": "Cohort", "city": "Ranchi", "start_date": "2026-12-02", "end_date": "2026-12-01"},
+        {"name": "Cohort", "city": "Ranchi", "start_date": "2026-09-01", "end_date": "2026-12-01", "capacity": 0},
+        {"name": "Cohort", "city": "Ranchi", "start_date": "2026-09-01", "end_date": "2026-12-01", "capacity": -1},
+    ]
+    for payload in invalid_payloads:
+        response = client.post("/api/v1/cohorts", headers=headers, json=payload)
+        assert response.status_code == 422
+
+
+def test_cohort_update_and_session_date_integrity(client, headers):
+    cohort = create_cohort(client, headers)
+    updated = client.patch(f"/api/v1/cohorts/{cohort['id']}", headers=headers, json={
+        "name": " Ranchi Advanced ", "city": "Jamshedpur", "capacity": 30,
+        "start_date": "2026-08-15", "end_date": "2026-12-15",
+    })
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "Ranchi Advanced"
+    assert updated.json()["city"] == "Jamshedpur"
+    assert updated.json()["capacity"] == 30
+    assert updated.json()["start_date"] == "2026-08-15"
+    assert client.patch(f"/api/v1/cohorts/{cohort['id']}", headers=headers, json={
+        "start_date": "2027-01-01",
+    }).status_code == 400
+
+    assert create_session(client, headers, cohort["id"]).status_code == 201
+    excludes_session = client.patch(f"/api/v1/cohorts/{cohort['id']}", headers=headers, json={
+        "end_date": "2026-09-01",
+    })
+    assert excludes_session.status_code == 400
+    assert "existing session dates" in excludes_session.json()["detail"]
+    missing = client.patch(
+        "/api/v1/cohorts/00000000-0000-0000-0000-000000000000",
+        headers=headers, json={"name": "Missing"},
+    )
+    assert missing.status_code == 404
+
+
+def test_cohort_summary_counts_and_capacity(client, headers):
+    cohort = create_cohort(client, headers)
+    client.patch(f"/api/v1/cohorts/{cohort['id']}", headers=headers, json={"capacity": 3})
+    create_enrollment(client, headers, cohort["id"], "active-summary@example.com")
+    create_enrollment(client, headers, cohort["id"], "pending-summary@example.com", "pending")
+    summary = client.get(f"/api/v1/cohorts/{cohort['id']}/summary", headers=headers)
+    assert summary.status_code == 200
+    assert summary.json() == {
+        "cohort_id": cohort["id"], "enrollment_count": 2,
+        "active_enrollment_count": 1, "capacity": 3, "remaining_capacity": 1,
+    }
+
+    unlimited = create_cohort(client, headers, "Unlimited")
+    no_capacity = client.get(f"/api/v1/cohorts/{unlimited['id']}/summary", headers=headers)
+    assert no_capacity.json()["capacity"] is None
+    assert no_capacity.json()["remaining_capacity"] is None
+
+
 def test_session_create_list_get_and_status_update(client, headers):
     cohort = create_cohort(client, headers)
     created = create_session(client, headers, cohort["id"])
