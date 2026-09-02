@@ -1,0 +1,128 @@
+import { useEffect, useState } from 'react'
+import { Check, Package, Pencil, Plus, X } from 'lucide-react'
+import { createProduct, getProductManagementSummaries, listProducts, updateProduct } from '../../api/products'
+import './Products.css'
+
+const TYPES = [['academy', 'Academy'], ['wolvs_floor', 'WOLVS Floor']]
+const CYCLES = [['one_time', 'One-time'], ['monthly', 'Monthly']]
+
+function labelFor(options, value) {
+  return options.find(([key]) => key === value)?.[1] || value
+}
+
+function formatMoney(value) {
+  return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(value))
+}
+
+function ProductForm({ product, onSaved, onCancel }) {
+  const isEditing = Boolean(product)
+  const [form, setForm] = useState({
+    name: product?.name || '', type: product?.type || 'academy', price: product?.price ?? '',
+    billing_cycle: product?.billing_cycle || 'one_time', duration_months: product?.duration_months ?? '',
+    is_active: product?.is_active ?? true,
+  })
+  const [error, setError] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
+
+  function updateField(event) {
+    const { name, value, checked, type } = event.target
+    setForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value }))
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault()
+    if (isSaving) return
+    setError('')
+    const price = Number(form.price)
+    const duration = form.duration_months === '' ? null : Number(form.duration_months)
+    if (!form.name.trim()) return setError('Name must not be blank.')
+    if (!Number.isFinite(price) || price < 0) return setError('Price must be zero or greater.')
+    if (duration !== null && (!Number.isInteger(duration) || duration <= 0)) return setError('Duration must be a positive whole number.')
+    setIsSaving(true)
+    try {
+      const payload = {
+        name: form.name.trim(), price, billing_cycle: form.billing_cycle,
+        duration_months: duration, is_active: form.is_active,
+        ...(!isEditing ? { type: form.type } : {}),
+      }
+      onSaved(isEditing ? await updateProduct(product.id, payload) : await createProduct(payload))
+    } catch (requestError) {
+      setError(requestError.message || `Unable to ${isEditing ? 'update' : 'create'} this product.`)
+    } finally { setIsSaving(false) }
+  }
+
+  return <div className="product-dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !isSaving && onCancel()}>
+    <section className="product-dialog" role="dialog" aria-modal="true" aria-labelledby="product-form-title">
+      <header><div><span>PRODUCT CATALOG</span><h2 id="product-form-title">{isEditing ? 'Edit Product' : 'Create Product'}</h2></div><button type="button" onClick={onCancel} disabled={isSaving} aria-label="Close product form"><X size={19} /></button></header>
+      <form onSubmit={handleSubmit}>
+        {error && <div className="product-alert error form-wide" role="alert">{error}</div>}
+        <label className="form-wide"><span>Name</span><input name="name" value={form.name} onChange={updateField} disabled={isSaving} autoFocus required /></label>
+        {isEditing ? <div className="product-type-readonly"><span>Product Type</span><strong>{labelFor(TYPES, form.type)}</strong><small>Product type is fixed after creation.</small></div> : <label><span>Product Type</span><select name="type" value={form.type} onChange={updateField} disabled={isSaving}>{TYPES.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>}
+        <label><span>Price</span><input type="number" name="price" min="0" step="0.01" value={form.price} onChange={updateField} disabled={isSaving} required /></label>
+        <label><span>Billing Cycle</span><select name="billing_cycle" value={form.billing_cycle} onChange={updateField} disabled={isSaving}>{CYCLES.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
+        <label><span>Duration Months <small>Optional</small></span><input type="number" name="duration_months" min="1" step="1" value={form.duration_months} onChange={updateField} disabled={isSaving} placeholder="Open-ended" /></label>
+        <label className="product-active-control"><input type="checkbox" name="is_active" checked={form.is_active} onChange={updateField} disabled={isSaving} /><span>Active and available for enrollment</span></label>
+        <div className="product-form-actions form-wide"><button type="button" className="secondary-button" onClick={onCancel} disabled={isSaving}>Cancel</button><button type="submit" className="primary-button" disabled={isSaving}>{isSaving ? (isEditing ? 'Saving...' : 'Creating...') : (isEditing ? 'Save Changes' : 'Create Product')}</button></div>
+      </form>
+    </section>
+  </div>
+}
+
+export default function Products() {
+  const [products, setProducts] = useState([])
+  const [summaries, setSummaries] = useState({})
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [formProduct, setFormProduct] = useState(undefined)
+  const [formOpen, setFormOpen] = useState(false)
+  const [lifecycleId, setLifecycleId] = useState('')
+
+  useEffect(() => {
+    let current = true
+    Promise.all([listProducts(), getProductManagementSummaries()]).then(([items, counts]) => {
+      if (!current) return
+      setProducts(items)
+      setSummaries(Object.fromEntries(counts.map((summary) => [summary.product_id, summary])))
+    }).catch((requestError) => { if (current) setError(requestError.message || 'Unable to load products.') })
+      .finally(() => { if (current) setIsLoading(false) })
+    return () => { current = false }
+  }, [])
+
+  function openCreate() { setFormProduct(undefined); setFormOpen(true); setSuccess('') }
+  function handleSaved(saved) {
+    setProducts((current) => current.some(({ id }) => id === saved.id) ? current.map((item) => item.id === saved.id ? saved : item) : [...current, saved])
+    setSummaries((current) => ({ ...current, [saved.id]: current[saved.id] || { product_id: saved.id, total_enrollment_count: 0, active_enrollment_count: 0 } }))
+    setFormOpen(false); setSuccess(`Product ${formProduct ? 'updated' : 'created'} successfully.`); setError('')
+  }
+
+  async function toggleLifecycle(product) {
+    if (lifecycleId) return
+    if (product.is_active && !window.confirm('Retire this product? Existing enrollments will be preserved, but it will be unavailable for new enrollment.')) return
+    setLifecycleId(product.id); setError(''); setSuccess('')
+    try {
+      const updated = await updateProduct(product.id, { is_active: !product.is_active })
+      setProducts((current) => current.map((item) => item.id === updated.id ? updated : item))
+      setSuccess(updated.is_active ? 'Product reactivated.' : 'Product retired. Existing enrollments are preserved.')
+    } catch (requestError) { setError(requestError.message || 'Unable to update product status.') }
+    finally { setLifecycleId('') }
+  }
+
+  return <div className="products-page">
+    <header className="products-page-header"><div><span>CATALOG MANAGEMENT</span><h2>Products</h2><p>Manage Academy and WOLVS Floor offerings without affecting historical enrollment fees.</p></div><button type="button" className="primary-button" onClick={openCreate}><Plus size={16} /> Create Product</button></header>
+    {error && <div className="product-alert error" role="alert">{error}</div>}
+    {success && <div className="product-alert success" role="status"><Check size={15} /> {success}</div>}
+    {isLoading ? <div className="products-loading" role="status">Loading products...</div> : products.length === 0 ? <div className="products-empty"><Package size={30} /><h3>No products yet</h3><p>Create the first catalog item so administrators can enroll students without Swagger.</p><button type="button" className="primary-button" onClick={openCreate}>Create your first product</button></div> : <div className="product-grid">{products.map((product) => {
+      const summary = summaries[product.id] || { total_enrollment_count: 0, active_enrollment_count: 0 }
+      return <article className={`product-card ${product.is_active ? '' : 'retired'}`} key={product.id}>
+        <div className="product-card-top"><span className="product-icon"><Package size={18} /></span><span className={`product-status ${product.is_active ? 'active' : 'inactive'}`}>{product.is_active ? 'Active' : 'Inactive'}</span></div>
+        <h3>{product.name}</h3><p className="product-type">{labelFor(TYPES, product.type)}</p>
+        <strong className="product-price">{formatMoney(product.price)}</strong>
+        <p className="product-terms">{labelFor(CYCLES, product.billing_cycle)}{product.duration_months ? ` · ${product.duration_months} months` : ' · Open-ended'}</p>
+        <p className="product-usage">{summary.total_enrollment_count} {summary.total_enrollment_count === 1 ? 'enrollment' : 'enrollments'} · {summary.active_enrollment_count} active</p>
+        <footer><button type="button" onClick={() => { setFormProduct(product); setFormOpen(true); setSuccess('') }}><Pencil size={14} /> Edit</button><button type="button" className={product.is_active ? 'retire' : 'reactivate'} onClick={() => toggleLifecycle(product)} disabled={Boolean(lifecycleId)}>{lifecycleId === product.id ? 'Updating...' : product.is_active ? 'Retire Product' : 'Reactivate Product'}</button></footer>
+      </article>
+    })}</div>}
+    {formOpen && <ProductForm product={formProduct} onSaved={handleSaved} onCancel={() => setFormOpen(false)} />}
+  </div>
+}
