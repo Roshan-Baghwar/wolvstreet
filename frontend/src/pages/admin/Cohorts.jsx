@@ -3,6 +3,7 @@ import {
   ArrowLeft, CalendarDays, Check, ChevronRight, Clock3, MapPin,
   Plus, Users, X,
 } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
 import { createCohort, getCohorts, getCohortSummaries, getCohortSummary, updateCohort } from '../../api/cohorts'
 import {
   createAttendance, createCohortSession, getCohortSessions,
@@ -310,6 +311,7 @@ function CohortDetail({ cohort, summary, onClose, onUpdated }) {
 }
 
 function CohortsPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [cohorts, setCohorts] = useState([])
   const [summaries, setSummaries] = useState({})
   const [selectedCohortId, setSelectedCohortId] = useState(null)
@@ -317,6 +319,15 @@ function CohortsPage() {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [showCreate, setShowCreate] = useState(false)
+
+  useEffect(() => {
+    if (searchParams.get('action') !== 'create') return
+    setShowCreate(true)
+    setSuccess('')
+    const next = new URLSearchParams(searchParams)
+    next.delete('action')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
 
   useEffect(() => {
     let current = true

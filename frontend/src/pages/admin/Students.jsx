@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Eye, Plus, Search, UserPlus, Users, X } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { getStudentEnrollments } from '../../api/enrollments'
 import { createStudent, getStudents } from '../../api/students'
 import './Students.css'
@@ -229,6 +229,7 @@ function StudentDialog({ onClose, onCreated }) {
 }
 
 function StudentsPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [students, setStudents] = useState([])
   const [search, setSearch] = useState('')
   const [isLoading, setIsLoading] = useState(true)
@@ -290,6 +291,15 @@ function StudentsPage() {
     setSuccess('')
     setDialogOpen(true)
   }
+
+  useEffect(() => {
+    if (searchParams.get('action') !== 'create') return
+    setDialogOpen(true)
+    setSuccess('')
+    const next = new URLSearchParams(searchParams)
+    next.delete('action')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
 
   return (
     <div className="students-page">

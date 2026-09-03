@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react'
+import { Link, useOutletContext } from 'react-router-dom'
 import { getDashboardSummary } from '../../api/dashboard'
 import './Dashboard.css'
 
@@ -44,6 +45,7 @@ function formatStatValue(stat, summary) {
 }
 
 function Dashboard() {
+  const { operations, operationsLoading, operationsError } = useOutletContext()
   const [summary, setSummary] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
@@ -122,15 +124,27 @@ function Dashboard() {
             </div>
           </div>
 
-          <div className="empty-state">
-            <span className="empty-state-icon">
-              <CalendarDays size={25} strokeWidth={1.5} />
-            </span>
-            <strong>No activity yet</strong>
-            <p>
-              Activity data will be connected to the backend.
-            </p>
-          </div>
+          {operationsLoading ? (
+            <div className="activity-state" role="status">Loading recent activity...</div>
+          ) : operationsError ? (
+            <div className="activity-state activity-error" role="alert">Recent activity could not be loaded. {operationsError}</div>
+          ) : operations?.recent_activity?.length ? (
+            <div className="activity-list">
+              {operations.recent_activity.map((activity, index) => (
+                <Link to={activity.destination} key={`${activity.type}-${activity.timestamp}-${index}`}>
+                  <span className="activity-marker" aria-hidden="true" />
+                  <span className="activity-copy"><strong>{activity.title}</strong><span>{activity.context}</span></span>
+                  <time dateTime={activity.timestamp}>{new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(activity.timestamp))}</time>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state">
+              <span className="empty-state-icon"><CalendarDays size={25} strokeWidth={1.5} /></span>
+              <strong>No recent activity yet</strong>
+              <p>New Academy activity will appear here.</p>
+            </div>
+          )}
         </article>
 
         <article className="dashboard-panel">
@@ -142,10 +156,10 @@ function Dashboard() {
           </div>
 
           <div className="quick-actions">
-            <button type="button">Add Student</button>
-            <button type="button">Create Cohort</button>
-            <button type="button">Create Product</button>
-            <button type="button">View Payments</button>
+            <Link to="/admin/students?action=create">Add Student</Link>
+            <Link to="/admin/cohorts?action=create">Create Cohort</Link>
+            <Link to="/admin/products?action=create">Create Product</Link>
+            <Link to="/admin/enrollments">View Enrollments</Link>
           </div>
         </article>
       </section>

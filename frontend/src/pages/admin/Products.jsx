@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Check, Package, Pencil, Plus, X } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
 import { createProduct, getProductManagementSummaries, listProducts, updateProduct } from '../../api/products'
 import './Products.css'
 
@@ -69,6 +70,7 @@ function ProductForm({ product, onSaved, onCancel }) {
 }
 
 export default function Products() {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [products, setProducts] = useState([])
   const [summaries, setSummaries] = useState({})
   const [isLoading, setIsLoading] = useState(true)
@@ -77,6 +79,16 @@ export default function Products() {
   const [formProduct, setFormProduct] = useState(undefined)
   const [formOpen, setFormOpen] = useState(false)
   const [lifecycleId, setLifecycleId] = useState('')
+
+  useEffect(() => {
+    if (searchParams.get('action') !== 'create') return
+    setFormProduct(undefined)
+    setFormOpen(true)
+    setSuccess('')
+    const next = new URLSearchParams(searchParams)
+    next.delete('action')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
 
   useEffect(() => {
     let current = true
