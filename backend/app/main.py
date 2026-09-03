@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import create_engine
 
 from app.api.routes import (
-    admin, auth, cohorts, consents, enrollments, gateway, health, payments, products, students,
+    admin, auth, cohorts, consents, enrollments, finance, gateway, health, payments, products, students,
     subscriptions, waitlist, webhooks, evaluations, rewards, leads, academy_operations,
 )
 from app.core.config import get_settings
@@ -46,6 +46,7 @@ app.include_router(evaluations.router, prefix=settings.API_V1_PREFIX)
 app.include_router(rewards.router, prefix=settings.API_V1_PREFIX)
 app.include_router(leads.router, prefix=settings.API_V1_PREFIX)
 app.include_router(admin.router, prefix=settings.API_V1_PREFIX)
+app.include_router(finance.router, prefix=settings.API_V1_PREFIX)
 app.include_router(academy_operations.router, prefix=settings.API_V1_PREFIX)
 
 
