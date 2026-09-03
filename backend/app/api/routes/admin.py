@@ -1,9 +1,8 @@
 from datetime import datetime, timezone
 from decimal import Decimal
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import and_, func
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
@@ -39,9 +38,14 @@ from app.schemas.dashboard import (
     DashboardSummaryResponse,
 )
 from app.services.consent import REQUIRED_CONSENT_TYPES
+from app.services.academy_operations import (
+    ACADEMY_TIMEZONE,
+    academy_local_now,
+    attendance_due_condition,
+)
 
 router = APIRouter(prefix="/admin", tags=["admin"])
-BUSINESS_TIMEZONE = ZoneInfo("Asia/Kolkata")
+BUSINESS_TIMEZONE = ACADEMY_TIMEZONE
 ACTIVITY_LIMIT = 10
 
 
@@ -102,7 +106,7 @@ def _notification_counts(session: Session, now: datetime) -> list[DashboardNotif
         )
     ).one()
 
-    local_now = now.astimezone(BUSINESS_TIMEZONE)
+    local_now = academy_local_now(now)
     today = local_now.date()
     sessions_today = _count(
         session,
@@ -110,36 +114,10 @@ def _notification_counts(session: Session, now: datetime) -> list[DashboardNotif
         AcademySession.session_date == today,
         AcademySession.status != AcademySessionStatus.CANCELLED,
     )
-    missing_attendance = (
-        select(Attendance.id)
-        .where(
-            Attendance.academy_session_id == AcademySession.id,
-            Attendance.enrollment_id == Enrollment.id,
-        )
-        .correlate(AcademySession, Enrollment)
-        .exists()
-    )
     attendance_due = session.exec(
         select(func.count(func.distinct(AcademySession.id)))
         .select_from(AcademySession)
-        .join(
-            Enrollment,
-            and_(
-                Enrollment.cohort_id == AcademySession.cohort_id,
-                Enrollment.status == EnrollmentStatus.ACTIVE,
-            ),
-        )
-        .where(
-            AcademySession.status != AcademySessionStatus.CANCELLED,
-            ~missing_attendance,
-            (
-                (AcademySession.session_date < today)
-                | (
-                    (AcademySession.session_date == today)
-                    & (AcademySession.end_time <= local_now.time().replace(tzinfo=None))
-                )
-            ),
-        )
+        .where(attendance_due_condition(local_now))
     ).one()
 
     definitions = [
@@ -147,8 +125,8 @@ def _notification_counts(session: Session, now: datetime) -> list[DashboardNotif
         ("follow_up_leads", _count(session, Lead, Lead.status == LeadStatus.FOLLOW_UP), "lead", "leads", "is marked for follow-up", "are marked for follow-up", "info", "/admin/leads"),
         ("incomplete_consents", incomplete_consents, "pending enrollment", "pending enrollments", "has incomplete consents", "have incomplete consents", "warning", "/admin/enrollments"),
         ("payment_ready", payment_ready, "enrollment", "enrollments", "is ready for payment", "are ready for payment", "info", "/admin/enrollments"),
-        ("sessions_today", sessions_today, "Academy session", "Academy sessions", "is scheduled today", "are scheduled today", "info", "/admin/cohorts"),
-        ("attendance_due", attendance_due, "session", "sessions", "needs attendance completed", "need attendance completed", "warning", "/admin/cohorts"),
+        ("sessions_today", sessions_today, "Academy session", "Academy sessions", "is scheduled today", "are scheduled today", "info", "/admin/operations"),
+        ("attendance_due", attendance_due, "session", "sessions", "needs attendance completed", "need attendance completed", "warning", "/admin/operations"),
     ]
     return [
         DashboardNotification(
