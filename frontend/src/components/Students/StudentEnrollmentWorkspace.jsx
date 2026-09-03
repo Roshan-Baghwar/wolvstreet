@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, Copy, ExternalLink, GraduationCap, Plus } from 'lucide-react'
 import { getCohorts } from '../../api/cohorts'
-import { createEnrollmentConsent, getEnrollmentConsents } from '../../api/consents'
+import { getConsentDocument, getEnrollmentConsents, uploadConsentDocument } from '../../api/consents'
 import { createEnrollment, getStudentEnrollments } from '../../api/enrollments'
 import { createManualPayment, createPaymentLink, getEnrollmentPayments, updatePaymentStatus } from '../../api/payments'
 import { getProducts } from '../../api/products'
@@ -36,7 +36,8 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [recordingType, setRecordingType] = useState('')
-  const [documentUrl, setDocumentUrl] = useState('')
+  const [documentFile, setDocumentFile] = useState(null)
+  const [viewingConsentId, setViewingConsentId] = useState('')
   const [mutation, setMutation] = useState('')
   const [payingPaymentId, setPayingPaymentId] = useState('')
   const [paymentReference, setPaymentReference] = useState('')
@@ -64,15 +65,30 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
 
   async function handleRecordConsent(event) {
     event.preventDefault()
-    if (mutation || !recordingType || !documentUrl.trim() || signedTypes.has(recordingType)) return
+    if (mutation || !recordingType || !documentFile || signedTypes.has(recordingType)) return
     setError(''); setSuccess(''); setMutation(`consent:${recordingType}`)
     try {
-      const consent = await createEnrollmentConsent(enrollment.id, { document_type: recordingType, document_url: documentUrl.trim(), ip_address: null })
+      const consent = await uploadConsentDocument(enrollment.id, recordingType, documentFile)
       setConsents((current) => [consent, ...current])
       setSuccess(`${REQUIRED_CONSENTS.find(({ type }) => type === recordingType)?.label} recorded.`)
-      setRecordingType(''); setDocumentUrl('')
+      setRecordingType(''); setDocumentFile(null)
     } catch (requestError) { setError(requestError.message || 'Unable to record consent.') }
     finally { setMutation('') }
+  }
+
+  async function handleViewDocument(consent) {
+    if (viewingConsentId) return
+    const viewer = window.open('', '_blank')
+    if (viewer) viewer.opener = null
+    setError(''); setViewingConsentId(consent.id)
+    try {
+      const blob = await getConsentDocument(consent.id)
+      const objectUrl = URL.createObjectURL(blob)
+      if (viewer) viewer.location.href = objectUrl
+      else setError('The browser blocked the document viewer. Allow pop-ups and try again.')
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000)
+    } catch (requestError) { viewer?.close(); setError(requestError.message || 'Unable to open the signed document.') }
+    finally { setViewingConsentId('') }
   }
 
   async function handleCreateManualPayment() {
@@ -123,14 +139,15 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
           const consent = consents.find((item) => item.document_type === type)
           return <div className="workspace-consent-row" key={type}>
             <span className={consent ? 'consent-check signed' : 'consent-check'}>{consent ? <Check size={14} /> : '!'}</span>
-            <div><strong>{label}</strong><span>{consent ? `Signed ${formatDate(consent.signed_at)}` : 'Missing'}</span></div>
-            {consent ? <a href={consent.document_url} target="_blank" rel="noreferrer">Document <ExternalLink size={12} /></a> : <button type="button" onClick={() => { setRecordingType(type); setDocumentUrl(''); setError('') }} disabled={Boolean(mutation)}>Record Consent</button>}
+            <div><strong>{label}</strong><span>{consent ? `Recorded ${formatDate(consent.signed_at)}${consent.document_original_name ? ` · ${consent.document_original_name}` : ''}` : 'Missing'}</span></div>
+            {consent ? (consent.has_stored_document ? <button type="button" onClick={() => handleViewDocument(consent)} disabled={Boolean(viewingConsentId)}>{viewingConsentId === consent.id ? 'Opening...' : 'View signed document'} <ExternalLink size={12} /></button> : <a href={consent.document_url} target="_blank" rel="noreferrer">Legacy document <ExternalLink size={12} /></a>) : <button type="button" onClick={() => { setRecordingType(type); setDocumentFile(null); setError('') }} disabled={Boolean(mutation)}>Record Consent</button>}
           </div>
         })}</div>
         {recordingType && !signedTypes.has(recordingType) && <form className="workspace-consent-form" onSubmit={handleRecordConsent}>
           <strong>Record {REQUIRED_CONSENTS.find(({ type }) => type === recordingType)?.label}</strong>
-          <label><span>Signed document URL</span><input type="url" value={documentUrl} onChange={(event) => setDocumentUrl(event.target.value)} placeholder="https://..." disabled={Boolean(mutation)} required /></label>
-          <div><button type="button" onClick={() => { setRecordingType(''); setDocumentUrl('') }} disabled={Boolean(mutation)}>Cancel</button><button type="submit" disabled={Boolean(mutation) || !documentUrl.trim()}>{mutation.startsWith('consent:') ? 'Recording...' : 'Record'}</button></div>
+          <label><span>Select signed PDF</span><input type="file" accept="application/pdf,.pdf" onChange={(event) => setDocumentFile(event.target.files?.[0] || null)} disabled={Boolean(mutation)} required /><small>PDF only · Maximum 10 MiB</small></label>
+          {documentFile && <span className="selected-consent-file">Selected: {documentFile.name}</span>}
+          <div><button type="button" onClick={() => { setRecordingType(''); setDocumentFile(null) }} disabled={Boolean(mutation)}>Cancel</button><button type="submit" disabled={Boolean(mutation) || !documentFile}>{mutation.startsWith('consent:') ? 'Uploading...' : 'Upload / Record Consent'}</button></div>
         </form>}
       </section>
 
