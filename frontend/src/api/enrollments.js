@@ -10,3 +10,12 @@ export function createEnrollment(payload) {
     body: JSON.stringify(payload),
   })
 }
+
+export function getEnrollmentManagement(params = {}) {
+  const query = new URLSearchParams()
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== '' && value != null) query.set(key, value)
+  })
+  const suffix = query.toString()
+  return apiRequest(`/enrollments/management${suffix ? `?${suffix}` : ''}`)
+}
