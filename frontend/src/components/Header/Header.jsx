@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bell, LogOut, Menu } from 'lucide-react'
+import { AlertCircle, Bell, ChevronRight, LogOut, Menu } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import './Header.css'
 
-function Header({ onMenuClick }) {
+function Header({ onMenuClick, notifications, notificationsLoading, notificationsError, onRetryNotifications }) {
   const { admin, logout } = useAuth()
   const [profileOpen, setProfileOpen] = useState(false)
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
   const profileRef = useRef(null)
+  const notificationsRef = useRef(null)
+  const bellRef = useRef(null)
+  const firstNotificationRef = useRef(null)
   const adminName = admin?.full_name?.trim() || 'Administrator'
   const adminInitial = adminName.charAt(0).toUpperCase() || 'A'
 
@@ -15,10 +20,19 @@ function Header({ onMenuClick }) {
       if (profileRef.current && !profileRef.current.contains(event.target)) {
         setProfileOpen(false)
       }
+      if (notificationsRef.current && !notificationsRef.current.contains(event.target)) {
+        setNotificationsOpen(false)
+      }
     }
 
     function handleKeyDown(event) {
-      if (event.key === 'Escape') setProfileOpen(false)
+      if (event.key === 'Escape') {
+        setProfileOpen(false)
+        if (notificationsOpen) {
+          setNotificationsOpen(false)
+          bellRef.current?.focus()
+        }
+      }
     }
 
     document.addEventListener('mousedown', handlePointerDown)
@@ -28,7 +42,25 @@ function Header({ onMenuClick }) {
       document.removeEventListener('mousedown', handlePointerDown)
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [])
+  }, [notificationsOpen])
+
+  useEffect(() => {
+    if (notificationsOpen) requestAnimationFrame(() => firstNotificationRef.current?.focus())
+  }, [notificationsOpen])
+
+  const notificationCount = notifications.length
+  const notificationLabel = notificationsLoading
+    ? 'Notifications, loading'
+    : notificationsError
+      ? 'Notifications unavailable'
+      : notificationCount
+        ? `Notifications, ${notificationCount} items need attention`
+        : 'Notifications, nothing needs attention'
+
+  function closeNotifications() {
+    setNotificationsOpen(false)
+    requestAnimationFrame(() => bellRef.current?.focus())
+  }
 
   function handleLogout() {
     setProfileOpen(false)
@@ -66,14 +98,59 @@ function Header({ onMenuClick }) {
           <span>System Operational</span>
         </div>
 
-        <button
-          type="button"
-          className="notification-button"
-          aria-label="Notifications"
-        >
-          <Bell size={18} strokeWidth={1.8} />
-          <span className="notification-indicator" />
-        </button>
+        <div className="header-notifications" ref={notificationsRef}>
+          <button
+            ref={bellRef}
+            type="button"
+            className="notification-button"
+            aria-label={notificationLabel}
+            aria-haspopup="dialog"
+            aria-expanded={notificationsOpen}
+            aria-controls="notification-panel"
+            onClick={() => {
+              setProfileOpen(false)
+              setNotificationsOpen((open) => !open)
+            }}
+          >
+            <Bell size={18} strokeWidth={1.8} />
+            {!notificationsLoading && !notificationsError && notificationCount > 0 && (
+              <span className="notification-badge" aria-hidden="true">{notificationCount > 9 ? '9+' : notificationCount}</span>
+            )}
+          </button>
+
+          {notificationsOpen && (
+            <section id="notification-panel" className="notification-panel" role="dialog" aria-modal="false" aria-labelledby="notification-title">
+              <header>
+                <div><span>ACADEMY OPERATIONS</span><h2 id="notification-title">Items needing attention</h2></div>
+                <button ref={notificationCount || notificationsLoading || notificationsError ? undefined : firstNotificationRef} type="button" onClick={closeNotifications} aria-label="Close notifications">×</button>
+              </header>
+              <div className="notification-panel-content">
+                {notificationsLoading ? (
+                  <p ref={firstNotificationRef} tabIndex="-1" className="notification-state" role="status">Loading notifications...</p>
+                ) : notificationsError ? (
+                  <div ref={firstNotificationRef} tabIndex="-1" className="notification-state notification-error">
+                    <AlertCircle size={20} aria-hidden="true" />
+                    <strong>Notifications unavailable</strong>
+                    <p>{notificationsError}</p>
+                    <button type="button" onClick={onRetryNotifications}>Retry</button>
+                  </div>
+                ) : notificationCount === 0 ? (
+                  <div className="notification-state notification-empty"><Bell size={20} aria-hidden="true" /><strong>Nothing needs attention</strong><p>Operational alerts will appear here.</p></div>
+                ) : (
+                  <div className="notification-list">
+                    {notifications.map((notification, index) => (
+                      <Link ref={index === 0 ? firstNotificationRef : undefined} key={notification.key} to={notification.destination} onClick={closeNotifications}>
+                        <span className={`notification-tone ${notification.tone}`} aria-hidden="true" />
+                        <span>{notification.message}</span>
+                        <ChevronRight size={16} aria-hidden="true" />
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+        </div>
 
         <div className="header-profile" ref={profileRef}>
           <button
