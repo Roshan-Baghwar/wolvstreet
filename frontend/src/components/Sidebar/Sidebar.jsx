@@ -1,5 +1,5 @@
 ﻿import {
-  BarChart3,
+  CalendarClock,
   BookOpen,
   CreditCard,
   FileCheck2,
@@ -7,7 +7,6 @@
   LayoutDashboard,
   Package,
   Receipt,
-  ShieldCheck,
   Users,
   WalletCards,
   X,
@@ -81,14 +80,14 @@ const navigationGroups = [
     title: 'Operations',
     items: [
       {
-        label: 'Evaluations',
-        path: '/admin/evaluations',
-        icon: BarChart3,
+        label: 'Overview',
+        path: '/admin/operations',
+        icon: LayoutDashboard,
       },
       {
-        label: 'Consents',
-        path: '/admin/consents',
-        icon: ShieldCheck,
+        label: 'Sessions',
+        path: '/admin/sessions',
+        icon: CalendarClock,
       },
     ],
   },
