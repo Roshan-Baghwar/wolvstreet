@@ -1,4 +1,5 @@
 import os
+import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -65,7 +66,7 @@ def headers():
 
 
 def add_enrollment(session, *, status=EnrollmentStatus.PENDING):
-    student = Student(full_name="A Student", email=f"student-{datetime.now().timestamp()}@example.com", phone="1")
+    student = Student(full_name="A Student", email=f"student-{uuid.uuid4()}@example.com", phone="1")
     product = Product(name="Academy", type=ProductType.ACADEMY, price=Decimal("100"), billing_cycle=BillingCycle.ONE_TIME)
     cohort = Cohort(name="September", city="Ranchi", start_date=date(2026, 1, 1), end_date=date(2027, 1, 1))
     session.add_all([student, product, cohort]); session.commit()

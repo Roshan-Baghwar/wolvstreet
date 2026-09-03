@@ -56,6 +56,11 @@ const navigationGroups = [
     title: 'Finance',
     items: [
       {
+        label: 'Overview',
+        path: '/admin/finance',
+        icon: LayoutDashboard,
+      },
+      {
         label: 'Payments',
         path: '/admin/payments',
         icon: CreditCard,
@@ -64,6 +69,11 @@ const navigationGroups = [
         label: 'Subscriptions',
         path: '/admin/subscriptions',
         icon: WalletCards,
+      },
+      {
+        label: 'Rewards',
+        path: '/admin/rewards',
+        icon: Receipt,
       },
     ],
   },
@@ -74,11 +84,6 @@ const navigationGroups = [
         label: 'Evaluations',
         path: '/admin/evaluations',
         icon: BarChart3,
-      },
-      {
-        label: 'Rewards',
-        path: '/admin/rewards',
-        icon: Receipt,
       },
       {
         label: 'Consents',

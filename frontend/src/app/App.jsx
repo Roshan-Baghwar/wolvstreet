@@ -6,6 +6,10 @@ import Leads from '../pages/admin/Leads'
 import Cohorts from '../pages/admin/Cohorts'
 import Products from '../pages/admin/Products'
 import Enrollments from '../pages/admin/Enrollments'
+import FinanceOverview from '../pages/admin/FinanceOverview'
+import FinancePayments from '../pages/admin/FinancePayments'
+import FinanceSubscriptions from '../pages/admin/FinanceSubscriptions'
+import FinanceRewards from '../pages/admin/FinanceRewards'
 import StudentDetails from '../pages/admin/StudentDetails'
 import Login from '../pages/auth/Login'
 import ProtectedRoute from '../auth/ProtectedRoute'
@@ -24,6 +28,10 @@ function AppRouter() {
           <Route path="cohorts" element={<Cohorts />} />
           <Route path="products" element={<Products />} />
           <Route path="enrollments" element={<Enrollments />} />
+          <Route path="finance" element={<FinanceOverview />} />
+          <Route path="payments" element={<FinancePayments />} />
+          <Route path="subscriptions" element={<FinanceSubscriptions />} />
+          <Route path="rewards" element={<FinanceRewards />} />
         </Route>
       </Route>
 
