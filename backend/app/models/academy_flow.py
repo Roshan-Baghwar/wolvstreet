@@ -30,9 +30,17 @@ class LegalConsent(SQLModel, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     enrollment_id: uuid.UUID = Field(foreign_key="enrollment.id", index=True)
     document_type: ConsentDocumentType
-    document_url: str
+    document_url: Optional[str] = None
+    document_storage_key: Optional[str] = Field(default=None, unique=True)
+    document_original_name: Optional[str] = None
+    document_content_type: Optional[str] = None
+    document_size_bytes: Optional[int] = None
     signed_at: datetime = Field(default_factory=datetime.utcnow)
     ip_address: Optional[str] = None
+
+    @property
+    def has_stored_document(self) -> bool:
+        return self.document_storage_key is not None
 
 
 class Payment(SQLModel, table=True):

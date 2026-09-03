@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -24,9 +25,19 @@ class Settings(BaseSettings):
     RAZORPAY_KEY_SECRET: str = ""
     RAZORPAY_WEBHOOK_SECRET: str = ""
 
+    CONSENT_STORAGE_ROOT: str = "storage/consents"
+    MAX_CONSENT_UPLOAD_BYTES: int = 10 * 1024 * 1024
+
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def consent_storage_path(self) -> Path:
+        root = Path(self.CONSENT_STORAGE_ROOT)
+        if not root.is_absolute():
+            root = Path(__file__).resolve().parents[2] / root
+        return root.resolve()
 
 
 @lru_cache
