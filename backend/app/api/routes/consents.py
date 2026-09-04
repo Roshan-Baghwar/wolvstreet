@@ -11,6 +11,7 @@ from sqlmodel import Session, select
 from app.core.deps import get_current_admin, get_session
 from app.models import AdminUser, Enrollment, LegalConsent
 from app.schemas.consent import LegalConsentCreateRequest, LegalConsentResponse
+from app.services.enrollment_guards import require_consent_writable
 from app.core.config import get_settings
 from app.models.enums import ConsentDocumentType
 from app.services.consent_storage import (
@@ -46,7 +47,7 @@ def create_consent(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> LegalConsent:
-    _get_enrollment_or_404(enrollment_id, session)
+    require_consent_writable(session, enrollment_id)
 
     existing = session.exec(
         select(LegalConsent).where(
@@ -93,7 +94,7 @@ def upload_consent_document(
     _admin: AdminUser = Depends(get_current_admin),
     storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage),
 ) -> LegalConsent:
-    _get_enrollment_or_404(enrollment_id, session)
+    require_consent_writable(session, enrollment_id)
     existing = session.exec(
         select(LegalConsent).where(
             LegalConsent.enrollment_id == enrollment_id,
@@ -193,5 +194,6 @@ def get_consent_document(
         headers={
             "Content-Disposition": f'inline; filename="{filename}"',
             "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
         },
     )

@@ -107,3 +107,19 @@ def test_openapi_oauth2_scheme_uses_token_endpoint(client):
     schema = client.get("/openapi.json").json()
     password_flow = schema["components"]["securitySchemes"]["OAuth2PasswordBearer"]["flows"]["password"]
     assert password_flow["tokenUrl"] == "/api/v1/auth/token"
+
+
+def test_deactivated_admin_token_stops_working(client):
+    from sqlmodel import select
+    add_admin()
+    token = client.post('/api/v1/auth/login', json={'email': 'admin@example.com', 'password': 'test-password'}).json()['access_token']
+    with Session(engine) as session:
+        admin = session.exec(select(AdminUser)).one()
+        admin.is_active = False
+        session.add(admin); session.commit()
+    assert client.get('/api/v1/auth/me', headers={'Authorization': f'Bearer {token}'}).status_code == 401
+
+
+@pytest.mark.parametrize('token', ['malformed', 'eyJhbGciOiJub25lIn0.e30.'])
+def test_malformed_bearer_returns_401(client, token):
+    assert client.get('/api/v1/auth/me', headers={'Authorization': f'Bearer {token}'}).status_code == 401

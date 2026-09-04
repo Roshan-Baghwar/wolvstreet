@@ -1,4 +1,4 @@
-const API_BASE_URL = 'http://localhost:8000/api/v1'
+const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/$/, '')
 
 async function apiRequest(path, options = {}) {
   const token = localStorage.getItem('wolvs_access_token')
@@ -14,10 +14,18 @@ async function apiRequest(path, options = {}) {
     headers.Authorization = `Bearer ${token}`
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...fetchOptions,
-    headers,
-  })
+  let response
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, { ...fetchOptions, headers })
+  } catch (error) {
+    if (error.name === 'AbortError') throw error
+    throw new Error('Unable to reach Academy. Check your connection and try again.')
+  }
+
+  if (response.status === 401 && token && !['/auth/login', '/auth/token'].includes(path) && localStorage.getItem('wolvs_access_token') === token) {
+    localStorage.removeItem('wolvs_access_token')
+    window.dispatchEvent(new Event('wolvs:session-expired'))
+  }
 
   if (!response.ok) {
     let detail = 'Something went wrong.'

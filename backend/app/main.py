@@ -1,8 +1,12 @@
 from contextlib import asynccontextmanager
+import logging
+import os
+import traceback
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlmodel import create_engine
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.routes import (
     admin, auth, cohorts, consents, enrollments, finance, gateway, health, payments, products, students,
@@ -12,15 +16,36 @@ from app.api.routes import (
 from app.core.config import get_settings
 
 settings = get_settings()
-engine = create_engine(settings.DATABASE_URL, echo=False)
+logging.basicConfig(level=settings.LOG_LEVEL)
+logger = logging.getLogger("academy")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if settings.ENVIRONMENT in {"staging", "production"}:
+        root = settings.consent_storage_path
+        if not root.is_dir() or not os.access(root, os.R_OK | os.W_OK | os.X_OK):
+            raise RuntimeError("Consent storage must be provisioned as a readable/writable persistent directory before startup.")
+    logger.info("Academy API starting environment=%s", settings.ENVIRONMENT)
     yield
+    logger.info("Academy API stopped")
 
 
 app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
+
+
+@app.middleware("http")
+async def safe_server_errors(request, call_next):
+    try:
+        response = await call_next(request)
+        if request.url.path.endswith("/webhooks/razorpay") and response.status_code >= 400:
+            logger.warning("Webhook rejected status=%s", response.status_code)
+        return response
+    except Exception as exc:
+        # Do not log exception messages/SQL parameters, request bodies or auth headers.
+        frames = [(frame.filename, frame.lineno, frame.name) for frame in traceback.extract_tb(exc.__traceback__)]
+        logger.error("Unhandled request failure type=%s frames=%s", type(exc).__name__, frames)
+        return JSONResponse({"detail": "An unexpected server error occurred. Please try again."}, status_code=500)
 
 app.add_middleware(
     CORSMiddleware,
@@ -29,6 +54,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+if settings.trusted_hosts_list:
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts_list)
 
 app.include_router(health.router, prefix=settings.API_V1_PREFIX)
 app.include_router(waitlist.router, prefix=settings.API_V1_PREFIX)

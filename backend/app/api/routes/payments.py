@@ -13,6 +13,9 @@ from app.schemas.payment import (
     PaymentResponse,
     PaymentStatusUpdateRequest,
 )
+from app.services.enrollment_guards import lock_enrollment
+from app.services.course_payment import require_unpaid_course, pending_course_attempts, is_academy
+from app.models.enums import PaymentSource
 from app.services.consent import get_missing_consents
 from app.services.subscription import advance_subscription_if_recurring
 
@@ -57,7 +60,8 @@ def create_payment(
     - Payment does not activate the enrollment.
     """
 
-    enrollment = _get_enrollment_or_404(enrollment_id, session)
+    enrollment = lock_enrollment(session, enrollment_id)
+    require_unpaid_course(session, enrollment)
 
     if enrollment.status in {
         EnrollmentStatus.COMPLETED,
@@ -79,6 +83,12 @@ def create_payment(
                 f"of {enrollment.fee_amount}."
             ),
         )
+
+    pending = pending_course_attempts(session, enrollment)
+    if any(p.source == PaymentSource.GATEWAY_LINK for p in pending):
+        raise HTTPException(409, "A gateway attempt is pending. Refresh/reconcile it before collecting another course payment.")
+    if pending:
+        return pending[0]  # Reuse the existing manual obligation; never delete history.
 
     payment = Payment(
         enrollment_id=enrollment_id,
@@ -147,6 +157,18 @@ def update_payment_status(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Payment not found.",
         )
+
+    enrollment = lock_enrollment(session, payment.enrollment_id)
+    session.refresh(payment)
+    if is_academy(session, enrollment):
+        if enrollment.status in (EnrollmentStatus.COMPLETED, EnrollmentStatus.WITHDRAWN):
+            raise HTTPException(409, "Historical Academy course payments are read-only.")
+        if payment.source == PaymentSource.GATEWAY_LINK:
+            raise HTTPException(409, "Gateway payments must be reconciled through the verified gateway workflow.")
+        if payload.status == PaymentStatus.PAID:
+            require_unpaid_course(session, enrollment, payment.id)
+            if any(p.id != payment.id and p.source == PaymentSource.GATEWAY_LINK for p in pending_course_attempts(session, enrollment)):
+                raise HTTPException(409, "A gateway attempt is still pending. Reconcile it before marking a manual course payment paid.")
 
     # Prevent an already-paid payment from being processed again.
     if payment.status == PaymentStatus.PAID:

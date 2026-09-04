@@ -86,7 +86,7 @@ def evaluation_registry(
         active_attempt = next((a for a in (active.attempts if active else []) if a.status in (EvaluationStatus.NOT_STARTED, EvaluationStatus.IN_PROGRESS)), None)
         stage = active_attempt.phase.value if active_attempt else ("final_required" if active and active.attempts else "pre_required" if active else None)
         available_number = next((o.opportunity_number for o in data.opportunities if o.is_available), None)
-        next_op = next((o for o in data.opportunities if not o.is_used and o.available_from > today), None)
+        next_op = next((o for o in data.opportunities if not o.is_used and o.available_from is not None and o.available_from > today), None)
         payment_states = {p.status.value for p in payments[eid]}
         payment_summary = next((s for s in ["pending", "failed", "paid", "refunded"] if s in payment_states), "none")
         reward_summary = next((s for s in ["ready_to_disburse", "awaiting_receipt"] if any(c.reward_state == s for c in data.cycles)), "none")

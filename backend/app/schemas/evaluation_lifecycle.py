@@ -41,10 +41,10 @@ class LifecycleCycle(EvaluationCycleResponse):
 
 class EvaluationOpportunity(BaseModel):
     opportunity_number: int
-    available_from: date
+    available_from: date | None
     is_available: bool
     is_used: bool
-    state: Literal["available", "not_yet_available", "used", "cycle_in_progress", "inactive", "earlier_milestone"]
+    state: Literal["available", "not_yet_available", "used", "cycle_in_progress", "inactive", "earlier_milestone", "historical"]
     payment: EvaluationRetryPaymentResponse | None
     cycle: LifecycleCycle | None
 

@@ -7,6 +7,8 @@ from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
 from app.models import AdminUser, Enrollment, EnrollmentStatus, Product
+from app.models import EvaluationCycle, EvaluationRetryPayment
+from app.models.enums import ProductType, BillingCycle
 from app.schemas.product import (
     ProductCreateRequest,
     ProductResponse,
@@ -93,7 +95,21 @@ def update_product(
     if product is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found.")
 
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    if product.type == ProductType.ACADEMY:
+        # Lock enrollment rows in the same order used by lifecycle writes.
+        list(session.exec(select(Enrollment).where(Enrollment.product_id == product_id).order_by(Enrollment.id).with_for_update()))
+        billing = changes.get("billing_cycle", product.billing_cycle)
+        duration = changes.get("duration_months", product.duration_months)
+        configuration_changed = billing != product.billing_cycle or duration != product.duration_months
+        if (configuration_changed or changes.get("is_active") is True) and (billing != BillingCycle.ONE_TIME or not duration):
+            raise HTTPException(409, "Academy V1 requires one-time billing and a positive duration. Legacy products may be retired or renamed without changing their configuration.")
+        if duration != product.duration_months:
+            for model in (EvaluationCycle, EvaluationRetryPayment):
+                highest = session.exec(select(func.max(model.opportunity_number)).join(Enrollment, Enrollment.id == model.enrollment_id).where(Enrollment.product_id == product_id)).one()
+                if highest and (not duration or duration < highest):
+                    raise HTTPException(409, "Duration cannot remove an existing paid or used evaluation milestone.")
+    for field, value in changes.items():
         setattr(product, field, value)
     session.add(product)
     session.commit()

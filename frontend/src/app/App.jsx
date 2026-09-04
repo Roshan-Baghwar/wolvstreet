@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route, Navigate, Link } from 'react-router-dom'
 import AdminLayout from '../components/Layout/AdminLayout'
 import Dashboard from '../pages/admin/Dashboard'
 import Students from '../pages/admin/Students'
@@ -26,6 +26,7 @@ function AppRouter() {
 
       <Route element={<ProtectedRoute />}>
         <Route path="/admin" element={<AdminLayout />}>
+          <Route path="*" element={<section><h2>Page not found</h2><p>This Admin page does not exist.</p><Link to="/admin">Return to Dashboard</Link></section>} />
           <Route index element={<Dashboard />} />
           <Route path="students" element={<Students />} />
           <Route path="students/:studentId" element={<StudentDetails />} />

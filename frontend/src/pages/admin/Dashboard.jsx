@@ -17,11 +17,11 @@ const statDefinitions = [
   { label: 'Students', key: 'students', meta: 'Total registered', icon: Users },
   { label: 'Leads', key: 'active_leads', meta: 'Active prospects', icon: BookOpen },
   { label: 'Active Enrollments', key: 'active_enrollments', meta: 'Currently enrolled', icon: GraduationCap },
-  { label: 'Payments', key: 'payments_this_month', meta: 'This month', icon: CreditCard },
+  { label: 'Enrollment Payments', key: 'payments_this_month', meta: 'Paid this UTC month · excludes evaluation fees', icon: CreditCard },
   { label: 'Subscriptions', key: 'active_subscriptions', meta: 'Active subscriptions', icon: CalendarDays },
-  { label: 'Evaluations', key: 'open_evaluations', meta: 'Open evaluations', icon: ShieldCheck },
+  { label: 'Open Evaluation Attempts', key: 'open_evaluations', meta: 'Attempts currently open', icon: ShieldCheck },
   { label: 'Rewards', key: 'rewards_ready_to_disburse', meta: 'Ready to disburse', icon: Award },
-  { label: 'Revenue', key: 'revenue_this_month', meta: 'This month', icon: IndianRupee },
+  { label: 'Revenue', key: 'revenue_this_month', meta: 'UTC month · includes evaluation fees', icon: IndianRupee },
 ]
 
 const inrFormatter = new Intl.NumberFormat('en-IN', {

@@ -16,7 +16,8 @@ from app.models import (
     EnrollmentStatus,
     Student,
 )
-from app.models.enums import AttendanceStatus
+from app.models.enums import AttendanceStatus, AcademySessionStatus
+from app.services.enrollment_guards import lock_enrollment
 from app.schemas.academy_operations import (
     AcademySessionCreateRequest,
     AcademySessionResponse,
@@ -99,8 +100,11 @@ def get_student_attendance(
     )
 
 
-def _get_academy_session(session: Session, session_id: UUID) -> AcademySession:
-    academy_session = session.get(AcademySession, session_id)
+def _get_academy_session(session: Session, session_id: UUID, *, lock=False) -> AcademySession:
+    query = select(AcademySession).where(AcademySession.id == session_id)
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    academy_session = session.exec(query).first()
     if academy_session is None:
         raise HTTPException(status_code=404, detail="Academy session not found.")
     return academy_session
@@ -165,7 +169,7 @@ def update_academy_session_status(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> AcademySession:
-    academy_session = _get_academy_session(session, session_id)
+    academy_session = _get_academy_session(session, session_id, lock=True)
     academy_session.status = payload.status
     session.add(academy_session)
     session.commit()
@@ -218,8 +222,10 @@ def record_attendance(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> Attendance:
-    academy_session = _get_academy_session(session, session_id)
-    enrollment = session.get(Enrollment, payload.enrollment_id)
+    academy_session = _get_academy_session(session, session_id, lock=True)
+    if academy_session.status == AcademySessionStatus.CANCELLED:
+        raise HTTPException(409, "Cancelled session attendance is read-only.")
+    enrollment = lock_enrollment(session, payload.enrollment_id)
     if enrollment is None:
         raise HTTPException(status_code=404, detail="Enrollment not found.")
     if enrollment.cohort_id != academy_session.cohort_id:
@@ -254,6 +260,9 @@ def update_attendance(
     attendance = session.get(Attendance, attendance_id)
     if attendance is None:
         raise HTTPException(status_code=404, detail="Attendance not found.")
+    academy_session = _get_academy_session(session, attendance.academy_session_id, lock=True)
+    if academy_session.status == AcademySessionStatus.CANCELLED:
+        raise HTTPException(409, "Cancelled session attendance is read-only.")
     changes = payload.model_dump(exclude_unset=True)
     if "status" in changes and changes["status"] is None:
         raise HTTPException(status_code=400, detail="Attendance status cannot be null.")

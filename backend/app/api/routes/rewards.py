@@ -13,6 +13,7 @@ from app.models import (
     Reward,
 )
 from app.models.enums import EvaluationPhase, EvaluationStatus
+from app.services.enrollment_guards import require_active_academy
 from app.schemas.reward import (
     RewardCreateRequest,
     RewardDisburseRequest,
@@ -40,6 +41,8 @@ def create_reward(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Evaluation cycle not found.",
         )
+
+    require_active_academy(session, cycle.enrollment_id, cycle.opportunity_number)
 
     pre_attempt = session.exec(
         select(EvaluationAttempt).where(
@@ -146,7 +149,12 @@ def disburse_reward(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> Reward:
-    reward = session.exec(select(Reward).where(Reward.id == reward_id).with_for_update()).first()
+    existing = session.get(Reward, reward_id)
+    if existing is None:
+        raise HTTPException(404, "Reward not found.")
+    cycle = session.get(EvaluationCycle, existing.evaluation_cycle_id)
+    require_active_academy(session, cycle.enrollment_id, cycle.opportunity_number)
+    reward = session.exec(select(Reward).where(Reward.id == reward_id).with_for_update().execution_options(populate_existing=True)).first()
 
     if reward is None:
         raise HTTPException(

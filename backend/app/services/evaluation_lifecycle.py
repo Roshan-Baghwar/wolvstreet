@@ -89,6 +89,13 @@ def build_lifecycle(enrollment, product, cohort, student, cycles, attempts, rewa
             opportunities.append(dict(opportunity_number=number, available_from=available_from,
                 is_available=state == "available", is_used=cycle is not None, state=state,
                 payment=payment.model_dump() if payment else None, cycle=cycle))
+    scheduled = {o["opportunity_number"] for o in opportunities}
+    for number in sorted((set(cycle_by_number) | set(payment_by_number)) - scheduled):
+        payment = payment_by_number.get(number)
+        opportunities.append(dict(opportunity_number=number, available_from=None,
+            is_available=False, is_used=number in cycle_by_number, state="historical",
+            payment=payment.model_dump() if payment else None, cycle=cycle_by_number.get(number)))
+    opportunities.sort(key=lambda o: o["opportunity_number"])
     return EvaluationLifecycle.model_validate(dict(enrollment_id=enrollment.id, status=enrollment.status,
         student=student.model_dump(), fee_amount=enrollment.fee_amount,
         evaluation_fee_amount=EVALUATION_FEE, product=product.model_dump(), cohort=cohort.model_dump() if cohort else None,

@@ -1,3 +1,4 @@
+import Modal from '../../components/Modal'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, ChevronRight, Eye, Search, Users, X } from 'lucide-react'
 import { convertLeadToStudent, getLeads, updateLeadStatus } from '../../api/leads'
@@ -20,7 +21,7 @@ const STATUS_FILTER_OPTIONS = Object.entries(LEAD_STATUS)
 
 // Assigned is displayable/filterable, but becomes a destination only after a
 // future CRM sprint adds a real staff assignee relationship.
-const STATUS_UPDATE_OPTIONS = STATUS_FILTER_OPTIONS.filter(([value]) => value !== 'assigned')
+const STATUS_UPDATE_OPTIONS = STATUS_FILTER_OPTIONS.filter(([value]) => !['assigned', 'converted'].includes(value))
 
 const SUMMARY_STATUSES = [
   { status: 'new', label: 'New' },
@@ -58,7 +59,7 @@ function StatusBadge({ status }) {
 
 function LeadDrawer({ lead, onClose, onUpdated }) {
   const [nextStatus, setNextStatus] = useState(
-    lead.status === 'assigned' ? '' : lead.status,
+    ['assigned', 'converted'].includes(lead.status) ? '' : lead.status,
   )
   const [isUpdating, setIsUpdating] = useState(false)
   const [statusError, setStatusError] = useState('')
@@ -90,12 +91,12 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
   }, [isBusy, onClose])
 
   useEffect(() => {
-    setNextStatus(lead.status === 'assigned' ? '' : lead.status)
+    setNextStatus(['assigned', 'converted'].includes(lead.status) ? '' : lead.status)
   }, [lead.id, lead.status])
 
   async function handleUpdate(event) {
     event.preventDefault()
-    if (isUpdating || !nextStatus || nextStatus === lead.status) return
+    if (isBusy || !nextStatus || nextStatus === lead.status) return
 
     setStatusError('')
     setStatusSuccess('')
@@ -138,11 +139,9 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
   }
 
   return (
-    <div className="lead-drawer-backdrop" onMouseDown={handleBackdrop}>
+    <Modal onClose={onClose} busy={isBusy} aria-labelledby="lead-drawer-title"><div className="lead-drawer-backdrop" onMouseDown={handleBackdrop}>
       <aside
         className="lead-drawer"
-        role="dialog"
-        aria-modal="true"
         aria-labelledby="lead-drawer-title"
       >
         <header className="lead-drawer-header">
@@ -227,7 +226,7 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
             )}
           </section>
 
-          <form className="lead-status-form" onSubmit={handleUpdate}>
+          {lead.status !== 'converted' && <form className="lead-status-form" onSubmit={handleUpdate}>
             <h3>Update Status</h3>
 
             {statusError && <div className="lead-drawer-alert lead-drawer-error" role="alert">{statusError}</div>}
@@ -249,10 +248,10 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
             >
               {isUpdating ? 'Updating...' : 'Update Status'}
             </button>
-          </form>
+          </form>}
         </div>
       </aside>
-    </div>
+    </div></Modal>
   )
 }
 

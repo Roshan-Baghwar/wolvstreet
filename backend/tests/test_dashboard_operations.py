@@ -165,6 +165,7 @@ def test_activity_families_aggregation_sort_limit_and_paid_timestamp(client, hea
         failed = Payment(enrollment_id=enrollment.id, amount=Decimal("50"), status=PaymentStatus.FAILED, paid_at=base + timedelta(minutes=20))
         academy_session = AcademySession(cohort_id=cohort.id, title="Markets", session_date=date(2026, 9, 2), start_time=time(9), end_time=time(10), created_at=base + timedelta(minutes=5))
         session.add_all([student, enrollment, lead, consent, paid, paid_without_time, failed, academy_session]); session.commit()
+        expected_session_destination = f"/admin/sessions/{academy_session.id}"
         session.add_all([
             Attendance(academy_session_id=academy_session.id, enrollment_id=enrollment.id, status=AttendanceStatus.PRESENT, recorded_at=base + timedelta(minutes=6)),
             Attendance(academy_session_id=academy_session.id, enrollment_id=add_enrollment(session, status=EnrollmentStatus.ACTIVE)[3].id, status=AttendanceStatus.ABSENT, recorded_at=base + timedelta(minutes=7)),
@@ -185,5 +186,7 @@ def test_activity_families_aggregation_sort_limit_and_paid_timestamp(client, hea
     activity = client.get("/api/v1/admin/dashboard/operations", headers=headers).json()["recent_activity"]
     by_type = {item["type"]: item for item in activity}
     assert {"lead_created", "student_created", "enrollment_created", "consent_recorded", "payment_received", "session_scheduled", "attendance_recorded"} <= set(by_type)
+    assert by_type["session_scheduled"]["destination"] == expected_session_destination
+    assert by_type["attendance_recorded"]["destination"] == expected_session_destination
     assert by_type["attendance_recorded"]["title"] == "Attendance recorded for 2 students"
     assert sum(item["type"] == "payment_received" for item in activity) == 1

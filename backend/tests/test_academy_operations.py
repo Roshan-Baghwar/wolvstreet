@@ -4,6 +4,7 @@ os.environ["DATABASE_URL"] = "sqlite:///./test_academy_operations.sqlite"
 os.environ["JWT_SECRET_KEY"] = "testsecret"
 
 import pytest
+from datetime import date
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
@@ -25,7 +26,8 @@ def override_get_session():
 
 
 @pytest.fixture(autouse=True)
-def database():
+def database(monkeypatch):
+    monkeypatch.setattr("app.services.evaluation_lifecycle.academy_today", lambda: date(2027, 1, 1))
     SQLModel.metadata.drop_all(engine)
     SQLModel.metadata.create_all(engine)
     app.dependency_overrides[get_session] = override_get_session
@@ -88,8 +90,11 @@ def create_enrollment(client, headers, cohort_id, email, status="active"):
     if status != "pending":
         enrollment = client.patch(
             f"/api/v1/enrollments/{enrollment['id']}/status",
-            headers=headers, json={"status": status},
+            headers=headers, json={"status": "active" if status == "completed" else status},
         ).json()
+        if status == "completed":
+            assert client.post(f"/api/v1/enrollments/{enrollment['id']}/complete", headers=headers).status_code == 200
+            enrollment = client.get(f"/api/v1/enrollments/{enrollment['id']}", headers=headers).json()
     return student, enrollment
 
 
@@ -248,9 +253,9 @@ def test_attendance_uniqueness_scope_and_correction(client, headers):
     assert historical_rows[enrollment["id"]]["enrollment_status"] == "withdrawn"
     assert historical_rows[enrollment["id"]]["attendance"]["status"] == "present"
 
-    completed = client.patch(
-        f"/api/v1/enrollments/{second_enrollment['id']}/status",
-        headers=headers, json={"status": "completed"},
+    completed = client.post(
+        f"/api/v1/enrollments/{second_enrollment['id']}/complete",
+        headers=headers,
     )
     assert completed.status_code == 200
     completed_roster = client.get(
@@ -372,10 +377,13 @@ def test_student_attendance_remains_visible_for_inactive_enrollment(
         headers=headers,
         json={"enrollment_id": enrollment["id"], "status": "present"},
     ).status_code == 201
-    assert client.patch(
+    response = client.post(
+        f"/api/v1/enrollments/{enrollment['id']}/complete", headers=headers,
+    ) if final_status == "completed" else client.patch(
         f"/api/v1/enrollments/{enrollment['id']}/status",
         headers=headers, json={"status": final_status},
-    ).status_code == 200
+    )
+    assert response.status_code == 200
 
     history = client.get(
         f"/api/v1/students/{student['id']}/attendance", headers=headers,

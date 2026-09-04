@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { AlertCircle, ArrowRight, LockKeyhole, Mail } from 'lucide-react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import './Login.css'
+import { returnDestination } from '../../auth/returnDestination'
 
 function Login() {
   const navigate = useNavigate()
-  const { isAuthenticated, isLoading, login } = useAuth()
+  const destination = returnDestination(useLocation().state?.from)
+  const { isAuthenticated, isLoading, login, sessionExpired } = useAuth()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -21,7 +23,7 @@ function Login() {
 
     try {
       await login(email, password)
-      navigate('/admin', { replace: true })
+      navigate(destination, { replace: true })
     } catch (err) {
       setError(err.message || 'Unable to sign in.')
     } finally {
@@ -38,7 +40,7 @@ function Login() {
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/admin" replace />
+    return <Navigate to={destination} replace />
   }
 
   return (
@@ -59,6 +61,7 @@ function Login() {
           <p>Sign in to manage WOLVS Academy.</p>
         </div>
 
+        {sessionExpired && <p role="status">Your session expired. Please sign in again.</p>}
         {error && (
           <div className="login-error" role="alert">
             <AlertCircle size={16} />

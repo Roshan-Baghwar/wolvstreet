@@ -86,7 +86,7 @@ def test_lead_status_values_match_crm_contract():
     ]
 
 
-@pytest.mark.parametrize("lead_status", list(LeadStatus))
+@pytest.mark.parametrize("lead_status", [s for s in LeadStatus if s != LeadStatus.CONVERTED])
 def test_every_lead_status_is_accepted_and_serialized(
     client,
     headers,
@@ -111,7 +111,7 @@ def test_every_lead_status_is_accepted_and_serialized(
 def test_existing_lead_status_values_remain_compatible(client, headers):
     lead = create_lead(client)
 
-    for status_value in ["new", "contacted", "converted", "closed"]:
+    for status_value in ["new", "contacted", "closed"]:
         response = client.patch(
             f"/api/v1/leads/{lead['id']}/status",
             json={"status": status_value},

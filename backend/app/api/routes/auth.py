@@ -1,3 +1,4 @@
+import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlmodel import Session, select
@@ -17,6 +18,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 def _authenticate_admin(email: str, password: str, session: Session) -> AdminUser:
     admin = session.exec(select(AdminUser).where(AdminUser.email == email)).first()
     if admin is None or not admin.is_active or not verify_password(password, admin.hashed_password):
+        logging.getLogger("academy.auth").warning("Admin login rejected")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",

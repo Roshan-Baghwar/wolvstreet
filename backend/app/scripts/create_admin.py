@@ -8,44 +8,56 @@ already have access to run this script should be able to create admin
 accounts.
 """
 import getpass
+from pydantic import EmailStr, TypeAdapter, ValidationError
 
+from sqlalchemy import inspect
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, create_engine, select
 
 from app.core.config import get_settings
 from app.core.security import hash_password
 from app.models import AdminUser
-from app import models  # noqa: F401 — registers all tables before create_all
 
 settings = get_settings()
 
 
 def main() -> None:
-    from sqlmodel import SQLModel
-
     engine = create_engine(settings.DATABASE_URL)
-    SQLModel.metadata.create_all(engine)
+    if not inspect(engine).has_table("alembic_version") or not inspect(engine).has_table("adminuser"):
+        raise RuntimeError("Provision the database first; see docs/academy-database-provisioning.md.")
 
     email = input("Admin email: ").strip().lower()
     full_name = input("Full name: ").strip()
+    try:
+        email = str(TypeAdapter(EmailStr).validate_python(email))
+    except ValidationError:
+        raise SystemExit("A valid admin email is required.")
+    if not full_name:
+        raise SystemExit("Full name is required.")
     password = getpass.getpass("Password: ")
     confirm = getpass.getpass("Confirm password: ")
 
     if password != confirm:
-        print("Passwords don't match. Aborting.")
-        return
+        raise SystemExit("Passwords don't match. Aborting.")
     if len(password) < 8:
-        print("Password should be at least 8 characters. Aborting.")
-        return
+        raise SystemExit("Password should be at least 8 characters. Aborting.")
+    if len(password.encode("utf-8")) > 72:
+        raise SystemExit("Password exceeds bcrypt's 72-byte limit. Aborting.")
+    if settings.ENVIRONMENT in {"production", "staging"} and len(password) < 12:
+        raise SystemExit("Production admin passwords require at least 12 characters.")
 
     with Session(engine) as session:
         existing = session.exec(select(AdminUser).where(AdminUser.email == email)).first()
         if existing:
-            print(f"An admin with email {email} already exists. Aborting.")
-            return
+            raise SystemExit("An admin with that email already exists. Aborting.")
 
         admin = AdminUser(email=email, full_name=full_name, hashed_password=hash_password(password))
         session.add(admin)
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            raise SystemExit("Admin could not be created; check for an existing email.")
         print(f"Admin account created: {email}")
 
 

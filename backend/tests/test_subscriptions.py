@@ -19,9 +19,10 @@ from decimal import Decimal
 from uuid import UUID
 from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
-from sqlmodel import Session, SQLModel, select
+from sqlmodel import Session, SQLModel, select, create_engine
+from sqlalchemy.pool import StaticPool
 
-from app.core.deps import engine
+from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
 from app.models import (
@@ -47,6 +48,14 @@ from app.services.subscription import add_one_month
 # ============================================================================
 # FIXTURES
 # ============================================================================
+engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+
+
+def test_sessions():
+    with Session(engine) as session:
+        yield session
+
+test_sessions.__test__ = False
 
 
 @pytest.fixture(autouse=True)
@@ -57,9 +66,11 @@ def database():
     """
     SQLModel.metadata.drop_all(engine)
     SQLModel.metadata.create_all(engine)
+    app.dependency_overrides[get_session] = test_sessions
 
     yield
 
+    app.dependency_overrides.clear()
     SQLModel.metadata.drop_all(engine)
 
 
@@ -413,6 +424,8 @@ def test_failed_enrollment_payment_link_keeps_pending_audit_record(
     client, headers, student, one_time_product,
 ):
     enrollment = create_enrollment(client, headers, student["id"], one_time_product["id"])
+    with Session(engine) as session:
+        add_required_consents(session, enrollment["id"])
     with patch("app.api.routes.gateway.create_payment_link", side_effect=Exception("gateway unavailable")):
         response = client.post(
             f"/api/v1/enrollments/{enrollment['id']}/payments/link", headers=headers,

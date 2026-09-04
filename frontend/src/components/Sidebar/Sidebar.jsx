@@ -11,7 +11,8 @@
   WalletCards,
   X,
 } from 'lucide-react'
-import { NavLink } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import './Sidebar.css'
 
@@ -95,7 +96,16 @@ const navigationGroups = [
 ]
 
 function Sidebar({ isOpen, onClose }) {
+  const { pathname } = useLocation()
+  const evaluation = /^\/admin\/enrollments\/[^/]+\/evaluation\/?$/.test(pathname)
   const { admin } = useAuth()
+  const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 760px)').matches)
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 760px)')
+    const update = () => setMobile(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
   const adminName = admin?.full_name?.trim() || 'Administrator'
   const adminInitial = adminName.charAt(0).toUpperCase() || 'A'
 
@@ -103,6 +113,8 @@ function Sidebar({ isOpen, onClose }) {
     <aside
       className={`admin-sidebar ${isOpen ? 'open' : ''}`}
       aria-label="Academy navigation"
+      inert={mobile && !isOpen}
+      aria-hidden={mobile && !isOpen ? true : undefined}
     >
       <div className="sidebar-brand">
         <div className="brand-mark">W</div>
@@ -132,16 +144,17 @@ function Sidebar({ isOpen, onClose }) {
             <div className="sidebar-group-items">
               {group.items.map((item) => {
                 const Icon = item.icon
+                const isActive = evaluation ? item.path === '/admin/evaluations' : pathname === item.path || (item.path !== '/admin' && pathname.startsWith(item.path + '/'))
 
                 return (
-                  <NavLink
+                  <Link
                     key={item.path}
                     to={item.path}
-                    end={item.path === '/admin'}
+                    aria-label={`${group.title}: ${item.label}`}
+                    title={`${group.title}: ${item.label}`}
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={onClose}
-                    className={({ isActive }) =>
-                      `sidebar-link ${isActive ? 'active' : ''}`
-                    }
+                    className={`sidebar-link ${isActive ? 'active' : ''}`}
                   >
                     <Icon
                       className="sidebar-link-icon"
@@ -151,7 +164,7 @@ function Sidebar({ isOpen, onClose }) {
                     />
 
                     <span>{item.label}</span>
-                  </NavLink>
+                  </Link>
                 )
               })}
             </div>

@@ -43,15 +43,24 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
   const [payingPaymentId, setPayingPaymentId] = useState('')
   const [paymentReference, setPaymentReference] = useState('')
   const [paymentLink, setPaymentLink] = useState('')
+  const [paymentStateKnown, setPaymentStateKnown] = useState(false)
 
-  async function loadPayments() {
-    setPayments(await getEnrollmentPayments(enrollment.id))
+  async function refreshPayments() {
+    setPaymentLink(''); setPaymentStateKnown(false)
+    const [rows] = await Promise.all([getEnrollmentPayments(enrollment.id), onRefreshEnrollments()])
+    setPayments(rows); setPaymentStateKnown(true)
+  }
+  async function handleRefreshPayments() {
+    if (mutation) return
+    setMutation('refresh'); setError(''); setSuccess('')
+    try { await refreshPayments() } catch (e) { setError(e.message || 'Unable to refresh payments.') }
+    finally { setMutation('') }
   }
 
   useEffect(() => {
     let current = true
     Promise.all([getEnrollmentConsents(enrollment.id), getEnrollmentPayments(enrollment.id)])
-      .then(([consentData, paymentData]) => { if (current) { setConsents(consentData); setPayments(paymentData) } })
+      .then(([consentData, paymentData]) => { if (current) { setConsents(consentData); setPayments(paymentData); setPaymentStateKnown(true) } })
       .catch((requestError) => { if (current) setError(requestError.message || 'Unable to load consent and payment details.') })
       .finally(() => { if (current) setIsLoading(false) })
     return () => { current = false }
@@ -62,11 +71,13 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
   const allConsentsComplete = missingCount === 0
   const hasPaidPayment = payments.some((payment) => payment.status === 'paid')
   const isReadOnly = ['completed', 'withdrawn'].includes(enrollment.status)
-  const canCollectPayment = allConsentsComplete && !hasPaidPayment && !isReadOnly && enrollment.status !== 'active'
+  const canCollectPayment = paymentStateKnown && allConsentsComplete && !hasPaidPayment && !isReadOnly
+  const pendingManual = payments.some(p => p.status === 'pending' && p.source === 'manual')
+  const pendingGateway = payments.some(p => p.status === 'pending' && p.source === 'gateway_link')
 
   async function handleRecordConsent(event) {
     event.preventDefault()
-    if (mutation || !recordingType || !documentFile || signedTypes.has(recordingType)) return
+    if (mutation || isReadOnly || !recordingType || !documentFile || signedTypes.has(recordingType)) return
     setError(''); setSuccess(''); setMutation(`consent:${recordingType}`)
     try {
       const consent = await uploadConsentDocument(enrollment.id, recordingType, documentFile)
@@ -96,10 +107,10 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
     if (mutation || !canCollectPayment) return
     setError(''); setSuccess(''); setMutation('manual')
     try {
-      const payment = await createManualPayment(enrollment.id, { amount: enrollment.fee_amount, gateway_ref: null })
-      setPayments((current) => [payment, ...current])
+      await createManualPayment(enrollment.id, { amount: enrollment.fee_amount, gateway_ref: null })
+      await refreshPayments()
       setSuccess('Manual payment created. Status: Pending.')
-    } catch (requestError) { setError(requestError.message || 'Unable to create payment.') }
+    } catch (requestError) { setPaymentLink(''); try { await refreshPayments() } catch { setPaymentStateKnown(false) }; setError(requestError.message || 'Unable to create payment.') }
     finally { setMutation('') }
   }
 
@@ -107,13 +118,27 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
     if (mutation) return
     setError(''); setSuccess(''); setMutation(`paid:${paymentId}`)
     try {
-      const payment = await updatePaymentStatus(paymentId, { status: 'paid', gateway_ref: paymentReference.trim() || null })
-      setPayments((current) => current.map((item) => item.id === payment.id ? payment : item))
-      await onRefreshEnrollments()
+      await updatePaymentStatus(paymentId, { status: 'paid', gateway_ref: paymentReference.trim() || null })
+      await refreshPayments()
       setPayingPaymentId(''); setPaymentReference('')
       setSuccess('Payment marked as paid. Enrollment status refreshed.')
-    } catch (requestError) { setError(requestError.message || 'Unable to mark payment as paid.') }
+    } catch (requestError) { setPaymentLink(''); try { await refreshPayments() } catch { setPaymentStateKnown(false) }; setError(requestError.message || 'Unable to mark payment as paid.') }
     finally { setMutation('') }
+  }
+
+  async function handleMarkFailed(paymentId) {
+    if (mutation || !window.confirm('Mark this manual attempt Failed only if no payment was collected. This allows a new collection attempt.')) return
+    setError(''); setSuccess(''); setMutation(`failed:${paymentId}`)
+    try {
+      await updatePaymentStatus(paymentId, { status: 'failed' })
+      await refreshPayments()
+      setPayingPaymentId(''); setPaymentReference('')
+      setSuccess('Manual attempt marked Failed. You can create a new payment attempt.')
+    } catch (requestError) {
+      setPaymentLink('')
+      try { await refreshPayments() } catch { setPaymentStateKnown(false) }
+      setError(requestError.message || 'Unable to update payment.')
+    } finally { setMutation('') }
   }
 
   async function handleCreateLink() {
@@ -121,10 +146,12 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
     setError(''); setSuccess(''); setMutation('link')
     try {
       const link = await createPaymentLink(enrollment.id)
-      setPaymentLink(link.payment_link_url)
-      await loadPayments()
-      setSuccess('Razorpay payment link created. Payment remains Pending.')
-    } catch (requestError) { setError(requestError.message || 'Unable to create payment link.') }
+      await refreshPayments()
+      const rows = await getEnrollmentPayments(enrollment.id)
+      setPayments(rows)
+      if (!rows.some(p => p.status === 'paid')) setPaymentLink(link.payment_link_url)
+      setSuccess(rows.some(p => p.status === 'paid') ? 'Course payment received. Payment state refreshed.' : 'Existing payment link retrieved or created. Payment remains Pending.')
+    } catch (requestError) { setPaymentLink(''); try { await refreshPayments() } catch { setPaymentStateKnown(false) }; setError(requestError.message || 'Unable to create payment link.') }
     finally { setMutation('') }
   }
 
@@ -141,10 +168,10 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
           return <div className="workspace-consent-row" key={type}>
             <span className={consent ? 'consent-check signed' : 'consent-check'}>{consent ? <Check size={14} /> : '!'}</span>
             <div><strong>{label}</strong><span>{consent ? `Recorded ${formatDate(consent.signed_at)}${consent.document_original_name ? ` · ${consent.document_original_name}` : ''}` : 'Missing'}</span></div>
-            {consent ? (consent.has_stored_document ? <button type="button" onClick={() => handleViewDocument(consent)} disabled={Boolean(viewingConsentId)}>{viewingConsentId === consent.id ? 'Opening...' : 'View signed document'} <ExternalLink size={12} /></button> : <a href={consent.document_url} target="_blank" rel="noreferrer">Legacy document <ExternalLink size={12} /></a>) : <button type="button" onClick={() => { setRecordingType(type); setDocumentFile(null); setError('') }} disabled={Boolean(mutation)}>Record Consent</button>}
+            {consent ? (consent.has_stored_document ? <button type="button" onClick={() => handleViewDocument(consent)} disabled={Boolean(viewingConsentId)}>{viewingConsentId === consent.id ? 'Opening...' : 'View signed document'} <ExternalLink size={12} /></button> : <a href={consent.document_url} target="_blank" rel="noreferrer">Legacy document <ExternalLink size={12} /></a>) : !isReadOnly && <button type="button" onClick={() => { setRecordingType(type); setDocumentFile(null); setError('') }} disabled={Boolean(mutation)}>Record Consent</button>}
           </div>
         })}</div>
-        {recordingType && !signedTypes.has(recordingType) && <form className="workspace-consent-form" onSubmit={handleRecordConsent}>
+        {!isReadOnly && recordingType && !signedTypes.has(recordingType) && <form className="workspace-consent-form" onSubmit={handleRecordConsent}>
           <strong>Record {REQUIRED_CONSENTS.find(({ type }) => type === recordingType)?.label}</strong>
           <label><span>Select signed PDF</span><input type="file" accept="application/pdf,.pdf" onChange={(event) => setDocumentFile(event.target.files?.[0] || null)} disabled={Boolean(mutation)} required /><small>PDF only · Maximum 10 MiB</small></label>
           {documentFile && <span className="selected-consent-file">Selected: {documentFile.name}</span>}
@@ -153,17 +180,20 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
       </section>
 
       <section className="workspace-payments">
-        <div className="workspace-section-heading"><div><span>FINANCE</span><h4>Payment</h4></div></div>
-        {!allConsentsComplete && <p className="workspace-note warning">Complete all required consents before collecting payment.</p>}
-        {paymentLink && <div className="workspace-payment-link"><a href={paymentLink} target="_blank" rel="noreferrer">Open Payment Link <ExternalLink size={13} /></a><button type="button" onClick={() => navigator.clipboard.writeText(paymentLink)}><Copy size={13} /> Copy Link</button></div>}
+        <div className="workspace-section-heading"><div><span>FINANCE</span><h4>Academy Course Payment</h4></div><button type="button" onClick={handleRefreshPayments} disabled={Boolean(mutation)}>{mutation === 'refresh' ? 'Refreshing…' : 'Refresh Payments'}</button></div>
+        {!allConsentsComplete && !hasPaidPayment && !isReadOnly && <p className="workspace-note warning">Complete all required consents before collecting payment.</p>}
+        {paymentLink && canCollectPayment && !mutation && <div className="workspace-payment-link"><a href={paymentLink} target="_blank" rel="noreferrer">Open Payment Link <ExternalLink size={13} /></a><button type="button" onClick={async () => { setError(''); setSuccess(''); try { await navigator.clipboard.writeText(paymentLink); setSuccess('Payment link copied') } catch { setError('Unable to copy the payment link. Use Open Payment Link, then copy its address.') } }}><Copy size={13} /> Copy Link</button></div>}
         <div className="workspace-payment-history">{payments.length === 0 ? <p>No payments recorded.</p> : payments.map((payment) => <article key={payment.id}>
           <div><strong>{formatMoney(payment.amount)} <small>{payment.currency}</small></strong><span className={`workspace-payment-status ${payment.status}`}>{formatLabel(payment.status)}</span></div>
           <p>{formatLabel(payment.source)}{payment.gateway_ref ? ` · Ref: ${payment.gateway_ref}` : ''}{payment.gateway_order_id ? ` · Order: ${payment.gateway_order_id}` : ''}</p>
-          {payment.paid_at && <p>Paid {formatDate(payment.paid_at)}</p>}
-          {payment.status === 'pending' && payment.source === 'manual' && allConsentsComplete && !hasPaidPayment && !isReadOnly && enrollment.status !== 'active' && (payingPaymentId === payment.id ? <div className="workspace-mark-paid"><input value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} placeholder="Optional receipt / UTR / reference" disabled={Boolean(mutation)} /><button type="button" onClick={() => handleMarkPaid(payment.id)} disabled={Boolean(mutation)}>{mutation === `paid:${payment.id}` ? 'Marking Paid...' : 'Confirm Paid'}</button><button type="button" onClick={() => { setPayingPaymentId(''); setPaymentReference('') }} disabled={Boolean(mutation)}>Cancel</button></div> : <button type="button" className="workspace-mark-button" onClick={() => setPayingPaymentId(payment.id)} disabled={Boolean(mutation)}>Mark as Paid</button>)}
+          {payment.source === 'gateway_link' && payment.status === 'pending' && !payment.gateway_order_id && <p className="workspace-note warning">Gateway outcome unknown. Reconcile payment reference {payment.id} before retrying.</p>}
+          {payment.consent_warning && <p className="workspace-note warning">Payment received before required consents were complete.</p>}
+            {payment.paid_at && <p>Paid {formatDate(payment.paid_at)}</p>}
+            {payment.status === 'pending' && payment.source === 'manual' && !isReadOnly && !hasPaidPayment && paymentStateKnown && <button type="button" onClick={() => handleMarkFailed(payment.id)} disabled={Boolean(mutation)}>Mark Failed</button>}
+          {payment.status === 'pending' && payment.source === 'manual' && allConsentsComplete && !hasPaidPayment && !isReadOnly && paymentStateKnown && !pendingGateway && (payingPaymentId === payment.id ? <div className="workspace-mark-paid"><label>Payment reference<input value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} placeholder="Optional receipt / UTR / reference" disabled={Boolean(mutation)} /></label><button type="button" onClick={() => handleMarkPaid(payment.id)} disabled={Boolean(mutation)}>{mutation === `paid:${payment.id}` ? 'Marking Paid...' : 'Confirm Paid'}</button><button type="button" onClick={() => { setPayingPaymentId(''); setPaymentReference('') }} disabled={Boolean(mutation)}>Cancel</button></div> : <button type="button" className="workspace-mark-button" onClick={() => setPayingPaymentId(payment.id)} disabled={Boolean(mutation)}>Mark as Paid</button>)}
         </article>)}</div>
-        {canCollectPayment && <div className="workspace-payment-actions"><button type="button" onClick={handleCreateManualPayment} disabled={Boolean(mutation)}>{mutation === 'manual' ? 'Creating Payment...' : 'Create Manual Payment'}</button><button type="button" onClick={handleCreateLink} disabled={Boolean(mutation)}>{mutation === 'link' ? 'Creating Link...' : 'Create Payment Link'}</button></div>}
-        {(hasPaidPayment || enrollment.status === 'active') && <p className="workspace-note complete"><Check size={14} /> Enrollment payment completed</p>}
+        {canCollectPayment && <div className="workspace-payment-actions">{!pendingManual && !pendingGateway && <button type="button" onClick={handleCreateManualPayment} disabled={Boolean(mutation)}>{mutation === 'manual' ? 'Creating Payment...' : 'Create Manual Payment'}</button>}{!pendingManual && <button type="button" onClick={handleCreateLink} disabled={Boolean(mutation)}>{mutation === 'link' ? 'Creating Link...' : pendingGateway ? 'Retrieve Existing Link' : 'Create Payment Link'}</button>}</div>}
+        {hasPaidPayment && <p className="workspace-note complete"><Check size={14} /> Enrollment payment completed</p>}
         {isReadOnly && <p className="workspace-note warning">This enrollment is read-only.</p>}
       </section>
     </div>
@@ -192,7 +222,7 @@ export default function StudentEnrollmentWorkspace({ student }) {
     return () => { current = false }
   }, [student.id])
 
-  const academyProducts = useMemo(() => products.filter((product) => product.type === 'academy' && product.is_active), [products])
+  const academyProducts = useMemo(() => products.filter((product) => product.type === 'academy' && product.is_active && product.billing_cycle === 'one_time' && product.duration_months > 0), [products])
   const selectedProduct = academyProducts.find((product) => product.id === productId)
   const productNames = new Map(products.map((product) => [product.id, product.name]))
   const cohortNames = new Map(cohorts.map((cohort) => [cohort.id, `${cohort.name} · ${cohort.city}`]))

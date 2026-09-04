@@ -16,8 +16,8 @@ from app.api.routes.consents import get_consent_document_storage
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models import AdminUser, LegalConsent
-from app.models.enums import ConsentDocumentType
+from app.models import AdminUser, LegalConsent, Enrollment
+from app.models.enums import ConsentDocumentType, EnrollmentStatus
 from app.services.consent_storage import InvalidStorageKey, LocalConsentDocumentStorage
 
 
@@ -99,6 +99,18 @@ def test_authenticated_retrieval_has_safe_headers(client, headers, enrollment):
     assert response.headers["content-disposition"] == 'inline; filename="signed.pdf"'
     assert response.headers["x-content-type-options"] == "nosniff"
     assert client.get(f"/api/v1/consents/{consent['id']}/document").status_code == 401
+
+
+@pytest.mark.parametrize('state', [EnrollmentStatus.COMPLETED, EnrollmentStatus.WITHDRAWN])
+def test_historical_documents_remain_retrievable(client, headers, enrollment, state):
+    consent = upload(client, headers, enrollment['id']).json()
+    with Session(engine) as session:
+        row = session.get(Enrollment, UUID(enrollment['id']))
+        row.status = state
+        session.add(row); session.commit()
+    response = client.get(f"/api/v1/consents/{consent['id']}/document", headers=headers)
+    assert response.status_code == 200 and response.content == PDF_BYTES
+    assert upload(client, headers, enrollment['id'], 'risk_disclosure').status_code == 409
 
 
 def test_missing_consent_and_missing_object(client, headers, enrollment, database):
