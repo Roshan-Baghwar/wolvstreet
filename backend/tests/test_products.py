@@ -86,7 +86,7 @@ def test_partial_updates_and_lifecycle(client, headers):
     product = create_product(client, headers)
     updates = [
         ({"name": "New name"}, "name", "New name"), ({"price": "750.25"}, "price", 750.25),
-        ({"billing_cycle": "monthly"}, "billing_cycle", "monthly"), ({"duration_months": 6}, "duration_months", 6),
+        ({"billing_cycle": "one_time"}, "billing_cycle", "one_time"), ({"duration_months": 6}, "duration_months", 6),
         ({"is_active": False}, "is_active", False), ({"is_active": True}, "is_active", True),
     ]
     for payload, key, expected in updates:

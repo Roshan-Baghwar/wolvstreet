@@ -225,7 +225,7 @@ def test_success_reward_eligibility_keeps_course_payment_and_attendance(setup, e
         assert payment.amount == Decimal("100000")
         assert payment.paid_at == datetime(2026, 1, 1)
         assert len(session.exec(select(Enrollment)).all()) == 1
-    assert client.patch(f"/api/v1/enrollments/{eid}/status", json={"status": "completed"}).status_code == 200
+    assert client.post(f"/api/v1/enrollments/{eid}/complete").status_code == 200
     assert client.get(f"/api/v1/academy/sessions/{sid}/roster").json() == []
 
 

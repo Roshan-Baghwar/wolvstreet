@@ -32,6 +32,7 @@ from app.schemas.evaluation import (
 
 from app.core.evaluation_policy import EVALUATION_FEE, EVALUATION_CURRENCY
 from app.services.evaluation_lifecycle import available_opportunity, evaluation_lifecycle
+from app.services.enrollment_guards import require_active_academy
 from app.schemas.evaluation_lifecycle import EvaluationLifecycle
 
 router = APIRouter(tags=["evaluations"])
@@ -290,6 +291,7 @@ def create_evaluation_attempt(
         session,
     )
 
+    require_active_academy(session, cycle.enrollment_id, cycle.opportunity_number)
     session.exec(select(EvaluationCycle).where(EvaluationCycle.id == cycle.id).with_for_update()).first()
     attempts = _get_cycle_attempts(
         cycle.id,
@@ -428,10 +430,13 @@ def update_evaluation_attempt_status(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> EvaluationAttempt:
-    attempt = _get_attempt_or_404(
-        attempt_id,
-        session,
-    )
+    existing = session.get(EvaluationAttempt, attempt_id)
+    if existing is None:
+        raise HTTPException(404, "Evaluation attempt not found.")
+    cycle = session.get(EvaluationCycle, existing.evaluation_cycle_id)
+    require_active_academy(session, existing.enrollment_id, cycle.opportunity_number)
+    attempt = _get_attempt_or_404(attempt_id, session)
+    session.refresh(attempt)
 
     # A completed attempt can never be reopened or have
     # its final result changed.
@@ -511,7 +516,11 @@ def update_evaluation_retry_payment_status(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> EvaluationRetryPayment:
-    payment = session.exec(select(EvaluationRetryPayment).where(EvaluationRetryPayment.id == payment_id).with_for_update()).first()
+    existing = session.get(EvaluationRetryPayment, payment_id)
+    if existing is None:
+        raise HTTPException(404, "Evaluation payment not found.")
+    require_active_academy(session, existing.enrollment_id, existing.opportunity_number)
+    payment = session.exec(select(EvaluationRetryPayment).where(EvaluationRetryPayment.id == payment_id).with_for_update().execution_options(populate_existing=True)).first()
 
     if payment is None:
         raise HTTPException(

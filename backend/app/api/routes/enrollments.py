@@ -10,6 +10,8 @@ from sqlmodel import Session, select
 from app.core.deps import get_current_admin, get_session
 from app.models import AdminUser, Cohort, Enrollment, LegalConsent, Payment, Product, Student
 from app.models.enums import EnrollmentStatus, PaymentStatus
+from app.services.enrollment_guards import lock_enrollment
+from app.models.enums import ProductType, BillingCycle
 from app.services.consent import REQUIRED_CONSENT_TYPES
 from app.schemas.enrollment import (
     EnrollmentConsentProgress,
@@ -135,6 +137,9 @@ def create_enrollment(
             detail="Product not found.",
         )
 
+    if product.type == ProductType.ACADEMY and (product.billing_cycle != BillingCycle.ONE_TIME or not product.duration_months):
+        raise HTTPException(409, "This legacy Academy configuration is unsupported for new enrollment.")
+
     if not product.is_active:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -232,6 +237,13 @@ def update_enrollment_status(
             detail="Enrollment not found.",
         )
 
+    enrollment = lock_enrollment(session, enrollment_id)
+    product = session.get(Product, enrollment.product_id)
+    if product.type == ProductType.ACADEMY:
+        if payload.status == EnrollmentStatus.COMPLETED:
+            raise HTTPException(409, "Use the guarded Academy completion action.")
+        if enrollment.status == EnrollmentStatus.COMPLETED:
+            raise HTTPException(409, "Completed Academy enrollments cannot be reopened or changed.")
     enrollment.status = payload.status
 
     session.add(enrollment)

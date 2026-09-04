@@ -11,6 +11,8 @@ from app.core.config import get_settings
 from app.core.deps import get_session
 from app.models import Enrollment, Payment
 from app.models.enums import EnrollmentStatus, PaymentStatus
+from app.services.enrollment_guards import lock_enrollment
+from app.services.course_payment import require_unpaid_course
 from app.services.consent import get_missing_consents
 from app.services.subscription import advance_subscription_if_recurring
 
@@ -151,12 +153,17 @@ async def razorpay_webhook(
             ),
         )
 
+    existing = session.get(Payment, payment_uuid)
+    if existing is None:
+        raise HTTPException(404, "Referenced payment not found.")
+    enrollment = lock_enrollment(session, existing.enrollment_id)
+
     # Lock the payment row so concurrent duplicate webhooks cannot
     # both process the same payment.
     payment = session.exec(
         select(Payment)
         .where(Payment.id == payment_uuid)
-        .with_for_update()
+        .with_for_update().execution_options(populate_existing=True)
     ).first()
 
     if payment is None:
@@ -173,6 +180,8 @@ async def razorpay_webhook(
             "status": "already_processed",
             "payment_id": str(payment.id),
         }
+
+    require_unpaid_course(session, enrollment, payment.id)
 
     # Verify the gateway amount against our internal payment amount.
     # Razorpay sends amounts in paise while our database stores INR.

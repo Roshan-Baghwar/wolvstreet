@@ -7,6 +7,7 @@ from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
 from app.models import AcademySession, AdminUser, Cohort, Enrollment, EnrollmentStatus
+from app.models import EvaluationCycle, EvaluationRetryPayment
 from app.schemas.academy import (
     CohortCreateRequest,
     CohortResponse,
@@ -106,6 +107,12 @@ def update_cohort(
     end_date = changes.get("end_date", cohort.end_date)
     if end_date < start_date:
         raise HTTPException(status_code=400, detail="end_date must be on or after start_date.")
+
+    if start_date != cohort.start_date or end_date != cohort.end_date:
+        list(session.exec(select(Enrollment).where(Enrollment.cohort_id == cohort_id).order_by(Enrollment.id).with_for_update()))
+        for model in (EvaluationCycle, EvaluationRetryPayment):
+            if session.exec(select(model.id).join(Enrollment, Enrollment.id == model.enrollment_id).where(Enrollment.cohort_id == cohort_id)).first():
+                raise HTTPException(409, "Cohort dates cannot change after evaluation participation has been recorded.")
 
     earliest_session, latest_session = session.exec(
         select(

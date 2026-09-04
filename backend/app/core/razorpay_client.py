@@ -8,13 +8,21 @@ from app.core.config import get_settings
 settings = get_settings()
 
 
+class GatewayConfigurationError(RuntimeError):
+    """Local configuration failed before any request could reach the gateway."""
+
+
 def _get_client() -> razorpay.Client:
     if not settings.RAZORPAY_KEY_ID or not settings.RAZORPAY_KEY_SECRET:
-        raise RuntimeError(
+        raise GatewayConfigurationError(
             "RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are not set. "
             "Add them to backend/.env once your Razorpay account is approved."
         )
     return razorpay.Client(auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET))
+
+
+def fetch_payment_link(link_id: str) -> dict:
+    return _get_client().payment_link.fetch(link_id)
 
 
 def create_payment_link(

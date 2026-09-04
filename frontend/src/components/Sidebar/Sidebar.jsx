@@ -11,6 +11,7 @@
   WalletCards,
   X,
 } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import './Sidebar.css'
@@ -96,6 +97,13 @@ const navigationGroups = [
 
 function Sidebar({ isOpen, onClose }) {
   const { admin } = useAuth()
+  const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 760px)').matches)
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 760px)')
+    const update = () => setMobile(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
   const adminName = admin?.full_name?.trim() || 'Administrator'
   const adminInitial = adminName.charAt(0).toUpperCase() || 'A'
 
@@ -103,6 +111,8 @@ function Sidebar({ isOpen, onClose }) {
     <aside
       className={`admin-sidebar ${isOpen ? 'open' : ''}`}
       aria-label="Academy navigation"
+      inert={mobile && !isOpen}
+      aria-hidden={mobile && !isOpen ? true : undefined}
     >
       <div className="sidebar-brand">
         <div className="brand-mark">W</div>
@@ -137,6 +147,8 @@ function Sidebar({ isOpen, onClose }) {
                   <NavLink
                     key={item.path}
                     to={item.path}
+                    aria-label={`${group.title}: ${item.label}`}
+                    title={`${group.title}: ${item.label}`}
                     end={item.path === '/admin'}
                     onClick={onClose}
                     className={({ isActive }) =>

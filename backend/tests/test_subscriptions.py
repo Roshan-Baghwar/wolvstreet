@@ -413,6 +413,8 @@ def test_failed_enrollment_payment_link_keeps_pending_audit_record(
     client, headers, student, one_time_product,
 ):
     enrollment = create_enrollment(client, headers, student["id"], one_time_product["id"])
+    with Session(engine) as session:
+        add_required_consents(session, enrollment["id"])
     with patch("app.api.routes.gateway.create_payment_link", side_effect=Exception("gateway unavailable")):
         response = client.post(
             f"/api/v1/enrollments/{enrollment['id']}/payments/link", headers=headers,

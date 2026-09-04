@@ -4,7 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session
 
 from app.core.deps import get_current_admin, get_session
-from app.core.razorpay_client import create_payment_link
+from app.core.razorpay_client import create_payment_link, fetch_payment_link, GatewayConfigurationError
+from app.services.enrollment_guards import lock_enrollment
+from app.services.course_payment import require_unpaid_course, pending_course_attempts, is_academy
+from app.services.consent import get_missing_consents
+from app.models.enums import PaymentStatus
 from app.models import AdminUser, Enrollment, Payment, Student
 from app.models.enums import EnrollmentStatus, PaymentSource
 from app.schemas.gateway import PaymentLinkResponse
@@ -34,7 +38,8 @@ def create_payment_link_for_enrollment(
       webhook can reliably reference our internal payment ID.
     """
 
-    enrollment = session.get(Enrollment, enrollment_id)
+    enrollment = lock_enrollment(session, enrollment_id)
+    require_unpaid_course(session, enrollment)
 
     if enrollment is None:
         raise HTTPException(
@@ -53,6 +58,28 @@ def create_payment_link_for_enrollment(
                 "or withdrawn enrollment."
             ),
         )
+
+    if is_academy(session, enrollment) and get_missing_consents(session, enrollment_id):
+        raise HTTPException(409, "Complete required consents before creating a course payment link.")
+    pending = pending_course_attempts(session, enrollment)
+    if pending:
+        if len(pending) != 1 or pending[0].source != PaymentSource.GATEWAY_LINK:
+            raise HTTPException(409, "An existing course payment attempt must be resolved before creating a gateway link.")
+        existing = pending[0]
+        if not existing.gateway_order_id:
+            raise HTTPException(409, f"Gateway attempt {existing.id} has an unknown outcome. Reconcile this payment reference with Razorpay before retrying; no new link was created.")
+        try:
+            link = fetch_payment_link(existing.gateway_order_id)
+        except Exception as exc:
+            raise HTTPException(502, "Unable to retrieve the existing gateway link. No new link was created.") from exc
+        if link.get("status") in ("cancelled", "expired"):
+            existing.status = PaymentStatus.FAILED
+            session.add(existing)
+            session.commit()
+            raise HTTPException(409, "The existing gateway link is no longer usable. Refresh Payments, then create a new attempt.")
+        if link.get("status") != "created" or not link.get("short_url"):
+            raise HTTPException(409, "Gateway payment needs reconciliation. Refresh Payments after its webhook is processed.")
+        return PaymentLinkResponse(payment_id=existing.id, payment_link_url=link["short_url"], gateway_order_id=existing.gateway_order_id)
 
     student = session.get(Student, enrollment.student_id)
 
@@ -75,9 +102,13 @@ def create_payment_link_for_enrollment(
             customer_contact=student.phone if student else None,
         )
     except Exception as exc:
-        # The local payment remains PENDING. This is intentional:
-        # it gives us an audit trail that a payment-link creation was
-        # attempted but the gateway request failed.
+        if isinstance(exc, GatewayConfigurationError):
+            # No request was sent, so recovery cannot create two usable links.
+            payment.status = PaymentStatus.FAILED
+            session.add(payment)
+            session.commit()
+        # Other failures may occur after Razorpay accepted the request.
+        # Keep those attempts PENDING until their outcome is reconciled.
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Failed to create Razorpay payment link: {exc}",
@@ -86,17 +117,17 @@ def create_payment_link_for_enrollment(
     gateway_link_id = link.get("id")
     short_url = link.get("short_url")
 
+    if gateway_link_id:
+        payment.gateway_order_id = gateway_link_id
+        session.add(payment)
+        session.commit()
+        session.refresh(payment)
+
     if not gateway_link_id or not short_url:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Razorpay returned an incomplete payment-link response.",
         )
-
-    payment.gateway_order_id = gateway_link_id
-
-    session.add(payment)
-    session.commit()
-    session.refresh(payment)
 
     return PaymentLinkResponse(
         payment_id=payment.id,

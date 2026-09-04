@@ -20,7 +20,7 @@ const STATUS_FILTER_OPTIONS = Object.entries(LEAD_STATUS)
 
 // Assigned is displayable/filterable, but becomes a destination only after a
 // future CRM sprint adds a real staff assignee relationship.
-const STATUS_UPDATE_OPTIONS = STATUS_FILTER_OPTIONS.filter(([value]) => value !== 'assigned')
+const STATUS_UPDATE_OPTIONS = STATUS_FILTER_OPTIONS.filter(([value]) => !['assigned', 'converted'].includes(value))
 
 const SUMMARY_STATUSES = [
   { status: 'new', label: 'New' },
@@ -58,7 +58,7 @@ function StatusBadge({ status }) {
 
 function LeadDrawer({ lead, onClose, onUpdated }) {
   const [nextStatus, setNextStatus] = useState(
-    lead.status === 'assigned' ? '' : lead.status,
+    ['assigned', 'converted'].includes(lead.status) ? '' : lead.status,
   )
   const [isUpdating, setIsUpdating] = useState(false)
   const [statusError, setStatusError] = useState('')
@@ -90,7 +90,7 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
   }, [isBusy, onClose])
 
   useEffect(() => {
-    setNextStatus(lead.status === 'assigned' ? '' : lead.status)
+    setNextStatus(['assigned', 'converted'].includes(lead.status) ? '' : lead.status)
   }, [lead.id, lead.status])
 
   async function handleUpdate(event) {
@@ -227,7 +227,7 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
             )}
           </section>
 
-          <form className="lead-status-form" onSubmit={handleUpdate}>
+          {lead.status !== 'converted' && <form className="lead-status-form" onSubmit={handleUpdate}>
             <h3>Update Status</h3>
 
             {statusError && <div className="lead-drawer-alert lead-drawer-error" role="alert">{statusError}</div>}
@@ -249,7 +249,7 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
             >
               {isUpdating ? 'Updating...' : 'Update Status'}
             </button>
-          </form>
+          </form>}
         </div>
       </aside>
     </div>

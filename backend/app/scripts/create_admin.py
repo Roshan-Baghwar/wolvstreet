@@ -9,21 +9,20 @@ accounts.
 """
 import getpass
 
+from sqlalchemy import inspect
 from sqlmodel import Session, create_engine, select
 
 from app.core.config import get_settings
 from app.core.security import hash_password
 from app.models import AdminUser
-from app import models  # noqa: F401 — registers all tables before create_all
 
 settings = get_settings()
 
 
 def main() -> None:
-    from sqlmodel import SQLModel
-
     engine = create_engine(settings.DATABASE_URL)
-    SQLModel.metadata.create_all(engine)
+    if not inspect(engine).has_table("alembic_version") or not inspect(engine).has_table("adminuser"):
+        raise RuntimeError("Provision the database first; see docs/academy-database-provisioning.md.")
 
     email = input("Admin email: ").strip().lower()
     full_name = input("Full name: ").strip()

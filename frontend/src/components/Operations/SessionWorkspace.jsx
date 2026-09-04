@@ -16,6 +16,8 @@ import {
 } from './operationsFormat'
 import '../../pages/admin/Cohorts.css'
 
+import { toLocalInput, attendanceCheckIn } from './attendanceDateTime'
+
 const ATTENDANCE_OPTIONS = Object.entries(ATTENDANCE_STATUS_LABELS)
 
 function StatusBadge({ status, attendance = false }) {
@@ -26,7 +28,7 @@ function StatusBadge({ status, attendance = false }) {
 function AttendanceRow({ row, sessionStatus, sessionId, onSaved }) {
   const [status, setStatus] = useState(row.attendance?.status || '')
   const [notes, setNotes] = useState(row.attendance?.notes || '')
-  const [checkedInAt, setCheckedInAt] = useState(row.attendance?.checked_in_at?.slice(0, 16) || '')
+  const [checkedInAt, setCheckedInAt] = useState(toLocalInput(row.attendance?.checked_in_at))
   const [isEditing, setIsEditing] = useState(!row.attendance)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState('')
@@ -39,8 +41,7 @@ function AttendanceRow({ row, sessionStatus, sessionId, onSaved }) {
     const payload = {
       status,
       notes: notes.trim() || null,
-      checked_in_at: ['present', 'late'].includes(status) && checkedInAt
-        ? new Date(checkedInAt).toISOString() : null,
+      checked_in_at: attendanceCheckIn(status, checkedInAt, row.attendance?.checked_in_at),
     }
     try {
       const attendance = row.attendance
@@ -67,7 +68,7 @@ function AttendanceRow({ row, sessionStatus, sessionId, onSaved }) {
         <label><span>Notes <small>Optional</small></span><input value={notes} onChange={(event) => setNotes(event.target.value)} disabled={isSaving || isCancelled} /></label>
       </div>
       {error && <span className="row-error" role="alert">{error}</span>}
-      <div className="attendance-actions">{row.attendance && <button type="button" onClick={() => { setStatus(row.attendance.status); setNotes(row.attendance.notes || ''); setCheckedInAt(row.attendance.checked_in_at?.slice(0, 16) || ''); setIsEditing(false); setError('') }} disabled={isSaving}>Cancel</button>}<button type="button" className="save-attendance" onClick={handleSave} disabled={!status || isSaving || isCancelled}>{isSaving ? 'Saving...' : row.attendance ? 'Update' : 'Save'}</button></div>
+      <div className="attendance-actions">{row.attendance && <button type="button" onClick={() => { setStatus(row.attendance.status); setNotes(row.attendance.notes || ''); setCheckedInAt(toLocalInput(row.attendance.checked_in_at)); setIsEditing(false); setError('') }} disabled={isSaving}>Cancel</button>}<button type="button" className="save-attendance" onClick={handleSave} disabled={!status || isSaving || isCancelled}>{isSaving ? 'Saving...' : row.attendance ? 'Update' : 'Save'}</button></div>
     </div>}
   </article>
 }
@@ -79,6 +80,7 @@ export default function SessionWorkspace({ initialSession, cohort }) {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)
+  const [confirmCancellation, setConfirmCancellation] = useState(false)
   const headingRef = useRef(null)
 
   useEffect(() => { headingRef.current?.focus() }, [])
@@ -91,6 +93,13 @@ export default function SessionWorkspace({ initialSession, cohort }) {
 
   async function handleStatusChange(event) {
     const nextStatus = event.target.value
+    if (nextStatus === 'cancelled') { setConfirmCancellation(true); return }
+    setConfirmCancellation(false)
+    await saveSessionStatus(nextStatus)
+  }
+
+  async function saveSessionStatus(nextStatus) {
+    setConfirmCancellation(false)
     setError(''); setSuccess(''); setIsUpdatingStatus(true)
     try {
       const updated = await updateAcademySessionStatus(session.id, nextStatus)
@@ -110,6 +119,7 @@ export default function SessionWorkspace({ initialSession, cohort }) {
     <div className="session-facts"><span><CalendarDays size={16} />{formatAcademyDate(session.session_date)}</span><span><Clock3 size={16} />{formatAcademyTime(session.start_time)}–{formatAcademyTime(session.end_time)}</span></div>
     {session.notes && <div className="session-notes"><span>Notes</span><p>{session.notes}</p></div>}
     <label className="session-status-control"><span>Session status</span><select value={session.status} onChange={handleStatusChange} disabled={isUpdatingStatus}>{Object.entries(SESSION_STATUS_LABELS).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select><small>{isUpdatingStatus ? 'Updating...' : 'Status changes follow the existing reversible workflow.'}</small></label>
+    {confirmCancellation && <div className="ops-alert" role="alertdialog" aria-labelledby="cancel-session-title" aria-describedby="cancel-session-description"><strong id="cancel-session-title">Cancel this session?</strong><p id="cancel-session-description">Attendance entry and correction will be unavailable while cancelled. The session can be reopened later.</p><button type="button" onClick={() => setConfirmCancellation(false)}>Keep Session</button><button type="button" onClick={() => saveSessionStatus('cancelled')}>Cancel Session</button></div>}
     {error && <div className="ops-alert error" role="alert">{error}</div>}
     {success && <div className="ops-alert success" role="status" aria-live="polite"><Check size={15} />{success}</div>}
     {session.status === 'cancelled' && <div className="cancelled-notice" role="note">This session is cancelled. Attendance is read-only.</div>}

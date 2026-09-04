@@ -79,6 +79,7 @@ function CohortForm({ cohort, onSaved, onCancel }) {
 
   return (
     <form className="cohort-management-form" onSubmit={handleSubmit}>
+      {isEditing && <p className="form-wide">Changing dates changes evaluation milestones and completion timing for enrolled students. Dates are locked once evaluation participation exists.</p>}
       {error && <div className="ops-alert error form-wide" role="alert">{error}</div>}
       <label className="form-wide"><span>Cohort Name</span><input name="name" value={form.name} onChange={updateField} disabled={isSaving} required placeholder="e.g. Ranchi — Sep 2026" autoFocus /></label>
       <label><span>City</span><input name="city" value={form.city} onChange={updateField} disabled={isSaving} required placeholder="e.g. Ranchi" /></label>

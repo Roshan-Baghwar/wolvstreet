@@ -19,7 +19,7 @@ function ProductForm({ product, onSaved, onCancel }) {
   const isEditing = Boolean(product)
   const [form, setForm] = useState({
     name: product?.name || '', type: product?.type || 'academy', price: product?.price ?? '',
-    billing_cycle: product?.billing_cycle || 'one_time', duration_months: product?.duration_months ?? '',
+    billing_cycle: product?.type === 'academy' ? 'one_time' : product?.billing_cycle || 'one_time', duration_months: product?.duration_months ?? '',
     is_active: product?.is_active ?? true,
   })
   const [error, setError] = useState('')
@@ -27,7 +27,7 @@ function ProductForm({ product, onSaved, onCancel }) {
 
   function updateField(event) {
     const { name, value, checked, type } = event.target
-    setForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value }))
+    setForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value, ...(name === 'type' && value === 'academy' ? { billing_cycle: 'one_time' } : {}) }))
   }
 
   async function handleSubmit(event) {
@@ -36,6 +36,7 @@ function ProductForm({ product, onSaved, onCancel }) {
     setError('')
     const price = Number(form.price)
     const duration = form.duration_months === '' ? null : Number(form.duration_months)
+    if (form.type === 'academy' && (form.billing_cycle !== 'one_time' || !duration)) return setError('Academy requires one-time billing and a positive duration.')
     if (!form.name.trim()) return setError('Name must not be blank.')
     if (!Number.isFinite(price) || price < 0) return setError('Price must be zero or greater.')
     if (duration !== null && (!Number.isInteger(duration) || duration <= 0)) return setError('Duration must be a positive whole number.')
@@ -60,8 +61,9 @@ function ProductForm({ product, onSaved, onCancel }) {
         <label className="form-wide"><span>Name</span><input name="name" value={form.name} onChange={updateField} disabled={isSaving} autoFocus required /></label>
         {isEditing ? <div className="product-type-readonly"><span>Product Type</span><strong>{labelFor(TYPES, form.type)}</strong><small>Product type is fixed after creation.</small></div> : <label><span>Product Type</span><select name="type" value={form.type} onChange={updateField} disabled={isSaving}>{TYPES.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>}
         <label><span>Price</span><input type="number" name="price" min="0" step="0.01" value={form.price} onChange={updateField} disabled={isSaving} required /></label>
-        <label><span>Billing Cycle</span><select name="billing_cycle" value={form.billing_cycle} onChange={updateField} disabled={isSaving}>{CYCLES.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
-        <label><span>Duration Months <small>Optional</small></span><input type="number" name="duration_months" min="1" step="1" value={form.duration_months} onChange={updateField} disabled={isSaving} placeholder="Open-ended" /></label>
+        <label><span>Billing Cycle</span><select name="billing_cycle" value={form.billing_cycle} onChange={updateField} disabled={isSaving}>{(form.type === 'academy' ? CYCLES.filter(([value]) => value === 'one_time') : CYCLES).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
+        <label><span>Duration Months {form.type !== 'academy' && <small>Optional</small>}</span><input type="number" name="duration_months" required={form.type === 'academy'} min="1" step="1" value={form.duration_months} onChange={updateField} disabled={isSaving} placeholder={form.type === 'academy' ? 'Required' : 'Open-ended'} /></label>
+        {isEditing && form.type === 'academy' && <p className="form-wide">Duration changes affect unused future milestones. Existing paid or used milestones cannot be removed. Legacy Academy configurations must be corrected before saving this form.</p>}
         <label className="product-active-control"><input type="checkbox" name="is_active" checked={form.is_active} onChange={updateField} disabled={isSaving} /><span>Active and available for enrollment</span></label>
         <div className="product-form-actions form-wide"><button type="button" className="secondary-button" onClick={onCancel} disabled={isSaving}>Cancel</button><button type="submit" className="primary-button" disabled={isSaving}>{isSaving ? (isEditing ? 'Saving...' : 'Creating...') : (isEditing ? 'Save Changes' : 'Create Product')}</button></div>
       </form>
@@ -128,7 +130,7 @@ export default function Products() {
       const summary = summaries[product.id] || { total_enrollment_count: 0, active_enrollment_count: 0 }
       return <article className={`product-card ${product.is_active ? '' : 'retired'}`} key={product.id}>
         <div className="product-card-top"><span className="product-icon"><Package size={18} /></span><span className={`product-status ${product.is_active ? 'active' : 'inactive'}`}>{product.is_active ? 'Active' : 'Inactive'}</span></div>
-        <h3>{product.name}</h3><p className="product-type">{labelFor(TYPES, product.type)}</p>
+        <h3>{product.name}</h3>{product.type === 'academy' && (product.billing_cycle !== 'one_time' || !product.duration_months) && <p role="note">Legacy unsupported Academy configuration · unavailable for new enrollment</p>}<p className="product-type">{labelFor(TYPES, product.type)}</p>
         <strong className="product-price">{formatMoney(product.price)}</strong>
         <p className="product-terms">{labelFor(CYCLES, product.billing_cycle)}{product.duration_months ? ` · ${product.duration_months} months` : ' · Open-ended'}</p>
         <p className="product-usage">{summary.total_enrollment_count} {summary.total_enrollment_count === 1 ? 'enrollment' : 'enrollments'} · {summary.active_enrollment_count} active</p>

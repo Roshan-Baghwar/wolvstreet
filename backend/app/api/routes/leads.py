@@ -49,9 +49,13 @@ def update_lead_status(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> Lead:
-    lead = session.get(Lead, lead_id)
+    lead = session.exec(select(Lead).where(Lead.id == lead_id).with_for_update()).first()
     if lead is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found.")
+    if payload.status == LeadStatus.CONVERTED:
+        raise HTTPException(409, "Use Convert to Student to convert a lead.")
+    if lead.status == LeadStatus.CONVERTED:
+        raise HTTPException(409, "Converted leads cannot return to the prospect pipeline.")
     lead.status = payload.status
     session.add(lead)
     session.commit()
@@ -69,7 +73,7 @@ def convert_lead_to_student(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> Student:
-    lead = session.get(Lead, lead_id)
+    lead = session.exec(select(Lead).where(Lead.id == lead_id).with_for_update()).first()
 
     if lead is None:
         raise HTTPException(
