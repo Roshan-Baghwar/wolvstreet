@@ -7,7 +7,7 @@ from sqlmodel import create_engine
 from app.api.routes import (
     admin, auth, cohorts, consents, enrollments, finance, gateway, health, payments, products, students,
     subscriptions, waitlist, webhooks, evaluations, rewards, leads, academy_operations,
-    operations,
+    operations, evaluation_workspace,
 )
 from app.core.config import get_settings
 
@@ -50,6 +50,7 @@ app.include_router(admin.router, prefix=settings.API_V1_PREFIX)
 app.include_router(finance.router, prefix=settings.API_V1_PREFIX)
 app.include_router(academy_operations.router, prefix=settings.API_V1_PREFIX)
 app.include_router(operations.router, prefix=settings.API_V1_PREFIX)
+app.include_router(evaluation_workspace.router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/")

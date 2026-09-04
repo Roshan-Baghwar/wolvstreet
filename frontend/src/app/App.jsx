@@ -14,6 +14,8 @@ import FinancePayments from '../pages/admin/FinancePayments'
 import FinanceSubscriptions from '../pages/admin/FinanceSubscriptions'
 import FinanceRewards from '../pages/admin/FinanceRewards'
 import StudentDetails from '../pages/admin/StudentDetails'
+import Evaluations from '../pages/admin/Evaluations'
+import EvaluationLifecycle from '../pages/admin/EvaluationLifecycle'
 import Login from '../pages/auth/Login'
 import ProtectedRoute from '../auth/ProtectedRoute'
 
@@ -31,6 +33,8 @@ function AppRouter() {
           <Route path="cohorts" element={<Cohorts />} />
           <Route path="products" element={<Products />} />
           <Route path="enrollments" element={<Enrollments />} />
+          <Route path="evaluations" element={<Evaluations />} />
+          <Route path="enrollments/:enrollmentId/evaluation" element={<EvaluationLifecycle />} />
           <Route path="operations" element={<OperationsOverview />} />
           <Route path="sessions" element={<Sessions />} />
           <Route path="sessions/:sessionId" element={<SessionDetails />} />

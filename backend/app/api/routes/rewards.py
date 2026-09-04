@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
+from sqlalchemy import func, update
 
 from app.core.deps import get_current_admin, get_session
 from app.models import (
@@ -145,7 +146,7 @@ def disburse_reward(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> Reward:
-    reward = session.get(Reward, reward_id)
+    reward = session.exec(select(Reward).where(Reward.id == reward_id).with_for_update()).first()
 
     if reward is None:
         raise HTTPException(
@@ -159,10 +160,16 @@ def disburse_reward(
             detail="This reward has already been disbursed.",
         )
 
-    reward.received_at = payload.received_at or datetime.now(timezone.utc)
-    reward.paid_to_student_at = datetime.now(timezone.utc)
-
-    session.add(reward)
+    now = datetime.now(timezone.utc)
+    result = session.execute(
+        update(Reward).where(Reward.id == reward_id, Reward.paid_to_student_at.is_(None))
+        .values(received_at=func.coalesce(Reward.received_at, payload.received_at or now),
+                paid_to_student_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        session.rollback()
+        raise HTTPException(409, "This reward has already been disbursed.")
     session.commit()
     session.refresh(reward)
 
