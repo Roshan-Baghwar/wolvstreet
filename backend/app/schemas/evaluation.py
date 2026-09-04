@@ -15,6 +15,7 @@ from app.models.enums import (
 
 class EvaluationCycleCreateRequest(BaseModel):
     enrollment_id: uuid.UUID
+    opportunity_number: Optional[int] = None
     retry_of_cycle_id: Optional[uuid.UUID] = None
 
 
@@ -22,6 +23,7 @@ class EvaluationCycleResponse(BaseModel):
     id: uuid.UUID
     enrollment_id: uuid.UUID
     cycle_number: int
+    opportunity_number: Optional[int] = None
     created_at: datetime
     retry_of_cycle_id: Optional[uuid.UUID] = None
 
@@ -53,7 +55,8 @@ class EvaluationAttemptStatusUpdateRequest(BaseModel):
 class EvaluationRetryPaymentResponse(BaseModel):
     id: uuid.UUID
     enrollment_id: uuid.UUID
-    retry_of_cycle_id: uuid.UUID
+    retry_of_cycle_id: Optional[uuid.UUID] = None
+    opportunity_number: Optional[int] = None
     amount: Decimal
     currency: str
     status: EvaluationRetryPaymentStatus

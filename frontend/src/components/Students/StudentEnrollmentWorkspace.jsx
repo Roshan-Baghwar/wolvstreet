@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Check, Copy, ExternalLink, GraduationCap, Plus } from 'lucide-react'
 import { getCohorts } from '../../api/cohorts'
 import { getConsentDocument, getEnrollmentConsents, uploadConsentDocument } from '../../api/consents'
@@ -227,6 +228,7 @@ export default function StudentEnrollmentWorkspace({ student }) {
     {isLoading ? <div className="workspace-loading" role="status">Loading enrollments...</div> : !loadError && enrollments.length === 0 ? <div className="workspace-empty"><GraduationCap size={25} /><strong>No Academy enrollments yet</strong><span>Use Enroll in Academy to create a pending enrollment.</span></div> : !loadError && <div className="workspace-enrollment-list">{enrollments.map((enrollment) => <article className="workspace-enrollment-card" key={enrollment.id}>
       <header><div><span>ACADEMY ENROLLMENT</span><h3>{productNames.get(enrollment.product_id) || 'Unknown product'}</h3></div><span className={`workspace-enrollment-status ${enrollment.status}`}>{formatLabel(enrollment.status)}</span></header>
       <dl><div><dt>Cohort</dt><dd>{enrollment.cohort_id ? cohortNames.get(enrollment.cohort_id) || 'Unknown cohort' : 'No cohort'}</dd></div><div><dt>Fee</dt><dd>{formatMoney(enrollment.fee_amount)}</dd></div><div><dt>Enrolled</dt><dd>{formatDate(enrollment.enrolled_at)}</dd></div></dl>
+      {products.find(product => product.id === enrollment.product_id)?.type === 'academy' && <p><Link to={`/admin/enrollments/${enrollment.id}/evaluation`}>Manage Evaluation</Link></p>}
       <EnrollmentOperations enrollment={enrollment} onRefreshEnrollments={refreshEnrollments} />
     </article>)}</div>}
   </section>

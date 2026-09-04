@@ -89,6 +89,7 @@ const navigationGroups = [
         path: '/admin/sessions',
         icon: CalendarClock,
       },
+      { label: 'Evaluations', path: '/admin/evaluations', icon: FileCheck2 },
     ],
   },
 ]
