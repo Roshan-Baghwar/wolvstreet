@@ -1,3 +1,4 @@
+import Modal from '../../components/Modal'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, ChevronRight, Eye, Search, Users, X } from 'lucide-react'
 import { convertLeadToStudent, getLeads, updateLeadStatus } from '../../api/leads'
@@ -95,7 +96,7 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
 
   async function handleUpdate(event) {
     event.preventDefault()
-    if (isUpdating || !nextStatus || nextStatus === lead.status) return
+    if (isBusy || !nextStatus || nextStatus === lead.status) return
 
     setStatusError('')
     setStatusSuccess('')
@@ -138,11 +139,9 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
   }
 
   return (
-    <div className="lead-drawer-backdrop" onMouseDown={handleBackdrop}>
+    <Modal onClose={onClose} busy={isBusy} aria-labelledby="lead-drawer-title"><div className="lead-drawer-backdrop" onMouseDown={handleBackdrop}>
       <aside
         className="lead-drawer"
-        role="dialog"
-        aria-modal="true"
         aria-labelledby="lead-drawer-title"
       >
         <header className="lead-drawer-header">
@@ -252,7 +251,7 @@ function LeadDrawer({ lead, onClose, onUpdated }) {
           </form>}
         </div>
       </aside>
-    </div>
+    </div></Modal>
   )
 }
 

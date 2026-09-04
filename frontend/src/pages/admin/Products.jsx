@@ -1,3 +1,4 @@
+import Modal from '../../components/Modal'
 import { useEffect, useState } from 'react'
 import { Check, Package, Pencil, Plus, X } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
@@ -40,6 +41,7 @@ function ProductForm({ product, onSaved, onCancel }) {
     if (!form.name.trim()) return setError('Name must not be blank.')
     if (!Number.isFinite(price) || price < 0) return setError('Price must be zero or greater.')
     if (duration !== null && (!Number.isInteger(duration) || duration <= 0)) return setError('Duration must be a positive whole number.')
+    if (product?.is_active && !form.is_active && !window.confirm('Retire this product? Historical enrollments remain. It will be removed from new Academy enrollment choices.')) return
     setIsSaving(true)
     try {
       const payload = {
@@ -53,8 +55,8 @@ function ProductForm({ product, onSaved, onCancel }) {
     } finally { setIsSaving(false) }
   }
 
-  return <div className="product-dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !isSaving && onCancel()}>
-    <section className="product-dialog" role="dialog" aria-modal="true" aria-labelledby="product-form-title">
+  return <Modal onClose={onCancel} busy={isSaving} aria-labelledby="product-form-title"><div className="product-dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !isSaving && onCancel()}>
+    <section className="product-dialog" aria-labelledby="product-form-title">
       <header><div><span>PRODUCT CATALOG</span><h2 id="product-form-title">{isEditing ? 'Edit Product' : 'Create Product'}</h2></div><button type="button" onClick={onCancel} disabled={isSaving} aria-label="Close product form"><X size={19} /></button></header>
       <form onSubmit={handleSubmit}>
         {error && <div className="product-alert error form-wide" role="alert">{error}</div>}
@@ -68,11 +70,12 @@ function ProductForm({ product, onSaved, onCancel }) {
         <div className="product-form-actions form-wide"><button type="button" className="secondary-button" onClick={onCancel} disabled={isSaving}>Cancel</button><button type="submit" className="primary-button" disabled={isSaving}>{isSaving ? (isEditing ? 'Saving...' : 'Creating...') : (isEditing ? 'Save Changes' : 'Create Product')}</button></div>
       </form>
     </section>
-  </div>
+  </div></Modal>
 }
 
 export default function Products() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const [retry, setRetry] = useState(0)
   const [products, setProducts] = useState([])
   const [summaries, setSummaries] = useState({})
   const [isLoading, setIsLoading] = useState(true)
@@ -94,6 +97,7 @@ export default function Products() {
 
   useEffect(() => {
     let current = true
+    setIsLoading(true); setError('')
     Promise.all([listProducts(), getProductManagementSummaries()]).then(([items, counts]) => {
       if (!current) return
       setProducts(items)
@@ -101,7 +105,7 @@ export default function Products() {
     }).catch((requestError) => { if (current) setError(requestError.message || 'Unable to load products.') })
       .finally(() => { if (current) setIsLoading(false) })
     return () => { current = false }
-  }, [])
+  }, [retry])
 
   function openCreate() { setFormProduct(undefined); setFormOpen(true); setSuccess('') }
   function handleSaved(saved) {
@@ -112,7 +116,7 @@ export default function Products() {
 
   async function toggleLifecycle(product) {
     if (lifecycleId) return
-    if (product.is_active && !window.confirm('Retire this product? Existing enrollments will be preserved, but it will be unavailable for new enrollment.')) return
+    if (product.is_active && !window.confirm('Retire this product? Historical enrollments remain. It will be removed from new Academy enrollment choices.')) return
     setLifecycleId(product.id); setError(''); setSuccess('')
     try {
       const updated = await updateProduct(product.id, { is_active: !product.is_active })
@@ -124,9 +128,9 @@ export default function Products() {
 
   return <div className="products-page">
     <header className="products-page-header"><div><span>CATALOG MANAGEMENT</span><h2>Products</h2><p>Manage Academy and WOLVS Floor offerings without affecting historical enrollment fees.</p></div><button type="button" className="primary-button" onClick={openCreate}><Plus size={16} /> Create Product</button></header>
-    {error && <div className="product-alert error" role="alert">{error}</div>}
+    {error && <div className="product-alert error" role="alert">{error} <button type="button" onClick={() => setRetry(n => n + 1)}>Retry</button></div>}
     {success && <div className="product-alert success" role="status"><Check size={15} /> {success}</div>}
-    {isLoading ? <div className="products-loading" role="status">Loading products...</div> : products.length === 0 ? <div className="products-empty"><Package size={30} /><h3>No products yet</h3><p>Create the first catalog item so administrators can enroll students without Swagger.</p><button type="button" className="primary-button" onClick={openCreate}>Create your first product</button></div> : <div className="product-grid">{products.map((product) => {
+    {isLoading ? <div className="products-loading" role="status">Loading products...</div> : error ? null : products.length === 0 ? <div className="products-empty"><Package size={30} /><h3>No products yet</h3><p>Create the first catalog item so administrators can enroll students .</p><button type="button" className="primary-button" onClick={openCreate}>Create your first product</button></div> : <div className="product-grid">{products.map((product) => {
       const summary = summaries[product.id] || { total_enrollment_count: 0, active_enrollment_count: 0 }
       return <article className={`product-card ${product.is_active ? '' : 'retired'}`} key={product.id}>
         <div className="product-card-top"><span className="product-icon"><Package size={18} /></span><span className={`product-status ${product.is_active ? 'active' : 'inactive'}`}>{product.is_active ? 'Active' : 'Inactive'}</span></div>
@@ -134,7 +138,7 @@ export default function Products() {
         <strong className="product-price">{formatMoney(product.price)}</strong>
         <p className="product-terms">{labelFor(CYCLES, product.billing_cycle)}{product.duration_months ? ` · ${product.duration_months} months` : ' · Open-ended'}</p>
         <p className="product-usage">{summary.total_enrollment_count} {summary.total_enrollment_count === 1 ? 'enrollment' : 'enrollments'} · {summary.active_enrollment_count} active</p>
-        <footer><button type="button" onClick={() => { setFormProduct(product); setFormOpen(true); setSuccess('') }}><Pencil size={14} /> Edit</button><button type="button" className={product.is_active ? 'retire' : 'reactivate'} onClick={() => toggleLifecycle(product)} disabled={Boolean(lifecycleId)}>{lifecycleId === product.id ? 'Updating...' : product.is_active ? 'Retire Product' : 'Reactivate Product'}</button></footer>
+        <footer><button type="button" disabled={Boolean(lifecycleId)} onClick={() => { setFormProduct(product); setFormOpen(true); setSuccess('') }}><Pencil size={14} /> Edit</button><button type="button" className={product.is_active ? 'retire' : 'reactivate'} onClick={() => toggleLifecycle(product)} disabled={Boolean(lifecycleId)}>{lifecycleId === product.id ? 'Updating...' : product.is_active ? 'Retire Product' : 'Reactivate Product'}</button></footer>
       </article>
     })}</div>}
     {formOpen && <ProductForm product={formProduct} onSaved={handleSaved} onCancel={() => setFormOpen(false)} />}

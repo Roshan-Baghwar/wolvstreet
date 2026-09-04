@@ -6,6 +6,12 @@ const TOKEN_KEY = 'wolvs_access_token'
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
+  const [sessionExpired, setSessionExpired] = useState(false)
+  useEffect(() => {
+    const expire = () => { setAdmin(null); setSessionExpired(true) }
+    window.addEventListener('wolvs:session-expired', expire)
+    return () => window.removeEventListener('wolvs:session-expired', expire)
+  }, [])
   const [admin, setAdmin] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
 
@@ -23,9 +29,9 @@ export function AuthProvider({ children }) {
     async function validateSession() {
       try {
         const profile = await getCurrentAdmin()
-        if (isCurrent) setAdmin(profile)
+        if (isCurrent && localStorage.getItem(TOKEN_KEY) === token) setAdmin(profile)
       } catch (error) {
-        if (error.status === 401) {
+        if (isCurrent && error.status === 401 && localStorage.getItem(TOKEN_KEY) === token) {
           localStorage.removeItem(TOKEN_KEY)
         }
         if (isCurrent) setAdmin(null)
@@ -48,6 +54,7 @@ export function AuthProvider({ children }) {
     try {
       const profile = await getCurrentAdmin()
       setAdmin(profile)
+      setSessionExpired(false)
       return profile
     } catch (error) {
       localStorage.removeItem(TOKEN_KEY)
@@ -57,6 +64,7 @@ export function AuthProvider({ children }) {
   }
 
   function logout() {
+    setSessionExpired(false)
     localStorage.removeItem(TOKEN_KEY)
     setAdmin(null)
   }
@@ -64,12 +72,13 @@ export function AuthProvider({ children }) {
   const value = useMemo(
     () => ({
       admin,
+      sessionExpired,
       isAuthenticated: Boolean(admin),
       isLoading,
       login,
       logout,
     }),
-    [admin, isLoading],
+    [admin, isLoading, sessionExpired],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

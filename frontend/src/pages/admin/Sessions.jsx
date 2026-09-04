@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertCircle, CalendarX2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { getCohorts } from '../../api/cohorts'
@@ -14,6 +14,7 @@ function SessionCard({ session }) {
 }
 
 export default function Sessions() {
+  const request = useRef(0)
   const [draft, setDraft] = useState(EMPTY_FILTERS)
   const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [offset, setOffset] = useState(0)
@@ -21,13 +22,15 @@ export default function Sessions() {
   const [cohorts, setCohorts] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
-  const load = useCallback(async () => { setIsLoading(true); setError(''); try { setPage(await getOperationsSessions({ ...filters, limit: PAGE_SIZE, offset })) } catch (requestError) { setError(requestError.message || 'Unable to load sessions.') } finally { setIsLoading(false) } }, [filters, offset])
-  useEffect(() => { load() }, [load])
-  useEffect(() => { getCohorts().then(setCohorts).catch(() => {}) }, [])
+  const [cohortError, setCohortError] = useState('')
+  const load = useCallback(async () => { const id = ++request.current; setIsLoading(true); setError(''); try { const data = await getOperationsSessions({ ...filters, limit: PAGE_SIZE, offset }); if (id === request.current) setPage(data) } catch (requestError) { if (id === request.current) setError(requestError.message || 'Unable to load sessions.') } finally { if (id === request.current) setIsLoading(false) } }, [filters, offset])
+  useEffect(() => { const sequence = request; load(); return () => { sequence.current++ } }, [load])
+  useEffect(() => { getCohorts().then(setCohorts).catch(() => setCohortError('Cohort filters are unavailable. You can still use the other filters.')) }, [])
   function submit(event) { event.preventDefault(); setOffset(0); setFilters(draft) }
   function reset() { setDraft(EMPTY_FILTERS); setFilters(EMPTY_FILTERS); setOffset(0) }
   const filtered = Object.values(filters).some(Boolean)
   return <div className="operations-page"><header className="operations-header"><div><span className="operations-kicker">ACADEMY OPERATIONS</span><h1>Sessions</h1><p>Find sessions, review timing, and open attendance.</p></div></header>
+    {cohortError && <p role="alert">{cohortError}</p>}
     <section className="operations-filter-panel"><form className="operations-filters" onSubmit={submit}>
       <label><span>Search</span><input value={draft.search} onChange={(event) => setDraft({ ...draft, search: event.target.value })} placeholder="Session or cohort" /></label>
       <label><span>Cohort</span><select value={draft.cohort_id} onChange={(event) => setDraft({ ...draft, cohort_id: event.target.value })}><option value="">All cohorts</option>{cohorts.map((cohort) => <option value={cohort.id} key={cohort.id}>{cohort.name}</option>)}</select></label>

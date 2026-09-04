@@ -12,7 +12,7 @@
   X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { NavLink } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import './Sidebar.css'
 
@@ -96,6 +96,8 @@ const navigationGroups = [
 ]
 
 function Sidebar({ isOpen, onClose }) {
+  const { pathname } = useLocation()
+  const evaluation = /^\/admin\/enrollments\/[^/]+\/evaluation\/?$/.test(pathname)
   const { admin } = useAuth()
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 760px)').matches)
   useEffect(() => {
@@ -142,18 +144,17 @@ function Sidebar({ isOpen, onClose }) {
             <div className="sidebar-group-items">
               {group.items.map((item) => {
                 const Icon = item.icon
+                const isActive = evaluation ? item.path === '/admin/evaluations' : pathname === item.path || (item.path !== '/admin' && pathname.startsWith(item.path + '/'))
 
                 return (
-                  <NavLink
+                  <Link
                     key={item.path}
                     to={item.path}
                     aria-label={`${group.title}: ${item.label}`}
                     title={`${group.title}: ${item.label}`}
-                    end={item.path === '/admin'}
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={onClose}
-                    className={({ isActive }) =>
-                      `sidebar-link ${isActive ? 'active' : ''}`
-                    }
+                    className={`sidebar-link ${isActive ? 'active' : ''}`}
                   >
                     <Icon
                       className="sidebar-link-icon"
@@ -163,7 +164,7 @@ function Sidebar({ isOpen, onClose }) {
                     />
 
                     <span>{item.label}</span>
-                  </NavLink>
+                  </Link>
                 )
               })}
             </div>

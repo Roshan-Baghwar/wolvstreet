@@ -20,7 +20,8 @@ export default function Evaluations() {
   useEffect(() => { setDraft(Object.fromEntries(new URLSearchParams(query))) }, [query])
   const [data, setData] = useState(null), [products, setProducts] = useState([])
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [retry, setRetry] = useState(0)
-  useEffect(() => { let current = true; listProducts().then(rows => { if (current) setProducts(rows.filter(p => p.type === 'academy')) }).catch(() => {}); return () => { current = false } }, [])
+  const [productError, setProductError] = useState('')
+  useEffect(() => { let current = true; listProducts().then(rows => { if (current) setProducts(rows.filter(p => p.type === 'academy')) }).catch(() => { if (current) setProductError('Academy product filters are unavailable. You can still use the other filters.') }); return () => { current = false } }, [])
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true); setError('')
@@ -42,11 +43,12 @@ export default function Evaluations() {
   const filters = [
     ['enrollment_status', 'Enrollment status', ['active', 'pending', 'completed', 'withdrawn']],
     ['state', 'Evaluation state', ['not_started', 'in_progress', 'passed', 'failed', 'reward_pending']],
-    ['payment_state', 'Evaluation payment', ['none', 'pending', 'paid', 'failed']],
+    ['payment_state', 'Evaluation payment', ['none', 'pending', 'paid', 'failed', 'refunded']],
   ]
   return <div className="finance-page evaluation-page">
     <header className="finance-page-header"><div><p className="evaluation-eyebrow">Operations / Academy</p><h1>Evaluations</h1><p>Paid course milestones, evaluation progress and optional Academy completion.</p></div></header>
     <section className="finance-registry" aria-label="Academy evaluations registry">
+      {productError && <p role="alert">{productError}</p>}
       <form className="finance-filters evaluation-filters" onSubmit={apply}>
         <label>Student search<input name="search" onChange={change} value={draft.search || ''} placeholder="Name, email or phone" /></label>
         {filters.map(([name, title, options]) => <label key={name}>{title}<select name={name} onChange={change} value={draft[name] || ''}><option value="">All</option>{options.map(o => <option key={o} value={o}>{label(o)}</option>)}</select></label>)}

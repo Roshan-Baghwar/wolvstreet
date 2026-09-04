@@ -187,7 +187,7 @@ def _recent_activity(session: Session) -> list[DashboardActivityItem]:
         .join(Cohort, Cohort.id == AcademySession.cohort_id)
         .order_by(AcademySession.created_at.desc()).limit(ACTIVITY_LIMIT)
     ):
-        add("session_scheduled", "Session scheduled", f"{academy_session.title} — {cohort.name}", academy_session.created_at, "/admin/cohorts")
+        add("session_scheduled", "Session scheduled", f"{academy_session.title} — {cohort.name}", academy_session.created_at, f"/admin/sessions/{academy_session.id}")
     for _session_id, session_title, count, latest in session.exec(
         select(
             AcademySession.id,
@@ -199,7 +199,7 @@ def _recent_activity(session: Session) -> list[DashboardActivityItem]:
         .group_by(AcademySession.id, AcademySession.title)
         .order_by(func.max(Attendance.recorded_at).desc()).limit(ACTIVITY_LIMIT)
     ):
-        add("attendance_recorded", f"Attendance recorded for {count} {'student' if count == 1 else 'students'}", session_title, latest, "/admin/cohorts")
+        add("attendance_recorded", f"Attendance recorded for {count} {'student' if count == 1 else 'students'}", session_title, latest, f"/admin/sessions/{_session_id}")
 
     return sorted(items, key=lambda item: item.timestamp, reverse=True)[:ACTIVITY_LIMIT]
 

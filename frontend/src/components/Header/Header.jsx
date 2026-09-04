@@ -8,6 +8,9 @@ function Header({ onMenuClick, notifications, notificationsLoading, notification
   const { admin, logout } = useAuth()
   const [profileOpen, setProfileOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const avatarRef = useRef(null)
+  const logoutRef = useRef(null)
+  useEffect(() => { if (profileOpen) logoutRef.current?.focus() }, [profileOpen])
   const profileRef = useRef(null)
   const notificationsRef = useRef(null)
   const bellRef = useRef(null)
@@ -27,6 +30,7 @@ function Header({ onMenuClick, notifications, notificationsLoading, notification
 
     function handleKeyDown(event) {
       if (event.key === 'Escape') {
+        if (profileOpen) avatarRef.current?.focus()
         setProfileOpen(false)
         if (notificationsOpen) {
           setNotificationsOpen(false)
@@ -42,11 +46,11 @@ function Header({ onMenuClick, notifications, notificationsLoading, notification
       document.removeEventListener('mousedown', handlePointerDown)
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [notificationsOpen])
+  }, [notificationsOpen, profileOpen])
 
   useEffect(() => {
     if (notificationsOpen) requestAnimationFrame(() => firstNotificationRef.current?.focus())
-  }, [notificationsOpen])
+  }, [notificationsOpen, profileOpen])
 
   const notificationCount = notifications.length
   const notificationLabel = notificationsLoading
@@ -54,7 +58,7 @@ function Header({ onMenuClick, notifications, notificationsLoading, notification
     : notificationsError
       ? 'Notifications unavailable'
       : notificationCount
-        ? `Notifications, ${notificationCount} items need attention`
+        ? `Notifications, ${notificationCount} ${notificationCount === 1 ? 'item needs' : 'items need'} attention`
         : 'Notifications, nothing needs attention'
 
   function closeNotifications() {
@@ -90,12 +94,7 @@ function Header({ onMenuClick, notifications, notificationsLoading, notification
 
       <div className="header-actions">
         <div className="header-status">
-          <span
-            className="status-dot"
-            aria-hidden="true"
-          />
-
-          <span>System Operational</span>
+          <span>Academy Admin</span>
         </div>
 
         <div className="header-notifications" ref={notificationsRef}>
@@ -157,21 +156,22 @@ function Header({ onMenuClick, notifications, notificationsLoading, notification
             type="button"
             className="header-avatar"
             aria-label="Administrator profile"
-            aria-haspopup="menu"
+            ref={avatarRef}
+            aria-controls="profile-panel"
             aria-expanded={profileOpen}
-            onClick={() => setProfileOpen((open) => !open)}
+            onClick={() => { setNotificationsOpen(false); setProfileOpen((open) => !open) }}
           >
             {adminInitial}
           </button>
 
           {profileOpen && (
-            <div className="profile-menu" role="menu">
+            <div className="profile-menu" id="profile-panel">
               <div className="profile-menu-identity">
                 <strong>{adminName}</strong>
                 <span>{admin?.email}</span>
               </div>
 
-              <button type="button" role="menuitem" onClick={handleLogout}>
+              <button ref={logoutRef} type="button" onClick={handleLogout}>
                 <LogOut size={15} strokeWidth={1.8} aria-hidden="true" />
                 Logout
               </button>

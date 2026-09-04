@@ -41,8 +41,8 @@ export default function StudentDetails() {
       <div><span className="student-details-kicker">STUDENT PROFILE</span><h1>{student.full_name}</h1><div className="student-details-contact"><a href={`mailto:${student.email}`}><Mail size={14} />{student.email}</a><a href={`tel:${student.phone}`}><Phone size={14} />{student.phone}</a><span><CalendarDays size={14} />Joined {formatDate(student.created_at)}</span></div></div>
     </header>
     <nav className="student-details-tabs" aria-label="Student sections">
-      <button type="button" className={activeSection === 'enrollments' ? 'active' : ''} onClick={() => setActiveSection('enrollments')}>Overview & Enrollments</button>
-      <button type="button" className={activeSection === 'attendance' ? 'active' : ''} onClick={() => setActiveSection('attendance')}>Attendance</button>
+      <button type="button" aria-pressed={activeSection === 'enrollments'} className={activeSection === 'enrollments' ? 'active' : ''} onClick={() => setActiveSection('enrollments')}>Overview & Enrollments</button>
+      <button type="button" aria-pressed={activeSection === 'attendance'} className={activeSection === 'attendance' ? 'active' : ''} onClick={() => setActiveSection('attendance')}>Attendance</button>
     </nav>
     {activeSection === 'enrollments' ? <StudentEnrollmentWorkspace student={student} /> : <StudentAttendancePanel studentId={student.id} />}
   </div>

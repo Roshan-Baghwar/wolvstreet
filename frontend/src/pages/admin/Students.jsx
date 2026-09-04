@@ -1,3 +1,4 @@
+import Modal from '../../components/Modal'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Eye, Plus, Search, UserPlus, Users, X } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -58,10 +59,10 @@ function StudentDrawer({ student, onClose }) {
   const activeCount = enrollments.filter((enrollment) => enrollment.status === 'active').length
 
   return (
-    <div className="student-drawer-backdrop" onMouseDown={(event) => {
+    <Modal onClose={onClose} aria-labelledby="student-drawer-title"><div className="student-drawer-backdrop" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose()
     }}>
-      <aside className="student-drawer" role="dialog" aria-modal="true" aria-labelledby="student-drawer-title">
+      <aside className="student-drawer" aria-labelledby="student-drawer-title">
         <header className="student-drawer-header">
           <div><span>STUDENT DETAILS</span><h2 id="student-drawer-title">{student.full_name}</h2></div>
           <button ref={closeButtonRef} type="button" aria-label="Close student details" onClick={onClose}>
@@ -87,7 +88,7 @@ function StudentDrawer({ student, onClose }) {
           <button type="button" className="manage-student-button" onClick={() => { onClose(); navigate(`/admin/students/${student.id}`) }}>Manage Student <ChevronRight size={16} /></button>
         </div>
       </aside>
-    </div>
+    </div></Modal>
   )
 }
 
@@ -152,11 +153,9 @@ function StudentDialog({ onClose, onCreated }) {
   }
 
   return (
-    <div className="student-dialog-backdrop" onMouseDown={handleBackdropClick}>
+    <Modal onClose={onClose} busy={isSubmitting} aria-labelledby="add-student-title"><div className="student-dialog-backdrop" onMouseDown={handleBackdropClick}>
       <section
         className="student-dialog"
-        role="dialog"
-        aria-modal="true"
         aria-labelledby="add-student-title"
       >
         <div className="student-dialog-header">
@@ -224,7 +223,7 @@ function StudentDialog({ onClose, onCreated }) {
           </div>
         </form>
       </section>
-    </div>
+    </div></Modal>
   )
 }
 

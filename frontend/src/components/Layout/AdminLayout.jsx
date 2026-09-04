@@ -1,31 +1,37 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Outlet } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Outlet, useLocation } from 'react-router-dom'
 import { getDashboardOperations } from '../../api/dashboard'
 import Sidebar from '../Sidebar/Sidebar'
 import Header from '../Header/Header'
 import './AdminLayout.css'
 
 function AdminLayout() {
+  const { pathname } = useLocation()
+  const request = useRef(0)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [operations, setOperations] = useState(null)
   const [operationsLoading, setOperationsLoading] = useState(true)
   const [operationsError, setOperationsError] = useState('')
 
   const loadOperations = useCallback(async () => {
+    const id = ++request.current
     setOperationsLoading(true)
     setOperationsError('')
     try {
-      setOperations(await getDashboardOperations())
+      const data = await getDashboardOperations()
+      if (id === request.current) setOperations(data)
     } catch (requestError) {
-      setOperationsError(requestError.message || 'Unable to load operational updates.')
+      if (id === request.current) setOperationsError(requestError.message || 'Unable to load operational updates.')
     } finally {
-      setOperationsLoading(false)
+      if (id === request.current) setOperationsLoading(false)
     }
   }, [])
 
   useEffect(() => {
+    const sequence = request
     loadOperations()
-  }, [loadOperations])
+    return () => { sequence.current++ }
+  }, [loadOperations, pathname])
 
   const closeSidebar = () => {
     setSidebarOpen(false)

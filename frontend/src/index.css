@@ -203,3 +203,8 @@ p {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Native focus containment retains the existing panel layouts. */
+.native-admin-modal { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; color: var(--text-primary); }
+.native-admin-modal::backdrop { background: transparent; }
+:focus-visible { outline: 2px solid var(--accent, #b38b45); outline-offset: 3px; }
