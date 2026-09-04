@@ -3,6 +3,12 @@ export function utcInstant(value) {
   return new Date(/[Zz]|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`)
 }
 
+export function formatAttendanceCheckIn(value) {
+  return value ? new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }).format(utcInstant(value)) : '—'
+}
+
 export function toLocalInput(value) {
   if (!value) return ''
   const date = utcInstant(value)

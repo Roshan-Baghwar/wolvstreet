@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { CalendarCheck, Clock3 } from 'lucide-react'
 import { getStudentAttendance } from '../../api/academyOperations'
+import { formatAttendanceCheckIn as formatDateTime } from '../Operations/attendanceDateTime'
 import './StudentAttendancePanel.css'
 
 const LABELS = { present: 'Present', late: 'Late', absent: 'Absent', excused: 'Excused' }
 function formatDate(value) { return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${value}T00:00:00`)) }
-function formatDateTime(value) { return value ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : '—' }
 function formatTime(value) { const [hour, minute] = value.split(':').map(Number); return new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(2000, 0, 1, hour, minute)) }
 function Badge({ status }) { return <span className={`student-attendance-badge ${status}`}>{LABELS[status] || status}</span> }
 

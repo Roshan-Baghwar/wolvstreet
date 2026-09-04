@@ -22,7 +22,7 @@ async function apiRequest(path, options = {}) {
     throw new Error('Unable to reach Academy. Check your connection and try again.')
   }
 
-  if (response.status === 401 && token && !path.startsWith('/auth/') && localStorage.getItem('wolvs_access_token') === token) {
+  if (response.status === 401 && token && !['/auth/login', '/auth/token'].includes(path) && localStorage.getItem('wolvs_access_token') === token) {
     localStorage.removeItem('wolvs_access_token')
     window.dispatchEvent(new Event('wolvs:session-expired'))
   }
