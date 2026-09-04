@@ -3,13 +3,13 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.enums import PaymentSource, PaymentStatus
 
 
 class PaymentCreateRequest(BaseModel):
-    amount: Decimal
+    amount: Decimal = Field(ge=0, decimal_places=2)
     gateway_ref: Optional[str] = None
 
 

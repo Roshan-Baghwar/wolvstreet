@@ -1,4 +1,5 @@
-from datetime import date
+from app.services.academy_operations import academy_local_now
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -49,7 +50,7 @@ def create_subscription(
             status_code=status.HTTP_409_CONFLICT, detail="A subscription already exists for this enrollment."
         )
 
-    subscription = Subscription(enrollment_id=enrollment_id, next_billing_date=date.today())
+    subscription = Subscription(enrollment_id=enrollment_id, next_billing_date=academy_local_now().date())
     session.add(subscription)
     session.commit()
     session.refresh(subscription)
@@ -127,9 +128,10 @@ def generate_cycle_payment_link(
             customer_contact=student.phone if student else None,
         )
     except Exception as exc:
+        logging.getLogger("academy.gateway").error("Subscription gateway failure payment=%s type=%s", payment.id, type(exc).__name__)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to create Razorpay payment link: {exc}",
+            detail="Failed to create Razorpay payment link. Check the gateway before retrying.",
         )
 
     payment.gateway_order_id = link["id"]

@@ -194,5 +194,6 @@ def get_consent_document(
         headers={
             "Content-Disposition": f'inline; filename="{filename}"',
             "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
         },
     )

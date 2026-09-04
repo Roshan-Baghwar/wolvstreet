@@ -1,4 +1,5 @@
 from uuid import UUID
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session
@@ -102,6 +103,7 @@ def create_payment_link_for_enrollment(
             customer_contact=student.phone if student else None,
         )
     except Exception as exc:
+        logging.getLogger("academy.gateway").warning("Gateway link creation failed payment_id=%s type=%s", payment.id, type(exc).__name__)
         if isinstance(exc, GatewayConfigurationError):
             # No request was sent, so recovery cannot create two usable links.
             payment.status = PaymentStatus.FAILED
@@ -111,7 +113,7 @@ def create_payment_link_for_enrollment(
         # Keep those attempts PENDING until their outcome is reconciled.
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to create Razorpay payment link: {exc}",
+            detail="Gateway configuration is unavailable. Contact the deployment administrator." if isinstance(exc, GatewayConfigurationError) else "Failed to create Razorpay payment link. Refresh Payments and reconcile the existing attempt before retrying.",
         ) from exc
 
     gateway_link_id = link.get("id")

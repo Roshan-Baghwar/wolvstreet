@@ -10,12 +10,17 @@ backend/__pycache__/
 backend/**/__pycache__/
 backend/*.db
 backend/.pytest_cache/
+.pytest_cache/
 backend/storage/
 *.pyc
 
 # --- Env files ---
 .env
 .env.local
+.env.*
+!.env.example
+*.pem
+*.key
 backend/.env
 frontend/.env
 

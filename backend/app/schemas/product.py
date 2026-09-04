@@ -10,7 +10,7 @@ from app.models.enums import BillingCycle, ProductType
 class ProductCreateRequest(BaseModel):
     name: str
     type: ProductType
-    price: Decimal = Field(ge=0)
+    price: Decimal = Field(ge=0, decimal_places=2)
     billing_cycle: BillingCycle
     duration_months: Optional[int] = Field(default=None, gt=0)
     is_active: bool = True
@@ -34,7 +34,7 @@ class ProductUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: Optional[str] = None
-    price: Optional[Decimal] = Field(default=None, ge=0)
+    price: Optional[Decimal] = Field(default=None, ge=0, decimal_places=2)
     billing_cycle: Optional[BillingCycle] = None
     duration_months: Optional[int] = Field(default=None, gt=0)
     is_active: Optional[bool] = None

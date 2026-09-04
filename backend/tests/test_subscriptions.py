@@ -19,9 +19,10 @@ from decimal import Decimal
 from uuid import UUID
 from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
-from sqlmodel import Session, SQLModel, select
+from sqlmodel import Session, SQLModel, select, create_engine
+from sqlalchemy.pool import StaticPool
 
-from app.core.deps import engine
+from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
 from app.models import (
@@ -47,6 +48,14 @@ from app.services.subscription import add_one_month
 # ============================================================================
 # FIXTURES
 # ============================================================================
+engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+
+
+def test_sessions():
+    with Session(engine) as session:
+        yield session
+
+test_sessions.__test__ = False
 
 
 @pytest.fixture(autouse=True)
@@ -57,9 +66,11 @@ def database():
     """
     SQLModel.metadata.drop_all(engine)
     SQLModel.metadata.create_all(engine)
+    app.dependency_overrides[get_session] = test_sessions
 
     yield
 
+    app.dependency_overrides.clear()
     SQLModel.metadata.drop_all(engine)
 
 

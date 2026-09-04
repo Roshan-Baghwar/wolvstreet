@@ -12,9 +12,10 @@ from decimal import Decimal
 from datetime import date
 from uuid import UUID
 from fastapi.testclient import TestClient
-from sqlmodel import Session, SQLModel
+from sqlmodel import Session, SQLModel, create_engine
+from sqlalchemy.pool import StaticPool
 
-from app.core.deps import engine
+from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
 from app.models import (
@@ -40,6 +41,12 @@ from app.models.enums import (
 # ============================================================================
 # FIXTURES
 # ============================================================================
+engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+
+
+def isolated_sessions():
+    with Session(engine) as session:
+        yield session
 
 
 @pytest.fixture(autouse=True)
@@ -57,9 +64,11 @@ def database():
     """
     SQLModel.metadata.drop_all(engine)
     SQLModel.metadata.create_all(engine)
+    app.dependency_overrides[get_session] = isolated_sessions
 
     yield
 
+    app.dependency_overrides.clear()
     SQLModel.metadata.drop_all(engine)
 
 

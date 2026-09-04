@@ -36,6 +36,8 @@ def create_payment_link(
     `reference_payment_id` is stashed in `notes` so the webhook can match
     the incoming payment back to our internal Payment row."""
     client = _get_client()
+    if not amount.is_finite() or amount < 0 or amount * 100 != (amount * 100).to_integral_value():
+        raise GatewayConfigurationError("Payment amount must be non-negative and use whole paise.")
 
     payload: dict = {
         "amount": int(amount * 100),  # Razorpay wants the amount in paise
