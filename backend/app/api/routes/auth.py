@@ -1,4 +1,6 @@
+import logging
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordRequestForm
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
@@ -13,14 +15,30 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 # has server access — not exposed as a public API endpoint.
 
 
-@router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, session: Session = Depends(get_session)) -> TokenResponse:
-    admin = session.exec(select(AdminUser).where(AdminUser.email == payload.email)).first()
-    if admin is None or not admin.is_active or not verify_password(payload.password, admin.hashed_password):
+def _authenticate_admin(email: str, password: str, session: Session) -> AdminUser:
+    admin = session.exec(select(AdminUser).where(AdminUser.email == email)).first()
+    if admin is None or not admin.is_active or not verify_password(password, admin.hashed_password):
+        logging.getLogger("academy.auth").warning("Admin login rejected")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
         )
+    return admin
+
+
+@router.post("/login", response_model=TokenResponse)
+def login(payload: LoginRequest, session: Session = Depends(get_session)) -> TokenResponse:
+    admin = _authenticate_admin(payload.email, payload.password, session)
+    token = create_access_token(subject=str(admin.id))
+    return TokenResponse(access_token=token)
+
+
+@router.post("/token", response_model=TokenResponse)
+def oauth2_token(
+    form_data: OAuth2PasswordRequestForm = Depends(),
+    session: Session = Depends(get_session),
+) -> TokenResponse:
+    admin = _authenticate_admin(form_data.username, form_data.password, session)
     token = create_access_token(subject=str(admin.id))
     return TokenResponse(access_token=token)
 

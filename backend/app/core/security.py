@@ -29,7 +29,7 @@ def create_access_token(subject: str, expires_minutes: Optional[int] = None) -> 
 def decode_access_token(token: str) -> Optional[str]:
     """Returns the subject (admin user id as string) if valid, else None."""
     try:
-        payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+        payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM], options={"require_exp": True, "require_sub": True})
         return payload.get("sub")
-    except JWTError:
+    except (JWTError, TypeError, ValueError, OverflowError):
         return None

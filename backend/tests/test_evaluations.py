@@ -9,14 +9,18 @@ os.environ["JWT_SECRET_KEY"] = "testsecret"
 
 import pytest
 from decimal import Decimal
+from datetime import date
+from uuid import UUID
 from fastapi.testclient import TestClient
-from sqlmodel import Session, SQLModel
+from sqlmodel import Session, SQLModel, create_engine
+from sqlalchemy.pool import StaticPool
 
-from app.core.deps import engine
+from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
 from app.models import (
     AdminUser,
+    Cohort,
     EvaluationAttempt,
     EvaluationCycle,
     EvaluationRetryPayment,
@@ -37,6 +41,17 @@ from app.models.enums import (
 # ============================================================================
 # FIXTURES
 # ============================================================================
+engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+
+
+def isolated_sessions():
+    with Session(engine) as session:
+        yield session
+
+
+@pytest.fixture(autouse=True)
+def evaluation_date(monkeypatch):
+    monkeypatch.setattr("app.services.evaluation_lifecycle.academy_today", lambda: date(2026, 4, 30))
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -49,9 +64,11 @@ def database():
     """
     SQLModel.metadata.drop_all(engine)
     SQLModel.metadata.create_all(engine)
+    app.dependency_overrides[get_session] = isolated_sessions
 
     yield
 
+    app.dependency_overrides.clear()
     SQLModel.metadata.drop_all(engine)
 
 
@@ -122,12 +139,17 @@ def create_student(client, headers, email):
 
 
 def create_enrollment(client, headers, student_id, product_id):
+    with Session(engine) as session:
+        cohort = Cohort(name="Evaluation cohort", city="Ranchi", start_date=date(2026, 1, 31), end_date=date(2026, 4, 30))
+        session.add(cohort)
+        session.commit()
+        cohort_id = str(cohort.id)
     response = client.post(
         "/api/v1/enrollments",
         json={
             "student_id": student_id,
             "product_id": product_id,
-            "cohort_id": None,
+            "cohort_id": cohort_id,
         },
         headers=headers,
     )
@@ -152,11 +174,17 @@ def activate_enrollment(client, headers, enrollment_id):
 
 
 def create_cycle(client, headers, enrollment_id, retry_of_cycle_id=None):
+    # Phase/reward regression setup now purchases the first milestone explicitly.
+    if retry_of_cycle_id is None:
+        response = client.post(f"/api/v1/enrollments/{enrollment_id}/evaluation-opportunities/1/payment", headers=headers)
+        if response.status_code == 201:
+            client.patch(f"/api/v1/evaluation-payments/{response.json()['id']}/status", json={"status": "paid"}, headers=headers)
     return client.post(
         f"/api/v1/enrollments/{enrollment_id}/evaluation-cycles",
         json={
             "enrollment_id": enrollment_id,
             "retry_of_cycle_id": retry_of_cycle_id,
+            "opportunity_number": 1 if retry_of_cycle_id is None else None,
         },
         headers=headers,
     )

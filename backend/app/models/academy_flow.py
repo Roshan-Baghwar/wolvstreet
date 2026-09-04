@@ -3,7 +3,9 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
+from sqlalchemy import Index, UniqueConstraint
 from sqlmodel import Field, SQLModel
+from app.core.evaluation_policy import EVALUATION_FEE
 
 from app.models.enums import (
     ConsentDocumentType,
@@ -18,12 +20,28 @@ from app.models.enums import (
 class LegalConsent(SQLModel, table=True):
     """A signed document tied to one enrollment."""
 
+    __table_args__ = (
+        UniqueConstraint(
+            "enrollment_id",
+            "document_type",
+            name="uq_legalconsent_enrollment_document_type",
+        ),
+    )
+
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     enrollment_id: uuid.UUID = Field(foreign_key="enrollment.id", index=True)
     document_type: ConsentDocumentType
-    document_url: str
+    document_url: Optional[str] = None
+    document_storage_key: Optional[str] = Field(default=None, unique=True)
+    document_original_name: Optional[str] = None
+    document_content_type: Optional[str] = None
+    document_size_bytes: Optional[int] = None
     signed_at: datetime = Field(default_factory=datetime.utcnow)
     ip_address: Optional[str] = None
+
+    @property
+    def has_stored_document(self) -> bool:
+        return self.document_storage_key is not None
 
 
 class Payment(SQLModel, table=True):
@@ -47,9 +65,12 @@ class EvaluationCycle(SQLModel, table=True):
     passes, proceeds to Final-Evaluation.
 
     If either stage fails, the cycle is eliminated. A student may start a
-    completely new cycle only after paying the evaluation retry fee.
+    new cycle at a later course milestone after paying its evaluation fee.
     """
 
+    __table_args__ = (Index("uq_cycle_opportunity", "enrollment_id", "opportunity_number", unique=True),)
+
+    opportunity_number: Optional[int] = None  # NULL identifies unmapped history.
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
 
     enrollment_id: uuid.UUID = Field(
@@ -70,13 +91,14 @@ class EvaluationCycle(SQLModel, table=True):
 
 
 class EvaluationRetryPayment(SQLModel, table=True):
-    """Payment record required to start a new WOLVS Evaluation cycle
-    after a previous evaluation cycle was failed.
+    """Evaluation participation payment. Historical table/class name retained.
 
-    The retry fee is INR 15,000. A new evaluation cycle may only be
-    created after this payment is successfully completed.
+    New records identify a course opportunity; legacy retry linkage is optional.
     """
 
+    __table_args__ = (Index("uq_payment_opportunity", "enrollment_id", "opportunity_number", unique=True),)
+
+    opportunity_number: Optional[int] = None
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
 
     enrollment_id: uuid.UUID = Field(
@@ -84,12 +106,13 @@ class EvaluationRetryPayment(SQLModel, table=True):
         index=True,
     )
 
-    retry_of_cycle_id: uuid.UUID = Field(
+    retry_of_cycle_id: Optional[uuid.UUID] = Field(
+        default=None,
         foreign_key="evaluationcycle.id",
         index=True,
     )
 
-    amount: Decimal = Field(default=Decimal("15000.00"))
+    amount: Decimal = Field(default=EVALUATION_FEE)
     currency: str = Field(default="INR")
 
     status: EvaluationRetryPaymentStatus = Field(

@@ -19,9 +19,10 @@ from decimal import Decimal
 from uuid import UUID
 from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
-from sqlmodel import Session, SQLModel
+from sqlmodel import Session, SQLModel, select, create_engine
+from sqlalchemy.pool import StaticPool
 
-from app.core.deps import engine
+from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
 from app.models import (
@@ -47,6 +48,14 @@ from app.services.subscription import add_one_month
 # ============================================================================
 # FIXTURES
 # ============================================================================
+engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+
+
+def test_sessions():
+    with Session(engine) as session:
+        yield session
+
+test_sessions.__test__ = False
 
 
 @pytest.fixture(autouse=True)
@@ -57,9 +66,11 @@ def database():
     """
     SQLModel.metadata.drop_all(engine)
     SQLModel.metadata.create_all(engine)
+    app.dependency_overrides[get_session] = test_sessions
 
     yield
 
+    app.dependency_overrides.clear()
     SQLModel.metadata.drop_all(engine)
 
 
@@ -218,6 +229,217 @@ def post_signed_webhook(client, payload):
         },
     )
     return response
+
+
+def record_consent(client, headers, enrollment_id, document_type):
+    return client.post(
+        f"/api/v1/enrollments/{enrollment_id}/consents",
+        json={
+            "document_type": document_type,
+            "document_url": f"https://example.com/{document_type}.pdf",
+            "ip_address": None,
+        },
+        headers=headers,
+    )
+
+
+# ============================================================================
+# ADMISSION LIFECYCLE INVARIANTS
+# ============================================================================
+
+
+def test_first_consent_succeeds_and_duplicate_is_rejected(
+    client, headers, student, one_time_product,
+):
+    enrollment = create_enrollment(client, headers, student["id"], one_time_product["id"])
+
+    first = record_consent(
+        client, headers, enrollment["id"], ConsentDocumentType.ENROLLMENT_AGREEMENT.value,
+    )
+    duplicate = record_consent(
+        client, headers, enrollment["id"], ConsentDocumentType.ENROLLMENT_AGREEMENT.value,
+    )
+
+    assert first.status_code == 201
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"] == (
+        "This consent document has already been recorded for this enrollment."
+    )
+    with Session(engine) as session:
+        rows = session.exec(
+            select(LegalConsent).where(
+                LegalConsent.enrollment_id == as_uuid(enrollment["id"]),
+                LegalConsent.document_type == ConsentDocumentType.ENROLLMENT_AGREEMENT,
+            )
+        ).all()
+        assert len(rows) == 1
+
+
+def test_same_consent_type_succeeds_for_different_enrollments(
+    client, headers, student, one_time_product,
+):
+    enrollment_one = create_enrollment(client, headers, student["id"], one_time_product["id"])
+    second_student_response = client.post(
+        "/api/v1/students",
+        json={"full_name": "Second Student", "email": "second-consent@example.com", "phone": "8888888888"},
+        headers=headers,
+    )
+    assert second_student_response.status_code == 201
+    enrollment_two = create_enrollment(
+        client, headers, second_student_response.json()["id"], one_time_product["id"],
+    )
+
+    for enrollment in (enrollment_one, enrollment_two):
+        response = record_consent(
+            client, headers, enrollment["id"], ConsentDocumentType.RISK_DISCLOSURE.value,
+        )
+        assert response.status_code == 201
+
+
+def test_all_different_consent_types_succeed_for_same_enrollment(
+    client, headers, student, one_time_product,
+):
+    enrollment = create_enrollment(client, headers, student["id"], one_time_product["id"])
+    for document_type in ConsentDocumentType:
+        response = record_consent(client, headers, enrollment["id"], document_type.value)
+        assert response.status_code == 201
+
+    response = client.get(f"/api/v1/enrollments/{enrollment['id']}/consents", headers=headers)
+    assert response.status_code == 200
+    assert {item["document_type"] for item in response.json()} == {
+        item.value for item in ConsentDocumentType
+    }
+
+
+@pytest.mark.parametrize("enrollment_status", [EnrollmentStatus.COMPLETED, EnrollmentStatus.WITHDRAWN])
+def test_terminal_enrollment_rejects_manual_payment(
+    client, headers, student, one_time_product, enrollment_status,
+):
+    enrollment = create_enrollment(client, headers, student["id"], one_time_product["id"])
+    with Session(engine) as session:
+        row = session.get(Enrollment, as_uuid(enrollment["id"]))
+        row.status = enrollment_status
+        session.add(row)
+        session.commit()
+
+    response = client.post(
+        f"/api/v1/enrollments/{enrollment['id']}/payments",
+        json={"amount": enrollment["fee_amount"], "gateway_ref": None},
+        headers=headers,
+    )
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize("enrollment_status", [EnrollmentStatus.COMPLETED, EnrollmentStatus.WITHDRAWN])
+def test_terminal_enrollment_rejects_payment_link(
+    client, headers, student, one_time_product, enrollment_status,
+):
+    enrollment = create_enrollment(client, headers, student["id"], one_time_product["id"])
+    with Session(engine) as session:
+        row = session.get(Enrollment, as_uuid(enrollment["id"]))
+        row.status = enrollment_status
+        session.add(row)
+        session.commit()
+
+    with patch("app.api.routes.gateway.create_payment_link") as gateway:
+        response = client.post(
+            f"/api/v1/enrollments/{enrollment['id']}/payments/link", headers=headers,
+        )
+    assert response.status_code == 400
+    gateway.assert_not_called()
+
+
+def test_payment_requires_all_consents_then_activates_enrollment(
+    client, headers, student, one_time_product,
+):
+    enrollment = create_enrollment(client, headers, student["id"], one_time_product["id"])
+    payment_response = client.post(
+        f"/api/v1/enrollments/{enrollment['id']}/payments",
+        json={"amount": enrollment["fee_amount"], "gateway_ref": None},
+        headers=headers,
+    )
+    assert payment_response.status_code == 201
+    payment_id = payment_response.json()["id"]
+
+    rejected = client.patch(
+        f"/api/v1/payments/{payment_id}/status",
+        json={"status": PaymentStatus.PAID.value, "gateway_ref": "UTR-001"},
+        headers=headers,
+    )
+    assert rejected.status_code == 400
+    with Session(engine) as session:
+        assert session.get(Payment, as_uuid(payment_id)).status == PaymentStatus.PENDING
+        assert session.get(Enrollment, as_uuid(enrollment["id"])).status == EnrollmentStatus.PENDING
+
+    for document_type in ConsentDocumentType:
+        assert record_consent(client, headers, enrollment["id"], document_type.value).status_code == 201
+
+    paid = client.patch(
+        f"/api/v1/payments/{payment_id}/status",
+        json={"status": PaymentStatus.PAID.value, "gateway_ref": "UTR-001"},
+        headers=headers,
+    )
+    assert paid.status_code == 200
+    assert paid.json()["status"] == PaymentStatus.PAID.value
+    assert paid.json()["paid_at"] is not None
+    with Session(engine) as session:
+        assert session.get(Enrollment, as_uuid(enrollment["id"])).status == EnrollmentStatus.ACTIVE
+
+
+def test_paid_payment_cannot_be_paid_again_or_changed(
+    client, headers, student, one_time_product,
+):
+    enrollment = create_enrollment(client, headers, student["id"], one_time_product["id"])
+    with Session(engine) as session:
+        add_required_consents(session, enrollment["id"])
+        payment = Payment(
+            enrollment_id=as_uuid(enrollment["id"]), amount=Decimal(enrollment["fee_amount"]),
+        )
+        session.add(payment)
+        session.commit()
+        session.refresh(payment)
+        payment_id = payment.id
+
+    first = client.patch(
+        f"/api/v1/payments/{payment_id}/status",
+        json={"status": PaymentStatus.PAID.value}, headers=headers,
+    )
+    repeated = client.patch(
+        f"/api/v1/payments/{payment_id}/status",
+        json={"status": PaymentStatus.PAID.value}, headers=headers,
+    )
+    changed = client.patch(
+        f"/api/v1/payments/{payment_id}/status",
+        json={"status": PaymentStatus.REFUNDED.value}, headers=headers,
+    )
+
+    assert first.status_code == 200
+    assert repeated.status_code == 409
+    assert changed.status_code == 400
+    with Session(engine) as session:
+        assert session.get(Enrollment, as_uuid(enrollment["id"])).status == EnrollmentStatus.ACTIVE
+
+
+def test_failed_enrollment_payment_link_keeps_pending_audit_record(
+    client, headers, student, one_time_product,
+):
+    enrollment = create_enrollment(client, headers, student["id"], one_time_product["id"])
+    with Session(engine) as session:
+        add_required_consents(session, enrollment["id"])
+    with patch("app.api.routes.gateway.create_payment_link", side_effect=Exception("gateway unavailable")):
+        response = client.post(
+            f"/api/v1/enrollments/{enrollment['id']}/payments/link", headers=headers,
+        )
+
+    assert response.status_code == 502
+    assert "Failed to create Razorpay payment link" in response.json()["detail"]
+    with Session(engine) as session:
+        payments = session.exec(
+            select(Payment).where(Payment.enrollment_id == as_uuid(enrollment["id"]))
+        ).all()
+        assert len(payments) == 1
+        assert payments[0].status == PaymentStatus.PENDING
+        assert payments[0].source == PaymentSource.GATEWAY_LINK
 
 
 # ============================================================================

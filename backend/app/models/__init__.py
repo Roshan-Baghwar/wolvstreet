@@ -4,6 +4,7 @@ from app.models.admin_user import AdminUser
 from app.models.product import Product
 from app.models.subscription import Subscription
 from app.models.lead import Lead
+from app.models.academy_operations import AcademySession, Attendance
 
 from app.models.academy_flow import (
     EvaluationAttempt,
@@ -25,6 +26,8 @@ from app.models.enums import (
     BillingCycle,
     SubscriptionStatus,
     LeadStatus,
+    AcademySessionStatus,
+    AttendanceStatus,
 )
 
 __all__ = [
@@ -51,4 +54,8 @@ __all__ = [
     "Lead",
     "EvaluationRetryPayment",
     "EvaluationCycle",
+    "AcademySession",
+    "Attendance",
+    "AcademySessionStatus",
+    "AttendanceStatus",
 ]

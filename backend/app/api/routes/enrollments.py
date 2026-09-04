@@ -1,18 +1,120 @@
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import case, func, or_
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
-from app.models import AdminUser, Cohort, Enrollment, Product, Student
+from app.models import AdminUser, Cohort, Enrollment, LegalConsent, Payment, Product, Student
+from app.models.enums import EnrollmentStatus, PaymentStatus
+from app.services.enrollment_guards import lock_enrollment
+from app.models.enums import ProductType, BillingCycle
+from app.services.consent import REQUIRED_CONSENT_TYPES
 from app.schemas.enrollment import (
+    EnrollmentConsentProgress,
     EnrollmentCreateRequest,
+    EnrollmentManagementCohort,
+    EnrollmentManagementProduct,
+    EnrollmentManagementResponse,
+    EnrollmentManagementStudent,
+    EnrollmentPaymentSummary,
     EnrollmentResponse,
     EnrollmentStatusUpdateRequest,
 )
 
 router = APIRouter(prefix="/enrollments", tags=["enrollments"])
+
+
+@router.get("/management", response_model=List[EnrollmentManagementResponse])
+def list_enrollment_management(
+    enrollment_status: Optional[EnrollmentStatus] = Query(default=None, alias="status"),
+    search: Optional[str] = None,
+    product_id: Optional[UUID] = None,
+    cohort_id: Optional[UUID] = None,
+    session: Session = Depends(get_session),
+    _admin: AdminUser = Depends(get_current_admin),
+) -> List[EnrollmentManagementResponse]:
+    query = (
+        select(Enrollment, Student, Product, Cohort)
+        .join(Student, Student.id == Enrollment.student_id)
+        .join(Product, Product.id == Enrollment.product_id)
+        .join(Cohort, Cohort.id == Enrollment.cohort_id, isouter=True)
+    )
+    if enrollment_status is not None:
+        query = query.where(Enrollment.status == enrollment_status)
+    if search and (term := search.strip()):
+        pattern = f"%{term}%"
+        query = query.where(or_(
+            Student.full_name.ilike(pattern),
+            Student.email.ilike(pattern),
+            Student.phone.ilike(pattern),
+        ))
+    if product_id is not None:
+        query = query.where(Enrollment.product_id == product_id)
+    if cohort_id is not None:
+        query = query.where(Enrollment.cohort_id == cohort_id)
+
+    rows = list(session.exec(query.order_by(Enrollment.enrolled_at.desc())).all())
+    enrollment_ids = [enrollment.id for enrollment, _student, _product, _cohort in rows]
+    if not enrollment_ids:
+        return []
+
+    consent_counts = dict(session.exec(
+        select(LegalConsent.enrollment_id, func.count(LegalConsent.id))
+        .where(
+            LegalConsent.enrollment_id.in_(enrollment_ids),
+            LegalConsent.document_type.in_(REQUIRED_CONSENT_TYPES),
+        )
+        .group_by(LegalConsent.enrollment_id)
+    ).all())
+    payment_rows = session.exec(
+        select(
+            Payment.enrollment_id,
+            func.sum(case((Payment.status == PaymentStatus.PAID, 1), else_=0)),
+            func.sum(case((Payment.status == PaymentStatus.PENDING, 1), else_=0)),
+            func.sum(case((Payment.status == PaymentStatus.FAILED, 1), else_=0)),
+            func.sum(case((Payment.status == PaymentStatus.REFUNDED, 1), else_=0)),
+            func.sum(case((Payment.status == PaymentStatus.PAID, Payment.amount), else_=0)),
+        )
+        .where(Payment.enrollment_id.in_(enrollment_ids))
+        .group_by(Payment.enrollment_id)
+    ).all()
+    payments = {}
+    priority = [PaymentStatus.PAID, PaymentStatus.PENDING, PaymentStatus.FAILED, PaymentStatus.REFUNDED]
+    for enrollment_id, *values in payment_rows:
+        counts, paid_amount = values[:4], values[4]
+        payment_status = next((item for item, count in zip(priority, counts) if count), None)
+        payments[enrollment_id] = (payment_status, Decimal(paid_amount or 0))
+
+    required_count = len(REQUIRED_CONSENT_TYPES)
+    return [
+        EnrollmentManagementResponse(
+            id=enrollment.id,
+            status=enrollment.status,
+            fee_amount=enrollment.fee_amount,
+            enrolled_at=enrollment.enrolled_at,
+            student=EnrollmentManagementStudent(
+                id=student.id, full_name=student.full_name, email=student.email, phone=student.phone,
+            ),
+            product=EnrollmentManagementProduct(
+                id=product.id, name=product.name, type=product.type, is_active=product.is_active,
+            ),
+            cohort=(EnrollmentManagementCohort(id=cohort.id, name=cohort.name, city=cohort.city) if cohort else None),
+            consent_progress=EnrollmentConsentProgress(
+                required_count=required_count,
+                recorded_count=int(consent_counts.get(enrollment.id, 0)),
+                complete=int(consent_counts.get(enrollment.id, 0)) == required_count,
+            ),
+            payment_summary=EnrollmentPaymentSummary(
+                status=payments.get(enrollment.id, (None, Decimal("0")))[0],
+                paid_amount=payments.get(enrollment.id, (None, Decimal("0")))[1],
+            ),
+        )
+        for enrollment, student, product, cohort in rows
+    ]
 
 
 @router.post("", response_model=EnrollmentResponse, status_code=status.HTTP_201_CREATED)
@@ -34,6 +136,9 @@ def create_enrollment(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Product not found.",
         )
+
+    if product.type == ProductType.ACADEMY and (product.billing_cycle != BillingCycle.ONE_TIME or not product.duration_months):
+        raise HTTPException(409, "This legacy Academy configuration is unsupported for new enrollment.")
 
     if not product.is_active:
         raise HTTPException(
@@ -132,6 +237,13 @@ def update_enrollment_status(
             detail="Enrollment not found.",
         )
 
+    enrollment = lock_enrollment(session, enrollment_id)
+    product = session.get(Product, enrollment.product_id)
+    if product.type == ProductType.ACADEMY:
+        if payload.status == EnrollmentStatus.COMPLETED:
+            raise HTTPException(409, "Use the guarded Academy completion action.")
+        if enrollment.status == EnrollmentStatus.COMPLETED:
+            raise HTTPException(409, "Completed Academy enrollments cannot be reopened or changed.")
     enrollment.status = payload.status
 
     session.add(enrollment)

@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from decimal import Decimal
+from sqlalchemy.exc import IntegrityError
 from typing import List
 from uuid import UUID
 
@@ -30,9 +30,67 @@ from app.schemas.evaluation import (
     EvaluationRetryPaymentStatusUpdateRequest,
 )
 
+from app.core.evaluation_policy import EVALUATION_FEE, EVALUATION_CURRENCY
+from app.services.evaluation_lifecycle import available_opportunity, evaluation_lifecycle
+from app.services.enrollment_guards import require_active_academy
+from app.schemas.evaluation_lifecycle import EvaluationLifecycle
+
 router = APIRouter(tags=["evaluations"])
 
-EVALUATION_RETRY_FEE = Decimal("15000.00")
+
+def _commit(session):
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise HTTPException(409, "Evaluation record conflicts with an existing record.")
+
+
+@router.get("/enrollments/{enrollment_id}/evaluation-lifecycle", response_model=EvaluationLifecycle)
+def read_evaluation_lifecycle(enrollment_id: UUID, session: Session = Depends(get_session),
+                              _admin: AdminUser = Depends(get_current_admin)):
+    return evaluation_lifecycle(session, enrollment_id)
+
+
+@router.post("/enrollments/{enrollment_id}/evaluation-opportunities/{opportunity_number}/payment",
+             response_model=EvaluationRetryPaymentResponse, status_code=201)
+def create_opportunity_payment(enrollment_id: UUID, opportunity_number: int,
+                               session: Session = Depends(get_session),
+                               _admin: AdminUser = Depends(get_current_admin)):
+    return _create_payment(enrollment_id, opportunity_number, session)
+
+
+def _create_payment(enrollment_id, number, session, retry_of_cycle_id=None):
+    _, opportunity = available_opportunity(session, enrollment_id, number)
+    if opportunity.payment is not None:
+        raise HTTPException(409, "An evaluation payment already exists for this opportunity.")
+    payment = EvaluationRetryPayment(enrollment_id=enrollment_id, opportunity_number=number,
+        retry_of_cycle_id=retry_of_cycle_id, amount=EVALUATION_FEE, currency=EVALUATION_CURRENCY)
+    session.add(payment)
+    _commit(session)
+    session.refresh(payment)
+    return payment
+
+
+@router.post("/enrollments/{enrollment_id}/evaluation-opportunities/{opportunity_number}/cycle",
+             response_model=EvaluationCycleResponse, status_code=201)
+def create_opportunity_cycle(enrollment_id: UUID, opportunity_number: int,
+                             session: Session = Depends(get_session),
+                             _admin: AdminUser = Depends(get_current_admin)):
+    return _create_cycle(enrollment_id, opportunity_number, session)
+
+
+def _create_cycle(enrollment_id, number, session, retry_of_cycle_id=None):
+    lifecycle, opportunity = available_opportunity(session, enrollment_id, number)
+    if opportunity.payment is None or opportunity.payment.status != EvaluationRetryPaymentStatus.PAID:
+        raise HTTPException(402, "The evaluation fee must be paid before starting this opportunity.")
+    cycle = EvaluationCycle(enrollment_id=enrollment_id, opportunity_number=number,
+        cycle_number=max((c.cycle_number for c in lifecycle.cycles), default=0) + 1,
+        retry_of_cycle_id=retry_of_cycle_id)
+    session.add(cycle)
+    _commit(session)
+    session.refresh(cycle)
+    return cycle
 
 
 # ============================================================
@@ -74,7 +132,7 @@ def _get_attempt_or_404(
     attempt_id: UUID,
     session: Session,
 ) -> EvaluationAttempt:
-    attempt = session.get(EvaluationAttempt, attempt_id)
+    attempt = session.exec(select(EvaluationAttempt).where(EvaluationAttempt.id == attempt_id).with_for_update()).first()
 
     if attempt is None:
         raise HTTPException(
@@ -156,6 +214,7 @@ def _cycle_has_fully_passed(
 
 @router.post(
     "/enrollments/{enrollment_id}/evaluation-cycles",
+    deprecated=True,
     response_model=EvaluationCycleResponse,
     status_code=status.HTTP_201_CREATED,
 )
@@ -165,157 +224,23 @@ def create_evaluation_cycle(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> EvaluationCycle:
-    enrollment = _get_enrollment_or_404(
-        enrollment_id,
-        session,
-    )
-
+    _get_enrollment_or_404(enrollment_id, session)
     if payload.enrollment_id != enrollment_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Enrollment ID in request body does not match URL.",
-        )
-
-    # --------------------------------------------------------
-    # ENROLLMENT GATE
-    # --------------------------------------------------------
-
-    # Every evaluation cycle, including a retry cycle, requires
-    # an ACTIVE enrollment.
-    if enrollment.status != EnrollmentStatus.ACTIVE:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                "Evaluation cycles can only be created for "
-                "ACTIVE enrollments."
-            ),
-        )
-
-    existing_cycles = session.exec(
-        select(EvaluationCycle)
-        .where(
-            EvaluationCycle.enrollment_id == enrollment_id
-        )
-        .order_by(
-            EvaluationCycle.cycle_number.desc()
-        )
-    ).all()
-
-    next_cycle_number = (
-        existing_cycles[0].cycle_number + 1
-        if existing_cycles
-        else 1
-    )
-
-    # --------------------------------------------------------
-    # FIRST EVALUATION CYCLE
-    # --------------------------------------------------------
-
-    if payload.retry_of_cycle_id is None:
-        if existing_cycles:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    "An evaluation cycle already exists for this "
-                    "enrollment. A new cycle requires a paid "
-                    "retry fee."
-                ),
-            )
-
-    # --------------------------------------------------------
-    # RETRY EVALUATION CYCLE
-    # --------------------------------------------------------
-
-    else:
-        failed_cycle = session.get(
-            EvaluationCycle,
-            payload.retry_of_cycle_id,
-        )
-
-        if failed_cycle is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Retry source evaluation cycle not found.",
-            )
-
-        if failed_cycle.enrollment_id != enrollment_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    "Retry source cycle does not belong "
-                    "to this enrollment."
-                ),
-            )
-
-        failed_cycle_attempts = _get_cycle_attempts(
-            failed_cycle.id,
-            session,
-        )
-
-        # A retry can only originate from a genuinely failed cycle.
-        if not _cycle_has_failed(failed_cycle_attempts):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    "A retry cycle can only be created after "
-                    "the previous evaluation cycle has failed."
-                ),
-            )
-
-        # A failed cycle can only produce one immediate retry cycle.
-        existing_retry = session.exec(
-            select(EvaluationCycle).where(
-                EvaluationCycle.retry_of_cycle_id
-                == failed_cycle.id
-            )
-        ).first()
-
-        if existing_retry is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    "A retry cycle has already been created "
-                    "for this failed evaluation cycle."
-                ),
-            )
-
-        # A retry payment must exist and be PAID.
-        retry_payment = session.exec(
-            select(EvaluationRetryPayment).where(
-                EvaluationRetryPayment.retry_of_cycle_id
-                == failed_cycle.id
-            )
-        ).first()
-
-        if retry_payment is None:
-            raise HTTPException(
-                status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail=(
-                    "A ₹15,000 evaluation retry fee must be "
-                    "paid before starting a new evaluation cycle."
-                ),
-            )
-
-        if retry_payment.status != EvaluationRetryPaymentStatus.PAID:
-            raise HTTPException(
-                status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail=(
-                    "The ₹15,000 evaluation retry fee has "
-                    "not been paid."
-                ),
-            )
-
-    cycle = EvaluationCycle(
-        enrollment_id=enrollment_id,
-        cycle_number=next_cycle_number,
-        retry_of_cycle_id=payload.retry_of_cycle_id,
-    )
-
-    session.add(cycle)
-    session.commit()
-    session.refresh(cycle)
-
-    return cycle
+        raise HTTPException(400, "Enrollment ID in request body does not match URL.")
+    number = payload.opportunity_number
+    if payload.retry_of_cycle_id is not None:
+        source = _get_cycle_or_404(payload.retry_of_cycle_id, session)
+        if source.enrollment_id != enrollment_id:
+            raise HTTPException(400, "Retry source cycle does not belong to this enrollment.")
+        if not _cycle_has_failed(_get_cycle_attempts(source.id, session)):
+            raise HTTPException(400, "The previous evaluation cycle must have failed.")
+        if number is None and source.opportunity_number is not None:
+            number = source.opportunity_number + 1
+        if source.opportunity_number is not None and number <= source.opportunity_number:
+            raise HTTPException(400, "Select a later evaluation milestone.")
+    if number is None:
+        raise HTTPException(400, "Specify opportunity_number; historical cycle sequence does not identify a milestone.")
+    return _create_cycle(enrollment_id, number, session, payload.retry_of_cycle_id)
 
 
 @router.get(
@@ -366,6 +291,8 @@ def create_evaluation_attempt(
         session,
     )
 
+    require_active_academy(session, cycle.enrollment_id, cycle.opportunity_number)
+    session.exec(select(EvaluationCycle).where(EvaluationCycle.id == cycle.id).with_for_update()).first()
     attempts = _get_cycle_attempts(
         cycle.id,
         session,
@@ -385,7 +312,7 @@ def create_evaluation_attempt(
             detail=(
                 "This evaluation cycle has already failed. "
                 "No further attempts can be created on this "
-                "cycle. Pay the retry fee to start a new cycle."
+                "cycle. Use a later paid evaluation opportunity."
             ),
         )
 
@@ -460,7 +387,7 @@ def create_evaluation_attempt(
     )
 
     session.add(attempt)
-    session.commit()
+    _commit(session)
     session.refresh(attempt)
 
     return attempt
@@ -503,10 +430,13 @@ def update_evaluation_attempt_status(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> EvaluationAttempt:
-    attempt = _get_attempt_or_404(
-        attempt_id,
-        session,
-    )
+    existing = session.get(EvaluationAttempt, attempt_id)
+    if existing is None:
+        raise HTTPException(404, "Evaluation attempt not found.")
+    cycle = session.get(EvaluationCycle, existing.evaluation_cycle_id)
+    require_active_academy(session, existing.enrollment_id, cycle.opportunity_number)
+    attempt = _get_attempt_or_404(attempt_id, session)
+    session.refresh(attempt)
 
     # A completed attempt can never be reopened or have
     # its final result changed.
@@ -543,7 +473,7 @@ def update_evaluation_attempt_status(
         attempt.notes = payload.notes
 
     session.add(attempt)
-    session.commit()
+    _commit(session)
     session.refresh(attempt)
 
     return attempt
@@ -556,6 +486,7 @@ def update_evaluation_attempt_status(
 
 @router.post(
     "/evaluation-cycles/{cycle_id}/retry-payment",
+    deprecated=True,
     response_model=EvaluationRetryPaymentResponse,
     status_code=status.HTTP_201_CREATED,
 )
@@ -564,61 +495,19 @@ def create_evaluation_retry_payment(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> EvaluationRetryPayment:
-    """
-    Create the ₹15,000 payment required for a new
-    evaluation cycle after a failed cycle.
-    """
-
-    cycle = _get_cycle_or_404(
-        cycle_id,
-        session,
-    )
-
-    attempts = _get_cycle_attempts(
-        cycle.id,
-        session,
-    )
-
-    if not _cycle_has_failed(attempts):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                "An evaluation retry fee can only be created "
-                "after the cycle has failed."
-            ),
-        )
-
-    existing = session.exec(
-        select(EvaluationRetryPayment).where(
-            EvaluationRetryPayment.retry_of_cycle_id
-            == cycle.id
-        )
-    ).first()
-
-    if existing is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                "A retry payment already exists for "
-                "this evaluation cycle."
-            ),
-        )
-
-    retry_payment = EvaluationRetryPayment(
-        enrollment_id=cycle.enrollment_id,
-        retry_of_cycle_id=cycle.id,
-        amount=EVALUATION_RETRY_FEE,
-    )
-
-    session.add(retry_payment)
-    session.commit()
-    session.refresh(retry_payment)
-
-    return retry_payment
+    """Deprecated wrapper: next milestone after a known failed milestone."""
+    cycle = _get_cycle_or_404(cycle_id, session)
+    if not _cycle_has_failed(_get_cycle_attempts(cycle.id, session)):
+        raise HTTPException(400, "An evaluation payment can only follow a failed cycle through this legacy route.")
+    if cycle.opportunity_number is None:
+        raise HTTPException(409, "Legacy milestone unknown; use the explicit opportunity payment endpoint.")
+    return _create_payment(cycle.enrollment_id, cycle.opportunity_number + 1, session, cycle.id)
 
 
+@router.patch("/evaluation-payments/{payment_id}/status", response_model=EvaluationRetryPaymentResponse)
 @router.patch(
     "/evaluation-retry-payments/{payment_id}/status",
+    deprecated=True,
     response_model=EvaluationRetryPaymentResponse,
 )
 def update_evaluation_retry_payment_status(
@@ -627,25 +516,26 @@ def update_evaluation_retry_payment_status(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> EvaluationRetryPayment:
-    payment = session.get(
-        EvaluationRetryPayment,
-        payment_id,
-    )
+    existing = session.get(EvaluationRetryPayment, payment_id)
+    if existing is None:
+        raise HTTPException(404, "Evaluation payment not found.")
+    require_active_academy(session, existing.enrollment_id, existing.opportunity_number)
+    payment = session.exec(select(EvaluationRetryPayment).where(EvaluationRetryPayment.id == payment_id).with_for_update().execution_options(populate_existing=True)).first()
 
     if payment is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Evaluation retry payment not found.",
+            detail="Evaluation payment not found.",
         )
 
-    # A paid retry payment cannot be reversed.
+    # A paid evaluation payment cannot be reversed.
     if (
         payment.status == EvaluationRetryPaymentStatus.PAID
         and payload.status != EvaluationRetryPaymentStatus.PAID
     ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="A paid evaluation retry fee cannot be changed.",
+            detail="A paid evaluation fee cannot be changed.",
         )
 
     if payload.status == EvaluationRetryPaymentStatus.PAID:
@@ -658,7 +548,7 @@ def update_evaluation_retry_payment_status(
     payment.status = payload.status
 
     session.add(payment)
-    session.commit()
+    _commit(session)
     session.refresh(payment)
 
     return payment

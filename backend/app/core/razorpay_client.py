@@ -8,13 +8,21 @@ from app.core.config import get_settings
 settings = get_settings()
 
 
+class GatewayConfigurationError(RuntimeError):
+    """Local configuration failed before any request could reach the gateway."""
+
+
 def _get_client() -> razorpay.Client:
     if not settings.RAZORPAY_KEY_ID or not settings.RAZORPAY_KEY_SECRET:
-        raise RuntimeError(
+        raise GatewayConfigurationError(
             "RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are not set. "
             "Add them to backend/.env once your Razorpay account is approved."
         )
     return razorpay.Client(auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET))
+
+
+def fetch_payment_link(link_id: str) -> dict:
+    return _get_client().payment_link.fetch(link_id)
 
 
 def create_payment_link(
@@ -28,6 +36,8 @@ def create_payment_link(
     `reference_payment_id` is stashed in `notes` so the webhook can match
     the incoming payment back to our internal Payment row."""
     client = _get_client()
+    if not amount.is_finite() or amount < 0 or amount * 100 != (amount * 100).to_integral_value():
+        raise GatewayConfigurationError("Payment amount must be non-negative and use whole paise.")
 
     payload: dict = {
         "amount": int(amount * 100),  # Razorpay wants the amount in paise
