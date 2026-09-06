@@ -12,6 +12,7 @@ export default defineConfig(({ command, mode }) => {
     }
   }
   return {
+  appType: 'spa', // One entry point, including direct public and admin deep links.
   plugins: [react()],
   server: {
     port: 5174,

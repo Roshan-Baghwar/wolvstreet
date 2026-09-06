@@ -1,0 +1,56 @@
+/* Public readability and information pages. No administrative selectors. */
+.pub-site { --pub-body-size: 1.0625rem; --pub-secondary-size: 1rem; --pub-lead-size: 1.1875rem; font-size: var(--pub-body-size); line-height: 1.75; }
+.pub-site p { font-size: var(--pub-body-size); line-height: 1.8; }
+.pub-site .pub-eyebrow { font-size: .75rem; line-height: 1.6; }
+.pub-site :is(.pub-action, .pub-nav .pub-nav-cta, .pub-card-link) { font-size: 1rem; }
+.pub-site :is(.pub-action, .pub-nav-cta, .pub-action-label, .pub-arrow-shaft, .pub-arrow-head):is(:hover, :active, :focus-visible),
+.pub-site :is(.pub-action-label, .pub-arrow-shaft, .pub-arrow-head) { transform: none; }
+.pub-site :is(.pub-form-note, .pub-footer-bottom p, .pub-status, .pub-policy-date) { font-size: .9375rem; line-height: 1.7; }
+.pub-site :is(.pub-hero-copy > p, .pub-section-heading > p, .pub-page-intro > p) { font-size: var(--pub-lead-size); }
+.pub-site .pub-accordion h3 button { font-size: 1.0625rem; }
+.pub-site .pub-accordion-content p { font-size: 1rem; }
+.pub-site .pub-field label { font-size: .9375rem; }
+.pub-site .pub-field :is(input, select, textarea) { width: 100%; min-width: 0; border: 2px solid var(--pub-line); border-radius: 0; padding: 14px 16px; background: #111a1f; color: var(--pub-text); font: inherit; font-size: 1rem; box-shadow: none; transition: border-color 160ms ease; scroll-margin-block: 130px 40px; }
+.pub-site .pub-field :is(input, select, textarea):focus { outline: none; border-color: var(--pub-accent); box-shadow: none; }
+.pub-site .pub-field [aria-invalid='true'], .pub-site .pub-field [aria-invalid='true']:focus { border-color: #f0a48c; }
+.pub-site .pub-field :is(input, textarea):-webkit-autofill { -webkit-text-fill-color: var(--pub-text); caret-color: var(--pub-text); box-shadow: 0 0 0 1000px #111a1f inset; }
+.pub-site .pub-field .pub-form-error { margin: 8px 0 0; font-size: .9375rem; color: #f0a48c; }
+.pub-site .pub-form-note a { text-decoration: underline; text-underline-offset: 4px; }
+.pub-header::before { background: #0c1013f2; }
+.pub-header-scrolled::before { background: #0c1013fa; }
+@supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+  .pub-header::before { background: #0c1013a6; -webkit-backdrop-filter: blur(12px); }
+  .pub-header-scrolled::before { background: #0c1013db; }
+}
+.pub-page-intro { padding-block: 96px 56px; }
+.pub-page-intro h1 { max-width: 1050px; font-size: clamp(2.5rem, 5.5vw, 5rem); line-height: 1.12; letter-spacing: -.045em; margin: 24px 0; overflow-wrap: anywhere; }
+.pub-page-intro > p { max-width: 720px; }
+.pub-prose p { max-width: 72ch; }
+.pub-contact-details a, .pub-legal a { color: var(--pub-accent); text-decoration: underline; text-underline-offset: 4px; overflow-wrap: anywhere; }
+.pub-faq-categories { padding-bottom: 64px; }
+.pub-faq-category { display: grid; grid-template-columns: 1fr 2fr; gap: 56px; padding-block: 40px; border-top: 1px solid var(--pub-line); }
+.pub-faq-category h2 { font-size: 1.625rem; line-height: 1.35; margin: 16px 0; }
+.pub-legal { max-width: 850px; padding-bottom: 96px; }
+.pub-legal section { margin-block: 48px; scroll-margin-top: 140px; }
+.pub-legal section h2 { font-size: clamp(1.375rem, 3vw, 1.75rem); line-height: 1.35; letter-spacing: -.02em; }
+.pub-legal-index { display: grid; gap: 10px; border-block: 1px solid var(--pub-line); padding-block: 28px; }
+.pub-policy-links { display: flex; flex-wrap: wrap; gap: 20px; border-top: 1px solid var(--pub-line); padding-top: 24px; }
+.pub-footer-top { display: grid; grid-template-columns: 1fr; gap: 40px; }
+.pub-footer-brand p { margin-block: 16px; }
+.pub-footer-brand > a:last-child { font-size: 1rem; overflow-wrap: anywhere; }
+.pub-footer-groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; }
+.pub-footer .pub-footer-groups nav { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin: 0; font-size: 1rem; }
+.pub-footer-groups h2 { font-size: .875rem; color: var(--pub-text); margin: 0 0 8px; letter-spacing: .06em; text-transform: uppercase; }
+@media (max-width: 1100px) { .pub-nav { font-size: 1rem; } }
+@media (max-width: 700px) {
+  .pub-page-intro { padding-block: 56px 32px; }
+  .pub-faq-category { grid-template-columns: 1fr; gap: 8px; }
+  .pub-footer-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 20px; }
+  .pub-legal section { margin-block: 36px; }
+}
+.pub-site :is(.pub-product p, .pub-stages p, .pub-values p, .pub-floor-experience p, .pub-prose p) { font-size: var(--pub-body-size); }
+.pub-site .pub-stages h4, .pub-site .pub-philosophy .pub-boundaries li { font-size: 1rem; }
+.pub-site .pub-hero-foot { font-size: .75rem; }
+.pub-site .pub-card-top { flex-wrap: wrap; }
+.pub-site .pub-status { white-space: normal; }
+.pub-site .pub-footer-bottom { font-size: .875rem; }
