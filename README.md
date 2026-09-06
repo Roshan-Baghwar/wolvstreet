@@ -1,138 +1,80 @@
 # WOLVSTREET
 
-A proprietary trading desk, built in public — starting with one trader. The WhiteWolf...!
+WOLVSTREET is a trader-development ecosystem. Its public products are WOLVS Academy, a structured three-month programme, and WOLVS Floor, a planned guided-trading environment.
 
-                    WOLVSTREET
-                         │
-                ┌────────┴────────┐
-                │                 │
-          WOLVSTREET ACADEMY   WOLVSTREET DESK
-                │                 │
-          ┌─────┴─────┐           │
-          │           │           │
-      TRAINING   GUIDED TRADING   │
-          │           │           │
-          └─────┬─────┘           │
-                │                 │
-          TRADER DEVELOPMENT      │
-                │                 │
-          INTERNAL EVALUATION     │
-                │                 │
-                └────────────► TRADERS
-                                  │
-                           CAPITAL ALLOCATION
-                                  │
-                             TRADING PROFITS
+The main `frontend/` application is the single public and admin entry point. Start it normally and open **http://localhost:5174/** to reach the WOLVSTREET homepage. No separate static website or second frontend server is needed.
 
-## Structure
-
-```
-wolvstreet/
-├── landing/          Static marketing/waitlist page (current live site)
-│   └── index.html
-├── frontend/          React + Vite app (future authenticated app / journal / dashboard)
-│   └── src/
-├── backend/           FastAPI service
-│   └── app/
-│       ├── api/routes/    HTTP route handlers
-│       ├── core/          Config/settings
-│       ├── models/        DB models (empty until persistence is added)
-│       ├── schemas/       Pydantic request/response schemas
-│       └── services/      Business logic
-└── README.md
-```
-
-## Target architecture direction
-
-The repo is evolving from a simple landing + backend + demo frontend into a WOLVSTREET ecosystem architecture.
-
-The long-term business model is:
-
-- WOLVSTREET = parent company / ecosystem
-- WOLVS = flagship social trading product
-- WOLVS Academy = education product
-- WOLVS Floor = guided trading / trading gym
-- WOLVS Desk = internal proprietary trading operation
-
-The target repository shape is therefore a modular monorepo:
+## Current structure
 
 ```text
-wolvstreet/
-├── apps/
-│   ├── web/
-│   ├── wolvs/
-│   ├── academy/
-│   ├── floor/
-│   └── admin/
-├── backend/
-│   └── app/
-├── packages/
-│   ├── types/
-│   └── ui/
-├── docs/
-│   └── architecture/
-├── infra/
-│   ├── docker/
-│   └── deployment/
-├── README.md
-├── .env.example
-├── docker-compose.yml
-└── .gitignore
+frontend/       React + Vite: public website, login, Academy admin
+backend/        Shared FastAPI service, models, migrations, tests
+apps/           Future application boundaries; not separate runnable frontends
+packages/       Future shared package boundaries
+infra/          Local PostgreSQL compose configuration
+docs/           Architecture, operations, and verification reports
 ```
 
-This repo is not being rewritten destructively. The working code is preserved and the architecture is being clarified incrementally.
+The architecture remains a modular monolith: one shared backend and identity system. See [architecture](docs/architecture/README.md) and [target architecture](docs/architecture/target-architecture.md). Future application boundaries do not change the current two-server development workflow.
 
-Documentation for the target architecture and the migration plan lives in:
+## Development
 
-- [docs/architecture/README.md](docs/architecture/README.md)
-- [docs/architecture/target-architecture.md](docs/architecture/target-architecture.md)
+Run the following from the repository root in two PowerShell terminals, using your existing configured environment and database.
 
-## Why a landing/ folder separate from frontend/
+**Terminal 1 — backend**
 
-`landing/index.html` is the static waitlist page you already have — no build step,
-deploy it anywhere as-is (Vercel, Netlify, S3, GitHub Pages). `frontend/` is the
-real React app for whatever comes after the waitlist stage — trader dashboard,
-journal, auth, etc. Keeping them separate means the marketing page never breaks
-because of app changes, and vice versa.
-
-## Running locally
-
-### Backend (FastAPI)
-
-```bash
+```powershell
 cd backend
-python3 -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env
-uvicorn app.main:app --reload --port 8000
+.\.venv\Scripts\Activate.ps1
+python -m uvicorn app.main:app --reload --port 8000
 ```
 
-API docs: http://localhost:8000/docs
+**Terminal 2 — frontend**
 
-### Frontend (React + Vite)
-
-```bash
+```powershell
 cd frontend
-npm install
 npm run dev
 ```
 
-App: http://localhost:5173
+**Browser — http://localhost:5174/**
 
-### Landing page
+- `/` — WOLVSTREET homepage
+- `/academy` — Academy programme and enquiry
+- `/floor` — Floor preview and interest registration
+- `/about`, `/contact`, `/faq` — brand information, enquiries, and answers
+- `/terms-and-conditions`, `/privacy-policy`, `/refund-policy`, `/risk-disclosure` — legal drafts
+- `/login` — existing admin sign-in
+- `/admin` and existing nested admin URLs — protected administration
 
-Just open `landing/index.html` in a browser, or serve the folder with any
-static file server.
+Public pages do not require authentication. Direct links and refreshes work through Vite's SPA fallback. The backend root at port 8000 is an API status response, not the website. Port 5174 is strict: Vite reports a port conflict rather than silently moving the app.
 
-## Wiring the waitlist form to the backend
+### First-time setup only
 
-The landing page's email form currently only shows a confirmation locally. To
-make it real, point its fetch call at `POST /api/v1/waitlist` on the backend
-(see `backend/app/api/routes/waitlist.py`) — currently backed by an in-memory
-set, swap for a real table before production.
+If the backend virtual environment is missing:
 
-## Environment variables
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
 
-See `backend/.env.example`. Copy to `.env` and fill in as needed. Never commit
-`.env` files — they're already gitignored.
+Copy `backend/.env.example` to `backend/.env` only if no environment file exists; configure the intended database and secrets. Follow [database provisioning](docs/academy-database-provisioning.md) for migrations and setup. Do not overwrite an existing `.env` or provision over user data. On macOS/Linux, activate with `source .venv/bin/activate`.
+
+Run `npm install` inside `frontend/` only if dependencies are missing. The frontend uses `VITE_API_BASE_URL` including `/api/v1`; `frontend/.env.example` documents the local value. The existing development fallback targets `http://localhost:8000/api/v1`. Backend example CORS configuration includes `http://localhost:5174`.
+
+## Verification and production configuration
+
+Inside `frontend/`:
+
+```powershell
+npm run lint
+node --test tests/*.test.mjs
+npm run build
+```
+
+Production builds require the real HTTPS `VITE_API_BASE_URL`. CI uses an explicitly non-live HTTPS fixture for compilation; it is not a release configuration. See [frontend instructions](frontend/README.md) for details.
+
+No frontend hosting platform is configured in this repository. A future host must serve `frontend/dist`, serve existing assets normally, and fall back to `index.html` for unmatched frontend navigation paths, including `/academy`, `/floor`, `/login`, and `/admin/*`. Keep API routing and API error responses outside this fallback. Confirm backend CORS for the actual website origin. See [production readiness](docs/academy-v1-production-readiness.md).
+
+The superseded static HTML site has been removed. [The unification and motion report](docs/public-frontend-refinement.md) records the audit, preserved context, and verification.

@@ -18,10 +18,31 @@ import Evaluations from '../pages/admin/Evaluations'
 import EvaluationLifecycle from '../pages/admin/EvaluationLifecycle'
 import Login from '../pages/auth/Login'
 import ProtectedRoute from '../auth/ProtectedRoute'
+import PublicLayout from '../pages/public/PublicLayout'
+import Home from '../pages/public/Home'
+import Academy from '../pages/public/Academy'
+import Floor from '../pages/public/Floor'
+
+import About from '../pages/public/About'
+import Contact from '../pages/public/Contact'
+import FAQ from '../pages/public/FAQ'
+import LegalPage from '../pages/public/LegalPage'
 
 function AppRouter() {
   return (
     <Routes>
+      <Route element={<PublicLayout />}>
+        <Route path="/" element={<Home />} />
+        <Route path="/academy" element={<Academy />} />
+        <Route path="/floor" element={<Floor />} />
+        <Route path="/about" element={<About />} />
+        <Route path="/contact" element={<Contact />} />
+        <Route path="/faq" element={<FAQ />} />
+        <Route path="/terms-and-conditions" element={<LegalPage policy="terms" />} />
+        <Route path="/privacy-policy" element={<LegalPage policy="privacy" />} />
+        <Route path="/refund-policy" element={<LegalPage policy="refund" />} />
+        <Route path="/risk-disclosure" element={<LegalPage policy="risk" />} />
+      </Route>
       <Route path="/login" element={<Login />} />
 
       <Route element={<ProtectedRoute />}>
