@@ -71,6 +71,8 @@
 }
 .pub-menu-toggle:active { background: #ffffff14; }
 .pub-header :focus-visible { outline-color: var(--pub-route-highlight); }
+.pub-footer a:is(:hover, :focus-visible) { color: var(--pub-route-highlight); }
+.pub-footer a:focus-visible { outline-color: var(--pub-route-highlight); }
 .pub-site :is(a, button, input, textarea) { scroll-margin-block: 124px 40px; }
 
 /* CTA geometry stays fixed; colour and borders communicate interaction. */
