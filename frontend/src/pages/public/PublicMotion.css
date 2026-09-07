@@ -48,7 +48,7 @@
 .pub-nav { font-size: 15px; line-height: 1.5; }
 .pub-nav .pub-nav-cta { font-size: 14px; font-weight: 600; }
 .pub-nav-link { position: relative; }
-.pub-nav .pub-nav-link[aria-current='page'] { color: var(--pub-text); }
+.pub-nav .pub-nav-link:is(:hover, :focus-visible, [aria-current='page']) { color: var(--pub-route-highlight); }
 .pub-nav-link::after {
   content: '';
   position: absolute;
@@ -56,12 +56,13 @@
   bottom: 6px;
   left: 0;
   right: 0;
-  background: var(--pub-accent);
+  background: var(--pub-route-accent);
   transform: scaleX(0);
   transform-origin: left;
   transition: transform var(--pub-standard) var(--pub-ease-action);
 }
 .pub-nav-link:focus-visible::after,
+.pub-nav-link:hover::after,
 .pub-nav-link[aria-current='page']::after { transform: scaleX(1); }
 .pub-nav a, .pub-footer a, .pub-menu-toggle {
   transition: color var(--pub-fast) var(--pub-ease-action),
@@ -69,6 +70,7 @@
     background-color var(--pub-fast) var(--pub-ease-action);
 }
 .pub-menu-toggle:active { background: #ffffff14; }
+.pub-header :focus-visible { outline-color: var(--pub-route-highlight); }
 .pub-site :is(a, button, input, textarea) { scroll-margin-block: 124px 40px; }
 
 /* CTA geometry stays fixed; colour and borders communicate interaction. */
@@ -116,7 +118,7 @@
 .pub-site .pub-nav-cta:is(:focus-visible, :active) {
   background: var(--pub-ghost-hover);
   color: var(--pub-text);
-  border-color: var(--pub-accent);
+  border-color: var(--pub-route-highlight);
 }
 .pub-action:not(:disabled):active, .pub-nav-cta:active { transform: none; }
 .pub-site .pub-action:disabled {
@@ -151,7 +153,7 @@
   transition: transform var(--pub-standard) var(--pub-ease-page), opacity var(--pub-standard) var(--pub-ease-action);
   pointer-events: none;
 }
-.pub-product.pub-cool::before { background: radial-gradient(ellipse at center, #8fc4cf24, transparent 65%); }
+.pub-product.pub-cool::before { background: radial-gradient(ellipse at center, var(--pub-floor-soft), transparent 65%); }
 .pub-product:focus-visible::before { opacity: 1; }
 .pub-card-art {
   transform: translate(var(--depth-x, 0px), var(--depth-y, 0px));
@@ -178,7 +180,7 @@
   width: 110%;
   height: 260px;
   top: -20px;
-  background-image: linear-gradient(#8fc4cf44 1px, transparent 1px), linear-gradient(90deg, #8fc4cf44 1px, transparent 1px);
+  background-image: linear-gradient(var(--pub-floor-border) 1px, transparent 1px), linear-gradient(90deg, var(--pub-floor-border) 1px, transparent 1px);
   background-size: 42px 42px;
   transform: perspective(260px) rotateX(48deg);
   transform-origin: center;
@@ -191,12 +193,35 @@
   top: 50%;
   height: 1px;
   background: var(--pub-accent);
-  box-shadow: 0 0 18px #8fc4cf55;
+  box-shadow: 0 0 18px var(--pub-floor-border);
 }
-.pub-product.pub-cool .pub-status { border-color: #8fc4cf66; background: #8fc4cf0a; }
+.pub-product.pub-cool .pub-status { border-color: var(--pub-floor-border); background: var(--pub-floor-soft); }
+
+.pub-route-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  transition: border-color var(--pub-standard) var(--pub-ease-action),
+    box-shadow var(--pub-standard) var(--pub-ease-action);
+}
+.pub-route-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: linear-gradient(135deg, var(--pub-route-soft), transparent 72%);
+  opacity: 0;
+  transition: opacity var(--pub-standard) var(--pub-ease-action);
+  pointer-events: none;
+}
+.pub-route-card > * { position: relative; z-index: 1; }
+.pub-route-card:is(:hover, :focus-within) {
+  border-color: var(--pub-route-border);
+  box-shadow: 0 14px 34px -22px var(--pub-route-glow);
+}
+.pub-route-card:is(:hover, :focus-within)::before { opacity: 1; }
 
 @media (hover: hover) and (pointer: fine) {
-  .pub-nav-link:hover::after { transform: scaleX(1); }
   .pub-site .pub-action:not(:disabled):hover {
     background: var(--pub-button-hover);
     color: var(--pub-button-ink);
@@ -206,7 +231,7 @@
   .pub-site .pub-action-secondary:not(:disabled):hover, .pub-site .pub-nav-cta:hover {
     background: var(--pub-ghost-hover);
     color: var(--pub-text);
-    border-color: var(--pub-accent);
+    border-color: var(--pub-route-highlight);
   }
   .pub-product:hover::before { opacity: 1; }
 }
