@@ -63,10 +63,12 @@ The existing form and lead API are reused. Lab enquiries map to `interested_in: 
 
 ## Verification
 
+- Footer regression fix: all footer anchors now use the pathname-derived `--pub-route-highlight` for hover text and focus treatment. This replaces the former navigation-link hover rule that read the global `--pub-accent`, which appeared correct on Floor only because Floor also reassigned that content token. Academy, Desk and neutral routes remain amber; Lab is violet; Floor remains cyan. The footer wordmark dot continues using `--pub-route-accent`, and normal footer copy is unchanged.
+
 - `npm run lint`: passed.
-- `node --test tests/*.test.mjs`: all 19 passed. Vite test servers use independent ignored caches and disable WebSockets, resolving Windows cache and port collisions.
+- `node --test tests/*.test.mjs`: all 20 passed. Vite test servers use independent ignored caches and disable WebSockets, resolving Windows cache and port collisions.
 - `npm run build`: passed with `VITE_API_BASE_URL=https://api.example.invalid/api/v1`. Vite emitted a non-failing warning that the main minified JavaScript chunk is above 500 kB.
-- The final build emits `dm-sans-latin-wght-normal` (36.93 kB) and `inter-latin-wght-normal` (48.25 kB). Against the preceding DM-Sans-only build, CSS changed from 153.21 kB / 24.78 kB gzip to 155.14 kB / 25.06 kB gzip and JavaScript from 506.88 kB / 137.81 kB gzip to 507.27 kB / 137.83 kB gzip. Inter adds a 48.25 kB font request; CSS grows 1.93 kB uncompressed/0.28 kB gzip and JavaScript 0.39 kB uncompressed/0.02 kB gzip. The existing non-failing 500 kB chunk warning remains.
+- The final build emits `dm-sans-latin-wght-normal` (36.93 kB) and `inter-latin-wght-normal` (48.25 kB). Against the preceding DM-Sans-only build, CSS changed from 153.21 kB / 24.78 kB gzip to 155.23 kB / 25.06 kB gzip and JavaScript from 506.88 kB / 137.81 kB gzip to 507.27 kB / 137.83 kB gzip. Inter and the shared route interaction rules add a 48.25 kB font request; CSS grows 2.02 kB uncompressed/0.28 kB gzip and JavaScript 0.39 kB uncompressed/0.02 kB gzip. The existing non-failing 500 kB chunk warning remains.
 - `git diff --check`: passed. No separate formatter is configured.
 - Complete tracked diff and new source/test files reviewed. Build output and test caches are ignored; no secrets, environment files, dependencies or generated output are included.
 - Browser checks at 1440×900, 820×1180 and 390×844: homepage layouts, Lab direct load/refresh, hero/pricing, active navigation, mobile menu, Tab/Escape, FAQ Enter/Space, visible focus, Academy-to-Lab navigation and no horizontal overflow.
