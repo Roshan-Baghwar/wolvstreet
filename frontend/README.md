@@ -6,7 +6,10 @@ The active React + Vite application serves the public website and the existing A
 
 - `/`: WOLVSTREET ecosystem homepage
 - `/academy`: three-month programme and Academy enquiry
+- `/lab`: WOLVS Lab membership and enquiry for Academy students and graduates
 - `/floor`: planned Floor experience and interest registration
+- `/desk`: WOLVS Desk, WOLVSTREET’s planned internal proprietary trading operation and risk-governance concept
+- `/careers`: early expressions of interest for three planned roles
 - `/about`, `/contact`, `/faq`: brand information, general/product enquiries, and answers
 - `/terms-and-conditions`, `/privacy-policy`, `/refund-policy`, `/risk-disclosure`: legal drafts
 - `/login`, `/admin/*`: existing authentication and protected administration
@@ -36,10 +39,12 @@ Hosting must serve the SPA entry for public and admin deep links. Deployment rem
 
 ## Lead capture
 
-All public enquiry forms call `POST /api/v1/leads` through the existing API helper, with `full_name`, `email`, `phone`, optional `message`, and `interested_in` (`academy`, `wolvs_floor`, or null for general enquiries). No backend schema extension is needed. Success appears only after the request succeeds; the synchronous submission guard prevents repeated in-flight submissions in the same form. The endpoint has no idempotency contract for retries after uncertain network outcomes.
+All public enquiry forms call `POST /api/v1/leads` through the existing API helper, with `full_name`, `email`, `phone`, optional `message`, and `interested_in` (`academy`, `wolvs_floor`, or null for general enquiries). Lab enquiries use `[WOLVS Lab enquiry]` and Careers submissions use `[Career: <role>]` at the start of the message so the current backend contract remains valid. Career applicants select one of the three published roles and provide a text summary; there is no public file upload. Success appears only after the request succeeds; the synchronous submission guard prevents repeated in-flight submissions in the same form. The endpoint has no idempotency contract for retries after uncertain network outcomes.
 
 See `../docs/public-frontend-milestone.md` for the implementation and verification report, including limitations and release follow-ups.
 
 See [the refinement report](../docs/public-frontend-refinement.md) for the floating header, shared motion system, and legacy-site removal.
 
 The expanded public brand pages, legal draft assumptions, verification results, and pre-deployment checklist are documented in [public-brand-pages.md](../docs/public-brand-pages.md).
+
+Lab membership pricing is shared in `src/pages/public/labContent.js`. No Lab or Careers backend enum, checkout, hiring workflow or automatic admission was added.
