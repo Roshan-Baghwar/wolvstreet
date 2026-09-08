@@ -4,13 +4,15 @@ from typing import Optional
 
 from sqlmodel import Field, SQLModel
 
+from app.core.time import utc_now_naive
+
 
 class Student(SQLModel, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     full_name: str
     email: str = Field(index=True, unique=True)
     phone: str
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now_naive)
 
 
 class Cohort(SQLModel, table=True):

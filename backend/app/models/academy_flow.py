@@ -5,7 +5,9 @@ from typing import Optional
 
 from sqlalchemy import Index, UniqueConstraint
 from sqlmodel import Field, SQLModel
+
 from app.core.evaluation_policy import EVALUATION_FEE
+from app.core.time import utc_now_naive
 
 from app.models.enums import (
     ConsentDocumentType,
@@ -36,7 +38,7 @@ class LegalConsent(SQLModel, table=True):
     document_original_name: Optional[str] = None
     document_content_type: Optional[str] = None
     document_size_bytes: Optional[int] = None
-    signed_at: datetime = Field(default_factory=datetime.utcnow)
+    signed_at: datetime = Field(default_factory=utc_now_naive)
     ip_address: Optional[str] = None
 
     @property
@@ -80,7 +82,7 @@ class EvaluationCycle(SQLModel, table=True):
 
     cycle_number: int
 
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now_naive)
 
     # Points to the previous failed cycle when this is a retry.
     retry_of_cycle_id: Optional[uuid.UUID] = Field(
