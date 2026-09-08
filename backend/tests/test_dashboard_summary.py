@@ -12,6 +12,7 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
+from app.core.time import utc_now_naive
 from app.api.routes.admin import _current_month_bounds
 from app.main import app
 from app.models import (
@@ -148,7 +149,7 @@ def test_dashboard_active_lead_status_rule(
 
 
 def test_dashboard_summary_counts_only_intended_records(client, headers):
-    now = datetime.utcnow()
+    now = utc_now_naive()
     previous_month = now.replace(day=1) - timedelta(days=1)
 
     with Session(test_engine) as session:

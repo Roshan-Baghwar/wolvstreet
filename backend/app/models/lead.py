@@ -4,6 +4,7 @@ from typing import Optional
 
 from sqlmodel import Field, SQLModel
 
+from app.core.time import utc_now_naive
 from app.models.enums import LeadStatus, ProductType
 
 
@@ -21,4 +22,4 @@ class Lead(SQLModel, table=True):
     interested_in: Optional[ProductType] = None
     message: Optional[str] = None
     status: LeadStatus = Field(default=LeadStatus.NEW)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now_naive)

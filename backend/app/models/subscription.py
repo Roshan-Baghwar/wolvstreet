@@ -3,6 +3,7 @@ from datetime import date, datetime
 
 from sqlmodel import Field, SQLModel
 
+from app.core.time import utc_now_naive
 from app.models.enums import SubscriptionStatus
 
 
@@ -17,5 +18,5 @@ class Subscription(SQLModel, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     enrollment_id: uuid.UUID = Field(foreign_key="enrollment.id", index=True, unique=True)
     status: SubscriptionStatus = Field(default=SubscriptionStatus.ACTIVE)
-    started_at: datetime = Field(default_factory=datetime.utcnow)
+    started_at: datetime = Field(default_factory=utc_now_naive)
     next_billing_date: date

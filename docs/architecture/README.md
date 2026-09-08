@@ -71,6 +71,17 @@ We will preserve the current working code and migrate it incrementally toward th
 - Desk kept behind internal/admin boundaries
 - Trading data kept separate from social content
 
+### UTC timestamp persistence
+
+The released PostgreSQL schema stores application timestamps as `TIMESTAMP
+WITHOUT TIME ZONE`; SQLite tests use SQLAlchemy's equivalent naive `DATETIME`.
+These values represent UTC despite carrying no timezone offset. New persisted
+timestamp defaults must call `app.core.time.utc_now_naive` rather than
+`datetime.utcnow()` or an inline local-time expression. The helper obtains an
+aware UTC instant with the supported Python API and removes the UTC marker only
+to preserve the existing database and API contract. Converting persistence to
+timezone-aware columns requires a separately reviewed data migration.
+
 ## Proposed migration path
 
 1. Freeze current working code

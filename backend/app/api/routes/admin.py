@@ -6,6 +6,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
+from app.core.time import utc_now_naive
 from app.models import (
     AdminUser,
     AcademySession,
@@ -209,7 +210,7 @@ def get_dashboard_summary(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> DashboardSummaryResponse:
-    month_start, next_month_start = _current_month_bounds(datetime.utcnow())
+    month_start, next_month_start = _current_month_bounds(utc_now_naive())
 
     payment_month_conditions = (
         Payment.status == PaymentStatus.PAID,
