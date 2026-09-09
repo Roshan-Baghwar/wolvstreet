@@ -13,7 +13,7 @@ from app.models import Enrollment, Payment
 from app.models.enums import EnrollmentStatus, PaymentStatus, PaymentSource
 from app.services.enrollment_guards import lock_enrollment
 from app.services.course_payment import require_unpaid_course
-from app.services.consent import get_missing_consents
+from app.services.enrollment_activation import activate_if_eligible, enrollment_readiness
 from app.services.subscription import advance_subscription_if_recurring
 
 
@@ -226,26 +226,16 @@ async def razorpay_webhook(
     # Therefore the payment itself becomes PAID even if legal consents
     # are missing. The consent_warning field records that exception so
     # it is visible to administrators and can be handled separately.
-    missing = get_missing_consents(
-        session,
-        payment.enrollment_id,
-    )
+    readiness = enrollment_readiness(session, payment.enrollment_id)
 
     payment.status = PaymentStatus.PAID
     payment.paid_at = datetime.now(timezone.utc)
-    payment.consent_warning = bool(missing)
+    payment.consent_warning = not readiness.consent_complete
 
     session.add(payment)
 
-    enrollment = session.get(
-        Enrollment,
-        payment.enrollment_id,
-    )
-
-    if enrollment is not None:
-        if enrollment.status == EnrollmentStatus.PENDING:
-            enrollment.status = EnrollmentStatus.ACTIVE
-            session.add(enrollment)
+    session.flush()
+    activation = activate_if_eligible(session, payment.enrollment_id)
 
     advance_subscription_if_recurring(
         session,
@@ -258,4 +248,5 @@ async def razorpay_webhook(
         "status": "processed",
         "payment_id": str(payment.id),
         "consent_warning": payment.consent_warning,
+        "activation_state": activation.activation_state,
     }

@@ -185,15 +185,24 @@ def test_manipulated_storage_key_cannot_escape_root(client, headers, enrollment,
 
 
 def test_uploaded_consents_preserve_manual_payment_gating(client, headers, enrollment):
+    direct = client.patch(
+        f"/api/v1/enrollments/{enrollment['id']}/status",
+        headers=headers,
+        json={"status": "active"},
+    )
+    assert direct.status_code == 409
+    assert direct.json()["detail"]["activation_state"] == "awaiting_consent_and_payment"
     payment = client.post(f"/api/v1/enrollments/{enrollment['id']}/payments", headers=headers, json={"amount": enrollment["fee_amount"], "gateway_ref": None}).json()
-    blocked = client.patch(f"/api/v1/payments/{payment['id']}/status", headers=headers, json={"status": "paid"})
-    assert blocked.status_code == 400
+    settled = client.patch(f"/api/v1/payments/{payment['id']}/status", headers=headers, json={"status": "paid"})
+    assert settled.status_code == 200 and settled.json()["consent_warning"] is True
+    with Session(engine) as session:
+        assert session.get(Enrollment, UUID(enrollment["id"])).status == EnrollmentStatus.PENDING
     for document_type in ConsentDocumentType:
         consent = upload(client, headers, enrollment["id"], document_type.value)
         assert consent.status_code == 201
         assert client.post(f"/api/v1/consents/{consent.json()['id']}/verify", headers=headers).status_code == 200
-    paid = client.patch(f"/api/v1/payments/{payment['id']}/status", headers=headers, json={"status": "paid"})
-    assert paid.status_code == 200
+    with Session(engine) as session:
+        assert session.get(Enrollment, UUID(enrollment["id"])).status == EnrollmentStatus.ACTIVE
 
 
 def test_template_lifecycle_is_versioned_and_published_content_is_immutable(client, headers):
@@ -237,6 +246,25 @@ def test_checksum_tamper_fails_download_and_is_audited(client, headers, enrollme
 def test_consent_endpoints_require_authentication(client, enrollment):
     assert client.get(f"/api/v1/enrollments/{enrollment['id']}/consents").status_code == 401
     assert client.get("/api/v1/consent-templates").status_code == 401
+
+
+def test_readiness_projection_is_status_aware_and_exposes_no_storage_keys(client, headers, enrollment):
+    initial = client.get(f"/api/v1/enrollments/{enrollment['id']}/readiness", headers=headers).json()
+    assert initial["missing_types"] == ["enrollment_agreement", "evaluation_terms", "risk_disclosure"]
+    assert initial["activation_state"] == "awaiting_consent_and_payment"
+    pending = upload(client, headers, enrollment["id"]).json()
+    state = client.get(f"/api/v1/enrollments/{enrollment['id']}/readiness", headers=headers).json()
+    assert state["pending_types"] == ["enrollment_agreement"] and state["consent_complete"] is False
+    assert "storage" not in str(state).lower()
+    client.post(f"/api/v1/consents/{pending['id']}/reject", headers=headers, json={"reason": "Incomplete"})
+    state = client.get(f"/api/v1/enrollments/{enrollment['id']}/readiness", headers=headers).json()
+    assert state["rejected_types"] == ["enrollment_agreement"]
+    replacement = upload(client, headers, enrollment["id"]).json()
+    state = client.get(f"/api/v1/enrollments/{enrollment['id']}/readiness", headers=headers).json()
+    assert state["superseded_types"] == ["enrollment_agreement"]
+    assert client.post(f"/api/v1/consents/{replacement['id']}/verify", headers=headers).status_code == 200
+    state = client.get(f"/api/v1/enrollments/{enrollment['id']}/readiness", headers=headers).json()
+    assert state["verified_types"] == ["enrollment_agreement"]
 
 
 def test_legacy_reconciliation_is_report_first_and_idempotent(client, headers, enrollment, database):

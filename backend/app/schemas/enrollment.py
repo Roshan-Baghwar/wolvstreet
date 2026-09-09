@@ -5,7 +5,7 @@ from typing import Optional
 
 from pydantic import BaseModel
 
-from app.models.enums import EnrollmentStatus, PaymentStatus, ProductType
+from app.models.enums import ConsentDocumentType, EnrollmentStatus, PaymentStatus, ProductType
 
 
 class EnrollmentCreateRequest(BaseModel):
@@ -69,3 +69,20 @@ class EnrollmentManagementResponse(BaseModel):
     cohort: EnrollmentManagementCohort | None = None
     consent_progress: EnrollmentConsentProgress
     payment_summary: EnrollmentPaymentSummary
+
+
+class EnrollmentReadinessResponse(BaseModel):
+    enrollment_status: EnrollmentStatus
+    required_types: list[ConsentDocumentType]
+    verified_types: list[ConsentDocumentType]
+    pending_types: list[ConsentDocumentType]
+    rejected_types: list[ConsentDocumentType]
+    superseded_types: list[ConsentDocumentType]
+    compatible_legacy_types: list[ConsentDocumentType]
+    missing_types: list[ConsentDocumentType]
+    consent_complete: bool
+    payment_paid: bool
+    payment_actions_allowed: bool
+    paid_awaiting_consent: bool
+    consent_complete_awaiting_payment: bool
+    activation_state: str

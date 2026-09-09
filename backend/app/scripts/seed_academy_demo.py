@@ -1,27 +1,24 @@
-"""Seed a repeatable Academy attendance demo in the local development database.
+"""Seed repeatable Academy foundation data in the local development database.
 
 Run explicitly from ``backend`` after applying migrations:
 
     python -m app.scripts.seed_academy_demo
 
 This module is never imported by application startup and refuses to run outside
-a development/local environment.
+a development/local environment. It intentionally does not manufacture consent,
+payment, attendance, or active-enrollment state; complete those operationally.
 """
 from datetime import date, datetime, time
 from decimal import Decimal
 
 from sqlmodel import Session, create_engine, select
 
-from app.api.routes.academy_operations import get_student_attendance
-from app.api.routes.payments import update_payment_status
 from app.core.config import get_settings
 from app.models import (
     AcademySession,
     Attendance,
     Cohort,
     Enrollment,
-    LegalConsent,
-    Payment,
     Product,
     Student,
 )
@@ -29,13 +26,8 @@ from app.models.enums import (
     AcademySessionStatus,
     AttendanceStatus,
     BillingCycle,
-    ConsentDocumentType,
-    EnrollmentStatus,
-    PaymentSource,
-    PaymentStatus,
     ProductType,
 )
-from app.schemas.payment import PaymentStatusUpdateRequest
 
 
 PRODUCT_NAME = "WOLVS Academy — 3-Month Training"
@@ -51,13 +43,6 @@ SESSION_DEFINITIONS = (
     ("Position Sizing Workshop", date(2026, 8, 19), AttendanceStatus.EXCUSED, "Excused absence."),
     ("Review and Practice Session", date(2026, 8, 21), AttendanceStatus.PRESENT, "Completed the practice review."),
 )
-
-CONSENT_URLS = {
-    ConsentDocumentType.ENROLLMENT_AGREEMENT: "http://localhost/demo-documents/enrollment-agreement.pdf",
-    ConsentDocumentType.RISK_DISCLOSURE: "http://localhost/demo-documents/risk-disclosure.pdf",
-    ConsentDocumentType.EVALUATION_TERMS: "http://localhost/demo-documents/evaluation-terms.pdf",
-}
-
 
 def _require_development(environment: str) -> None:
     if environment.strip().lower() not in {"development", "dev", "local"}:
@@ -154,61 +139,6 @@ def _ensure_enrollment(
     else:
         state = "reused"
 
-    for document_type, document_url in CONSENT_URLS.items():
-        consent = session.exec(select(LegalConsent).where(
-            LegalConsent.enrollment_id == enrollment.id,
-            LegalConsent.document_type == document_type,
-        )).first()
-        if consent is None:
-            session.add(LegalConsent(
-                enrollment_id=enrollment.id,
-                document_type=document_type,
-                document_url=document_url,
-            ))
-    session.commit()
-
-    paid_payment = session.exec(select(Payment).where(
-        Payment.enrollment_id == enrollment.id,
-        Payment.status == PaymentStatus.PAID,
-    )).first()
-    if paid_payment is None:
-        payment = session.exec(select(Payment).where(
-            Payment.enrollment_id == enrollment.id,
-            Payment.status == PaymentStatus.PENDING,
-            Payment.source == PaymentSource.MANUAL,
-        )).first()
-        if payment is None:
-            payment = Payment(
-                enrollment_id=enrollment.id,
-                amount=enrollment.fee_amount,
-                source=PaymentSource.MANUAL,
-                gateway_ref="LOCAL-DEMO-SEED",
-            )
-            session.add(payment)
-            session.commit()
-            session.refresh(payment)
-        update_payment_status(
-            payment.id,
-            PaymentStatusUpdateRequest(
-                status=PaymentStatus.PAID,
-                gateway_ref="LOCAL-DEMO-SEED",
-            ),
-            session,
-            None,
-        )
-        session.refresh(enrollment)
-    elif enrollment.status == EnrollmentStatus.PENDING:
-        # Recovery for an interrupted prior seed after payment was committed.
-        enrollment.status = EnrollmentStatus.ACTIVE
-        session.add(enrollment)
-        session.commit()
-        session.refresh(enrollment)
-
-    if enrollment.status != EnrollmentStatus.ACTIVE:
-        raise RuntimeError(
-            f"Demo enrollment {enrollment.id} is {enrollment.status.value}; "
-            "refusing to overwrite a completed or withdrawn lifecycle."
-        )
     return enrollment, state
 
 
@@ -281,23 +211,16 @@ def main() -> None:
         enrollment, enrollment_state = _ensure_enrollment(
             session, student, product, cohort
         )
-        sessions, attendance_records = _ensure_sessions_and_attendance(
-            session, cohort, enrollment
-        )
-        history = get_student_attendance(student.id, session, None)
-
-        print("WOLVSTREET Academy demo seed complete")
+        print("WOLVSTREET Academy demo foundation seed complete")
         print(f"Student: {student.full_name} ({student_state})")
         print(f"Student ID: {student.id}")
         print(f"Student email: {student.email}")
         print(f"Product: {product.name} ({product_state})")
-        print(f"Enrollment ID: {enrollment.id} ({enrollment_state}, active)")
+        print(f"Enrollment ID: {enrollment.id} ({enrollment_state}, {enrollment.status.value})")
         print(f"Cohort: {cohort.name} ({cohort_state})")
         print(f"Cohort ID: {cohort.id}")
-        print(f"Sessions: {len(sessions)}")
-        print(f"Attendance records: {len(attendance_records)}")
-        print("Attendance mix: present=3, late=1, absent=1, excused=1")
-        print(f"Expected attendance percentage: {history.summary.attendance_percentage}%")
+        print("Consent, payment, activation, sessions, and attendance were not seeded.")
+        print("Publish approved templates and complete the signed-PDF review workflow operationally.")
         print(f"Frontend route: /admin/students/{student.id}")
 
 

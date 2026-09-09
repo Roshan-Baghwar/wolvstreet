@@ -190,15 +190,14 @@ def create_enrollment(client, headers, student_id, product_id):
 
 
 def activate_enrollment(client, headers, enrollment_id):
-    response = client.patch(
-        f"/api/v1/enrollments/{enrollment_id}/status",
-        json={
-            "status": EnrollmentStatus.ACTIVE.value,
-        },
-        headers=headers,
-    )
-    assert response.status_code == 200
-    return response.json()
+    # Subscription scenarios start from historical active data. The public
+    # status endpoint itself must not bypass payment/consent readiness.
+    with Session(engine) as session:
+        enrollment = session.get(Enrollment, UUID(enrollment_id))
+        enrollment.status = EnrollmentStatus.ACTIVE
+        session.add(enrollment)
+        session.commit()
+    return client.get(f"/api/v1/enrollments/{enrollment_id}", headers=headers).json()
 
 
 def post_signed_webhook(client, payload):
@@ -364,27 +363,20 @@ def test_payment_requires_all_consents_then_activates_enrollment(
     assert payment_response.status_code == 201
     payment_id = payment_response.json()["id"]
 
-    rejected = client.patch(
+    settled = client.patch(
         f"/api/v1/payments/{payment_id}/status",
         json={"status": PaymentStatus.PAID.value, "gateway_ref": "UTR-001"},
         headers=headers,
     )
-    assert rejected.status_code == 400
+    assert settled.status_code == 200
+    assert settled.json()["consent_warning"] is True
     with Session(engine) as session:
-        assert session.get(Payment, as_uuid(payment_id)).status == PaymentStatus.PENDING
+        assert session.get(Payment, as_uuid(payment_id)).status == PaymentStatus.PAID
         assert session.get(Enrollment, as_uuid(enrollment["id"])).status == EnrollmentStatus.PENDING
 
     for document_type in ConsentDocumentType:
         assert record_consent(client, headers, enrollment["id"], document_type.value).status_code == 201
 
-    paid = client.patch(
-        f"/api/v1/payments/{payment_id}/status",
-        json={"status": PaymentStatus.PAID.value, "gateway_ref": "UTR-001"},
-        headers=headers,
-    )
-    assert paid.status_code == 200
-    assert paid.json()["status"] == PaymentStatus.PAID.value
-    assert paid.json()["paid_at"] is not None
     with Session(engine) as session:
         assert session.get(Enrollment, as_uuid(enrollment["id"])).status == EnrollmentStatus.ACTIVE
 

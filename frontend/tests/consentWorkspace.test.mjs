@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const source = readFileSync(new URL('../src/components/Students/StudentEnrollmentWorkspace.jsx', import.meta.url), 'utf8')
+
+test('workspace uses backend readiness and published template IDs instead of consent row counts', () => {
+  assert.match(source, /getEnrollmentReadiness/)
+  assert.match(source, /readiness\?\.consent_complete === true/)
+  assert.match(source, /readiness\?\.payment_actions_allowed === true/)
+  assert.match(source, /uploadConsentDocument\(enrollment\.id, recordingType, template\.id, documentFile\)/)
+  assert.doesNotMatch(source, /new Set\(consents\.map/)
+})
+
+test('workspace renders lifecycle, review, resubmission, and safe legacy guidance', () => {
+  for (const text of ['Compatible legacy', 'Upload correction', 'Confirm rejection', 'awaiting verified consent', 'must be reconciled']) assert.ok(source.includes(text), text)
+  assert.match(source, /formatLabel\(consent\.status\)/)
+  assert.match(source, /handleVerify/)
+  assert.match(source, /handleReject/)
+  assert.doesNotMatch(source, /href=\{consent\.document_url\}/)
+})
+
+test('workspace handles missing templates and explicit accessible status text', () => {
+  assert.ok(source.includes('No published template is available.'))
+  assert.match(source, /disabled=\{Boolean\(mutation\) \|\| !template\}/)
+  assert.match(source, /role="alert"/)
+  assert.match(source, /maxLength=\{1000\}/)
+})

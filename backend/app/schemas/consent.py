@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import (
     ConsentAuditEventType, ConsentDocumentType, ConsentIntegrityStatus,
@@ -87,4 +87,4 @@ class ConsentAuditEventResponse(BaseModel):
 
 
 class ConsentReviewRequest(BaseModel):
-    reason: Optional[str] = None
+    reason: Optional[str] = Field(default=None, max_length=1000)

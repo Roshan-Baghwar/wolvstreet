@@ -16,7 +16,7 @@ from app.schemas.payment import (
 from app.services.enrollment_guards import lock_enrollment
 from app.services.course_payment import require_unpaid_course, pending_course_attempts, is_academy
 from app.models.enums import PaymentSource
-from app.services.consent import get_missing_consents
+from app.services.enrollment_activation import activate_if_eligible, enrollment_readiness
 from app.services.subscription import advance_subscription_if_recurring
 
 
@@ -184,36 +184,13 @@ def update_payment_status(
         )
 
     if payload.status == PaymentStatus.PAID:
-        missing = get_missing_consents(
-            session,
-            payment.enrollment_id,
-        )
-
-        if missing:
-            missing_names = ", ".join(
-                sorted(document_type.value for document_type in missing)
-            )
-
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    "Cannot mark payment as paid — missing signed "
-                    f"consent(s): {missing_names}. "
-                    "Record consent before accepting payment."
-                ),
-            )
-
         payment.paid_at = datetime.now(timezone.utc)
-
-        enrollment = session.get(
-            Enrollment,
-            payment.enrollment_id,
-        )
-
-        if enrollment is not None:
-            if enrollment.status == EnrollmentStatus.PENDING:
-                enrollment.status = EnrollmentStatus.ACTIVE
-                session.add(enrollment)
+        readiness = enrollment_readiness(session, payment.enrollment_id)
+        payment.consent_warning = not readiness.consent_complete
+        payment.status = PaymentStatus.PAID
+        session.add(payment)
+        session.flush()
+        activate_if_eligible(session, payment.enrollment_id)
 
         advance_subscription_if_recurring(
             session,

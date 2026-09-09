@@ -1,0 +1,74 @@
+from dataclasses import dataclass
+
+from sqlmodel import Session, select
+
+from app.models import Enrollment, LegalConsent, Payment
+from app.models.enums import ConsentDocumentType, ConsentStatus, EnrollmentStatus, PaymentStatus
+from app.services.consent import REQUIRED_CONSENT_TYPES
+from app.services.enrollment_guards import lock_enrollment
+
+
+@dataclass(frozen=True)
+class EnrollmentReadiness:
+    enrollment_status: EnrollmentStatus
+    required_types: list[ConsentDocumentType]
+    verified_types: list[ConsentDocumentType]
+    pending_types: list[ConsentDocumentType]
+    rejected_types: list[ConsentDocumentType]
+    superseded_types: list[ConsentDocumentType]
+    compatible_legacy_types: list[ConsentDocumentType]
+    missing_types: list[ConsentDocumentType]
+    consent_complete: bool
+    payment_paid: bool
+    payment_actions_allowed: bool
+    paid_awaiting_consent: bool
+    consent_complete_awaiting_payment: bool
+    activation_state: str
+
+
+def enrollment_readiness(session: Session, enrollment_id, *, lock: bool = False) -> EnrollmentReadiness:
+    enrollment = lock_enrollment(session, enrollment_id) if lock else session.get(Enrollment, enrollment_id)
+    if enrollment is None:
+        raise LookupError("Enrollment not found.")
+    rows = list(session.exec(select(LegalConsent).where(LegalConsent.enrollment_id == enrollment_id)))
+    verified, pending, rejected, superseded, legacy = set(), set(), set(), set(), set()
+    for row in rows:
+        if row.is_legacy_accepted or row.template_version_id is None:
+            legacy.add(row.document_type)
+        elif row.status == ConsentStatus.VERIFIED:
+            verified.add(row.document_type)
+        elif row.status == ConsentStatus.PENDING_VERIFICATION:
+            pending.add(row.document_type)
+        elif row.status == ConsentStatus.REJECTED:
+            rejected.add(row.document_type)
+        elif row.status == ConsentStatus.SUPERSEDED:
+            superseded.add(row.document_type)
+    satisfied = (verified | legacy) & REQUIRED_CONSENT_TYPES
+    missing = REQUIRED_CONSENT_TYPES - satisfied
+    paid = session.exec(select(Payment.id).where(Payment.enrollment_id == enrollment_id, Payment.status == PaymentStatus.PAID)).first() is not None
+    complete = not missing
+    if enrollment.status == EnrollmentStatus.ACTIVE:
+        activation_state = "already_active"
+    elif enrollment.status in (EnrollmentStatus.COMPLETED, EnrollmentStatus.WITHDRAWN):
+        activation_state = "terminal"
+    elif paid and complete:
+        activation_state = "eligible"
+    elif paid:
+        activation_state = "paid_awaiting_consent"
+    elif complete:
+        activation_state = "consent_complete_awaiting_payment"
+    else:
+        activation_state = "awaiting_consent_and_payment"
+    ordered = lambda values: sorted(values, key=lambda value: value.value)
+    return EnrollmentReadiness(enrollment_status=enrollment.status, required_types=ordered(REQUIRED_CONSENT_TYPES), verified_types=ordered(verified), pending_types=ordered(pending), rejected_types=ordered(rejected), superseded_types=ordered(superseded), compatible_legacy_types=ordered(legacy), missing_types=ordered(missing), consent_complete=complete, payment_paid=paid, payment_actions_allowed=complete and not paid and enrollment.status == EnrollmentStatus.PENDING, paid_awaiting_consent=paid and not complete and enrollment.status == EnrollmentStatus.PENDING, consent_complete_awaiting_payment=complete and not paid and enrollment.status == EnrollmentStatus.PENDING, activation_state=activation_state)
+
+
+def activate_if_eligible(session: Session, enrollment_id) -> EnrollmentReadiness:
+    readiness = enrollment_readiness(session, enrollment_id, lock=True)
+    if readiness.activation_state == "eligible":
+        enrollment = session.get(Enrollment, enrollment_id)
+        enrollment.status = EnrollmentStatus.ACTIVE
+        session.add(enrollment)
+        session.flush()
+        return enrollment_readiness(session, enrollment_id)
+    return readiness

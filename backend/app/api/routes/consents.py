@@ -17,6 +17,7 @@ from app.models.enums import ConsentAuditEventType, ConsentCaptureMethod, Consen
 from app.schemas.consent import ConsentArtifactResponse, ConsentAuditEventResponse, ConsentReviewRequest, ConsentTemplateResponse, LegalConsentResponse
 from app.services.consent_storage import ConsentDocumentTooLarge, InvalidConsentDocument, InvalidStorageKey, LocalConsentDocumentStorage, get_consent_document_storage, iter_file, sanitize_filename
 from app.services.enrollment_guards import require_consent_writable
+from app.services.enrollment_activation import activate_if_eligible
 
 router = APIRouter(prefix="/enrollments", tags=["consents"])
 document_router = APIRouter(prefix="/consents", tags=["consents"])
@@ -160,7 +161,14 @@ def _transition(consent_id, target, session, admin, reason=None):
 
 
 @document_router.post("/{consent_id}/verify", response_model=LegalConsentResponse)
-def verify_consent(consent_id: UUID, session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin)): return _transition(consent_id, ConsentStatus.VERIFIED, session, admin)
+def verify_consent(consent_id: UUID, session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin)):
+    consent = _transition(consent_id, ConsentStatus.VERIFIED, session, admin)
+    # Verification/audit are durable before activation is evaluated. A later
+    # activation failure must not erase the administrator's review decision.
+    activate_if_eligible(session, consent.enrollment_id)
+    session.commit()
+    session.refresh(consent)
+    return consent
 
 
 @document_router.post("/{consent_id}/reject", response_model=LegalConsentResponse)

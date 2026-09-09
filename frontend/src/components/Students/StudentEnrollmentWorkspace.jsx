@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, Copy, ExternalLink, GraduationCap, Plus } from 'lucide-react'
 import { getCohorts } from '../../api/cohorts'
-import { getConsentDocument, getEnrollmentConsents, uploadConsentDocument } from '../../api/consents'
-import { createEnrollment, getStudentEnrollments } from '../../api/enrollments'
+import { getConsentDocument, getConsentTemplateDocument, getEnrollmentConsents, getPublishedConsentTemplates, rejectConsent, uploadConsentDocument, verifyConsent } from '../../api/consents'
+import { createEnrollment, getEnrollmentReadiness, getStudentEnrollments } from '../../api/enrollments'
 import { createManualPayment, createPaymentLink, getEnrollmentPayments, updatePaymentStatus } from '../../api/payments'
 import { getProducts } from '../../api/products'
 import './StudentEnrollmentWorkspace.css'
@@ -44,11 +44,24 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
   const [paymentReference, setPaymentReference] = useState('')
   const [paymentLink, setPaymentLink] = useState('')
   const [paymentStateKnown, setPaymentStateKnown] = useState(false)
+  const [templates, setTemplates] = useState([])
+  const [readiness, setReadiness] = useState(null)
+  const [templateError, setTemplateError] = useState('')
+  const [rejectingConsentId, setRejectingConsentId] = useState('')
+  const [rejectionReason, setRejectionReason] = useState('')
+
+  async function refreshConsentState() {
+    const [consentData, templateData, readinessData] = await Promise.all([
+      getEnrollmentConsents(enrollment.id), getPublishedConsentTemplates(), getEnrollmentReadiness(enrollment.id),
+    ])
+    setConsents(consentData); setTemplates(templateData); setReadiness(readinessData); setTemplateError('')
+    return readinessData
+  }
 
   async function refreshPayments() {
     setPaymentLink(''); setPaymentStateKnown(false)
-    const [rows] = await Promise.all([getEnrollmentPayments(enrollment.id), onRefreshEnrollments()])
-    setPayments(rows); setPaymentStateKnown(true)
+    const [rows, readinessData] = await Promise.all([getEnrollmentPayments(enrollment.id), getEnrollmentReadiness(enrollment.id), onRefreshEnrollments()])
+    setPayments(rows); setReadiness(readinessData); setPaymentStateKnown(true)
   }
   async function handleRefreshPayments() {
     if (mutation) return
@@ -59,32 +72,33 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
 
   useEffect(() => {
     let current = true
-    Promise.all([getEnrollmentConsents(enrollment.id), getEnrollmentPayments(enrollment.id)])
-      .then(([consentData, paymentData]) => { if (current) { setConsents(consentData); setPayments(paymentData); setPaymentStateKnown(true) } })
-      .catch((requestError) => { if (current) setError(requestError.message || 'Unable to load consent and payment details.') })
+    Promise.all([getEnrollmentConsents(enrollment.id), getEnrollmentPayments(enrollment.id), getPublishedConsentTemplates(), getEnrollmentReadiness(enrollment.id)])
+      .then(([consentData, paymentData, templateData, readinessData]) => { if (current) { setConsents(consentData); setPayments(paymentData); setTemplates(templateData); setReadiness(readinessData); setPaymentStateKnown(true) } })
+      .catch((requestError) => { if (current) { setError(requestError.message || 'Unable to load consent and payment details.'); setTemplateError('Published templates could not be loaded.') } })
       .finally(() => { if (current) setIsLoading(false) })
     return () => { current = false }
   }, [enrollment.id])
 
-  const signedTypes = new Set(consents.map((consent) => consent.document_type))
-  const missingCount = REQUIRED_CONSENTS.filter(({ type }) => !signedTypes.has(type)).length
-  const allConsentsComplete = missingCount === 0
+  const templateByType = new Map(templates.filter((template) => template.status === 'published').map((template) => [template.document_type, template]))
+  const missingCount = readiness?.missing_types?.length ?? REQUIRED_CONSENTS.length
+  const allConsentsComplete = readiness?.consent_complete === true
   const hasPaidPayment = payments.some((payment) => payment.status === 'paid')
   const isReadOnly = ['completed', 'withdrawn'].includes(enrollment.status)
-  const canCollectPayment = paymentStateKnown && allConsentsComplete && !hasPaidPayment && !isReadOnly
+  const canCollectPayment = paymentStateKnown && readiness?.payment_actions_allowed === true && !hasPaidPayment && !isReadOnly
   const pendingManual = payments.some(p => p.status === 'pending' && p.source === 'manual')
   const pendingGateway = payments.some(p => p.status === 'pending' && p.source === 'gateway_link')
 
   async function handleRecordConsent(event) {
     event.preventDefault()
-    if (mutation || isReadOnly || !recordingType || !documentFile || signedTypes.has(recordingType)) return
+    const template = templateByType.get(recordingType)
+    if (mutation || isReadOnly || !recordingType || !documentFile || !template) return
     setError(''); setSuccess(''); setMutation(`consent:${recordingType}`)
     try {
-      const consent = await uploadConsentDocument(enrollment.id, recordingType, documentFile)
-      setConsents((current) => [consent, ...current])
-      setSuccess(`${REQUIRED_CONSENTS.find(({ type }) => type === recordingType)?.label} recorded.`)
+      await uploadConsentDocument(enrollment.id, recordingType, template.id, documentFile)
+      await refreshConsentState()
+      setSuccess(`${REQUIRED_CONSENTS.find(({ type }) => type === recordingType)?.label} uploaded and pending verification.`)
       setRecordingType(''); setDocumentFile(null)
-    } catch (requestError) { setError(requestError.message || 'Unable to record consent.') }
+    } catch (requestError) { setError(({ 409: 'A current submission already exists. Refresh and review it.', 410: 'This consent workflow is retired. Refresh and use a published template.', 413: 'The PDF exceeds the upload limit.', 422: 'The PDF or template selection is invalid.' })[requestError.status] || requestError.message || 'Unable to record consent.') }
     finally { setMutation('') }
   }
 
@@ -99,8 +113,33 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
       if (viewer) viewer.location.href = objectUrl
       else setError('The browser blocked the document viewer. Allow pop-ups and try again.')
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000)
-    } catch (requestError) { viewer?.close(); setError(requestError.message || 'Unable to open the signed document.') }
+    } catch (requestError) { viewer?.close(); setError(requestError.status === 409 ? 'This legacy document must be reconciled before it can be opened.' : requestError.message || 'Unable to open the signed document.') }
     finally { setViewingConsentId('') }
+  }
+
+  async function handleViewTemplate(template) {
+    const viewer = window.open('', '_blank'); if (viewer) viewer.opener = null
+    try { const blob = await getConsentTemplateDocument(template.id); const url = URL.createObjectURL(blob); if (viewer) viewer.location.href = url; else throw new Error('The browser blocked the template viewer.'); window.setTimeout(() => URL.revokeObjectURL(url), 60000) }
+    catch (requestError) { viewer?.close(); setError(requestError.message || 'Unable to open the consent template.') }
+  }
+
+  async function handleVerify(consent) {
+    if (mutation || !window.confirm(`Verify this ${formatLabel(consent.document_type)} signed PDF? Verification records an internal review decision.`)) return
+    setMutation(`verify:${consent.id}`); setError(''); setSuccess('')
+    try { await verifyConsent(consent.id); const next = await refreshConsentState(); await onRefreshEnrollments(); setSuccess(next.enrollment_status === 'active' ? 'Consent verified. The paid enrollment is now Active.' : 'Consent verified.') }
+    catch (requestError) { setError(requestError.status === 409 ? 'This consent was already reviewed. The latest state has been reloaded.' : requestError.message || 'Unable to verify consent.'); await refreshConsentState().catch(() => {}) }
+    finally { setMutation('') }
+  }
+
+  async function handleReject(consent) {
+    const reason = rejectionReason.trim()
+    if (mutation || !reason) { setError('Enter a rejection reason before rejecting this consent.'); return }
+    if (reason.length > 1000) { setError('Rejection reason must be 1,000 characters or fewer.'); return }
+    if (!window.confirm('Reject this signed PDF? A corrected submission will create new history.')) return
+    setMutation(`reject:${consent.id}`); setError(''); setSuccess('')
+    try { await rejectConsent(consent.id, reason); await refreshConsentState(); setRejectingConsentId(''); setRejectionReason(''); setSuccess('Consent rejected. Upload a corrected signed PDF when ready.') }
+    catch (requestError) { setError(requestError.status === 409 ? 'This consent was already reviewed. The latest state has been reloaded.' : requestError.message || 'Unable to reject consent.'); await refreshConsentState().catch(() => {}) }
+    finally { setMutation('') }
   }
 
   async function handleCreateManualPayment() {
@@ -163,16 +202,32 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
     <div className="operations-grid">
       <section className="workspace-consents">
         <div className="workspace-section-heading"><div><span>REQUIREMENTS</span><h4>Legal Consents</h4></div><strong className={allConsentsComplete ? 'ready' : ''}>{allConsentsComplete ? 'Complete' : `${missingCount} missing`}</strong></div>
+        {templateError && <p className="workspace-note warning" role="alert">{templateError}</p>}
+        {readiness?.paid_awaiting_consent && <p className="workspace-note warning">Payment is recorded as paid. Enrollment is awaiting verified consent.</p>}
+        {readiness?.consent_complete_awaiting_payment && <p className="workspace-note complete"><Check size={14} /> Consent is complete. Enrollment is awaiting payment.</p>}
         <div className="workspace-consent-list">{REQUIRED_CONSENTS.map(({ type, label }) => {
-          const consent = consents.find((item) => item.document_type === type)
+          const typeRecords = consents.filter((item) => item.document_type === type)
+          const consent = typeRecords.find((item) => item.status !== 'superseded') || typeRecords[0]
+          const history = typeRecords.filter((item) => item.id !== consent?.id)
+          const template = templateByType.get(type)
+          const compatibleLegacy = readiness?.compatible_legacy_types?.includes(type)
+          const complete = readiness?.verified_types?.includes(type) || compatibleLegacy
+          const state = compatibleLegacy ? 'Compatible legacy' : consent ? formatLabel(consent.status) : 'Missing'
           return <div className="workspace-consent-row" key={type}>
-            <span className={consent ? 'consent-check signed' : 'consent-check'}>{consent ? <Check size={14} /> : '!'}</span>
-            <div><strong>{label}</strong><span>{consent ? `Recorded ${formatDate(consent.signed_at)}${consent.document_original_name ? ` · ${consent.document_original_name}` : ''}` : 'Missing'}</span></div>
-            {consent ? (consent.has_stored_document ? <button type="button" onClick={() => handleViewDocument(consent)} disabled={Boolean(viewingConsentId)}>{viewingConsentId === consent.id ? 'Opening...' : 'View signed document'} <ExternalLink size={12} /></button> : <a href={consent.document_url} target="_blank" rel="noreferrer">Legacy document <ExternalLink size={12} /></a>) : !isReadOnly && <button type="button" onClick={() => { setRecordingType(type); setDocumentFile(null); setError('') }} disabled={Boolean(mutation)}>Record Consent</button>}
+            <span className={complete ? 'consent-check signed' : 'consent-check'}>{complete ? <Check size={14} /> : '!'}</span>
+            <div><strong>{label}</strong><span>{state}{consent ? ` · ${formatDate(consent.signed_at)}${consent.document_original_name ? ` · ${consent.document_original_name}` : ''}` : ''}</span><span>{template ? `${template.title} · Version ${template.version}` : 'No published template is available.'}</span>{consent?.rejection_reason && <span role="alert">Reason: {consent.rejection_reason}</span>}{compatibleLegacy && !consent?.has_stored_document && <span>Legacy evidence requires migration or review; no external link is opened.</span>}{history.length > 0 && <span>History: {history.map((item) => formatLabel(item.status)).join(', ')}</span>}</div>
+            <div className="workspace-consent-actions">
+              {template && <button type="button" onClick={() => handleViewTemplate(template)} disabled={Boolean(mutation)}>View template <ExternalLink size={12} /></button>}
+              {consent?.has_stored_document && <button type="button" onClick={() => handleViewDocument(consent)} disabled={Boolean(viewingConsentId)}>{viewingConsentId === consent.id ? 'Opening...' : compatibleLegacy ? 'View reconciled evidence' : 'View signed PDF'} <ExternalLink size={12} /></button>}
+              {consent?.status === 'pending_verification' && <><button type="button" onClick={() => handleVerify(consent)} disabled={Boolean(mutation)}>Verify</button><button type="button" onClick={() => { setRejectingConsentId(consent.id); setRejectionReason(''); setError('') }} disabled={Boolean(mutation)}>Reject</button></>}
+              {!isReadOnly && (!consent || ['rejected', 'superseded'].includes(consent.status)) && <button type="button" onClick={() => { setRecordingType(type); setDocumentFile(null); setError('') }} disabled={Boolean(mutation) || !template}>{consent ? 'Upload correction' : 'Upload signed PDF'}</button>}
+            </div>
+            {rejectingConsentId === consent?.id && <div className="workspace-reject-form"><label><span>Rejection reason</span><textarea value={rejectionReason} maxLength={1000} onChange={(event) => setRejectionReason(event.target.value)} required /></label><span>{rejectionReason.length}/1000</span><button type="button" onClick={() => handleReject(consent)} disabled={Boolean(mutation) || !rejectionReason.trim()}>Confirm rejection</button><button type="button" onClick={() => { setRejectingConsentId(''); setRejectionReason('') }} disabled={Boolean(mutation)}>Cancel</button></div>}
           </div>
         })}</div>
-        {!isReadOnly && recordingType && !signedTypes.has(recordingType) && <form className="workspace-consent-form" onSubmit={handleRecordConsent}>
+        {!isReadOnly && recordingType && <form className="workspace-consent-form" onSubmit={handleRecordConsent}>
           <strong>Record {REQUIRED_CONSENTS.find(({ type }) => type === recordingType)?.label}</strong>
+          <span>Template: {templateByType.get(recordingType)?.title} · Version {templateByType.get(recordingType)?.version}</span>
           <label><span>Select signed PDF</span><input type="file" accept="application/pdf,.pdf" onChange={(event) => setDocumentFile(event.target.files?.[0] || null)} disabled={Boolean(mutation)} required /><small>PDF only · Maximum 10 MiB</small></label>
           {documentFile && <span className="selected-consent-file">Selected: {documentFile.name}</span>}
           <div><button type="button" onClick={() => { setRecordingType(''); setDocumentFile(null) }} disabled={Boolean(mutation)}>Cancel</button><button type="submit" disabled={Boolean(mutation) || !documentFile}>{mutation.startsWith('consent:') ? 'Uploading...' : 'Upload / Record Consent'}</button></div>
@@ -181,7 +236,7 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
 
       <section className="workspace-payments">
         <div className="workspace-section-heading"><div><span>FINANCE</span><h4>Academy Course Payment</h4></div><button type="button" onClick={handleRefreshPayments} disabled={Boolean(mutation)}>{mutation === 'refresh' ? 'Refreshing…' : 'Refresh Payments'}</button></div>
-        {!allConsentsComplete && !hasPaidPayment && !isReadOnly && <p className="workspace-note warning">Complete all required consents before collecting payment.</p>}
+        {!canCollectPayment && !hasPaidPayment && !isReadOnly && <p className="workspace-note warning">{readiness?.paid_awaiting_consent ? 'Payment is paid; enrollment awaits verified consent.' : `Payment actions remain disabled until verified consent is complete${readiness?.missing_types?.length ? `: ${readiness.missing_types.map(formatLabel).join(', ')}` : '.'}`}</p>}
         {paymentLink && canCollectPayment && !mutation && <div className="workspace-payment-link"><a href={paymentLink} target="_blank" rel="noreferrer">Open Payment Link <ExternalLink size={13} /></a><button type="button" onClick={async () => { setError(''); setSuccess(''); try { await navigator.clipboard.writeText(paymentLink); setSuccess('Payment link copied') } catch { setError('Unable to copy the payment link. Use Open Payment Link, then copy its address.') } }}><Copy size={13} /> Copy Link</button></div>}
         <div className="workspace-payment-history">{payments.length === 0 ? <p>No payments recorded.</p> : payments.map((payment) => <article key={payment.id}>
           <div><strong>{formatMoney(payment.amount)} <small>{payment.currency}</small></strong><span className={`workspace-payment-status ${payment.status}`}>{formatLabel(payment.status)}</span></div>
