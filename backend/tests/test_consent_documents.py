@@ -197,7 +197,7 @@ def test_uploaded_consents_preserve_manual_payment_gating(client, headers, enrol
     assert settled.status_code == 200 and settled.json()["consent_warning"] is True
     with Session(engine) as session:
         assert session.get(Enrollment, UUID(enrollment["id"])).status == EnrollmentStatus.PENDING
-    for document_type in ConsentDocumentType:
+    for document_type in (ConsentDocumentType.ENROLLMENT_AGREEMENT, ConsentDocumentType.RISK_DISCLOSURE, ConsentDocumentType.PROGRAMME_POLICIES):
         consent = upload(client, headers, enrollment["id"], document_type.value)
         assert consent.status_code == 201
         assert client.post(f"/api/v1/consents/{consent.json()['id']}/verify", headers=headers).status_code == 200
@@ -217,6 +217,47 @@ def test_template_lifecycle_is_versioned_and_published_content_is_immutable(clie
     old = client.get(f"/api/v1/consent-templates/{first.json()['id']}", headers=headers).json()
     assert old["status"] == "retired"
     assert client.get(f"/api/v1/consent-templates/{first.json()['id']}/document", headers=headers).content == PDF_BYTES
+
+
+def test_programme_policies_replaces_evaluation_terms_for_new_operations(client, headers, enrollment):
+    draft = client.post("/api/v1/consent-templates", headers=headers, data={"document_type": "programme_policies", "title": "Programme Policies & Code of Conduct", "version": "2026.1"}, files={"document": ("policies.pdf", PDF_BYTES, "application/pdf")})
+    assert draft.status_code == 201
+    published = client.post(f"/api/v1/consent-templates/{draft.json()['id']}/publish", headers=headers)
+    assert published.status_code == 200
+    submitted = upload(client, headers, enrollment["id"], "programme_policies")
+    assert submitted.status_code == 201
+
+    obsolete = client.post("/api/v1/consent-templates", headers=headers, data={"document_type": "evaluation_terms", "title": "Evaluation Terms", "version": "new"}, files={"document": ("terms.pdf", PDF_BYTES, "application/pdf")})
+    assert obsolete.status_code == 409
+    rejected_upload = client.post(f"/api/v1/enrollments/{enrollment['id']}/consents/upload", headers=headers, data={"document_type": "evaluation_terms", "template_version_id": published.json()["id"]}, files={"document": ("terms.pdf", PDF_BYTES, "application/pdf")})
+    assert rejected_upload.status_code == 409
+
+
+def test_historical_evaluation_terms_metadata_remains_readable_and_deprecated(client, headers):
+    from app.models import ConsentTemplateVersion
+    from app.models.enums import ConsentTemplateStatus
+    with Session(engine) as session:
+        historical = ConsentTemplateVersion(document_type=ConsentDocumentType.EVALUATION_TERMS, title="Historical Evaluation Terms", version="legacy", status=ConsentTemplateStatus.RETIRED, is_legacy_placeholder=True)
+        session.add(historical); session.commit(); session.refresh(historical); historical_id = historical.id
+    response = client.get(f"/api/v1/consent-templates/{historical_id}", headers=headers)
+    assert response.status_code == 200
+    assert response.json()["document_type"] == "evaluation_terms"
+    assert response.json()["deprecated_for_new_use"] is True
+
+
+def test_historical_evaluation_terms_cannot_be_published_and_does_not_satisfy_readiness(client, headers, enrollment):
+    from app.models import ConsentTemplateVersion
+    from app.models.enums import ConsentTemplateStatus
+    with Session(engine) as session:
+        draft = ConsentTemplateVersion(document_type=ConsentDocumentType.EVALUATION_TERMS, title="Historical draft", version="legacy-draft", status=ConsentTemplateStatus.DRAFT, is_legacy_placeholder=True)
+        session.add(draft); session.flush()
+        session.add(LegalConsent(enrollment_id=UUID(enrollment["id"]), document_type=ConsentDocumentType.EVALUATION_TERMS, template_version_id=None, is_legacy_accepted=True))
+        session.commit(); session.refresh(draft); draft_id = draft.id
+    assert client.post(f"/api/v1/consent-templates/{draft_id}/publish", headers=headers).status_code == 409
+    readiness = client.get(f"/api/v1/enrollments/{enrollment['id']}/readiness", headers=headers).json()
+    assert "evaluation_terms" in readiness["compatible_legacy_types"]
+    assert "programme_policies" in readiness["missing_types"]
+    assert readiness["consent_complete"] is False
 
 
 def test_pending_review_rejection_resubmission_and_audit(client, headers, enrollment):
@@ -250,7 +291,8 @@ def test_consent_endpoints_require_authentication(client, enrollment):
 
 def test_readiness_projection_is_status_aware_and_exposes_no_storage_keys(client, headers, enrollment):
     initial = client.get(f"/api/v1/enrollments/{enrollment['id']}/readiness", headers=headers).json()
-    assert initial["missing_types"] == ["enrollment_agreement", "evaluation_terms", "risk_disclosure"]
+    assert initial["required_types"] == ["enrollment_agreement", "risk_disclosure", "programme_policies"]
+    assert initial["missing_types"] == ["enrollment_agreement", "risk_disclosure", "programme_policies"]
     assert initial["activation_state"] == "awaiting_consent_and_payment"
     pending = upload(client, headers, enrollment["id"]).json()
     state = client.get(f"/api/v1/enrollments/{enrollment['id']}/readiness", headers=headers).json()

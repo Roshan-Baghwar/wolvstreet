@@ -43,8 +43,9 @@ def enrollment_readiness(session: Session, enrollment_id, *, lock: bool = False)
             rejected.add(row.document_type)
         elif row.status == ConsentStatus.SUPERSEDED:
             superseded.add(row.document_type)
-    satisfied = (verified | legacy) & REQUIRED_CONSENT_TYPES
-    missing = REQUIRED_CONSENT_TYPES - satisfied
+    required = set(REQUIRED_CONSENT_TYPES)
+    satisfied = (verified | legacy) & required
+    missing = required - satisfied
     paid = session.exec(select(Payment.id).where(Payment.enrollment_id == enrollment_id, Payment.status == PaymentStatus.PAID)).first() is not None
     complete = not missing
     if enrollment.status == EnrollmentStatus.ACTIVE:
@@ -59,8 +60,9 @@ def enrollment_readiness(session: Session, enrollment_id, *, lock: bool = False)
         activation_state = "consent_complete_awaiting_payment"
     else:
         activation_state = "awaiting_consent_and_payment"
-    ordered = lambda values: sorted(values, key=lambda value: value.value)
-    return EnrollmentReadiness(enrollment_status=enrollment.status, required_types=ordered(REQUIRED_CONSENT_TYPES), verified_types=ordered(verified), pending_types=ordered(pending), rejected_types=ordered(rejected), superseded_types=ordered(superseded), compatible_legacy_types=ordered(legacy), missing_types=ordered(missing), consent_complete=complete, payment_paid=paid, payment_actions_allowed=complete and not paid and enrollment.status == EnrollmentStatus.PENDING, paid_awaiting_consent=paid and not complete and enrollment.status == EnrollmentStatus.PENDING, consent_complete_awaiting_payment=complete and not paid and enrollment.status == EnrollmentStatus.PENDING, activation_state=activation_state)
+    order = {value: index for index, value in enumerate(REQUIRED_CONSENT_TYPES)}
+    ordered = lambda values: sorted(values, key=lambda value: (order.get(value, len(order)), value.value))
+    return EnrollmentReadiness(enrollment_status=enrollment.status, required_types=list(REQUIRED_CONSENT_TYPES), verified_types=ordered(verified), pending_types=ordered(pending), rejected_types=ordered(rejected), superseded_types=ordered(superseded), compatible_legacy_types=ordered(legacy), missing_types=ordered(missing), consent_complete=complete, payment_paid=paid, payment_actions_allowed=complete and not paid and enrollment.status == EnrollmentStatus.PENDING, paid_awaiting_consent=paid and not complete and enrollment.status == EnrollmentStatus.PENDING, consent_complete_awaiting_payment=complete and not paid and enrollment.status == EnrollmentStatus.PENDING, activation_state=activation_state)
 
 
 def activate_if_eligible(session: Session, enrollment_id) -> EnrollmentReadiness:

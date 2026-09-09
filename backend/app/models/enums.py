@@ -31,7 +31,8 @@ class PaymentStatus(str, Enum):
 class ConsentDocumentType(str, Enum):
     ENROLLMENT_AGREEMENT = "enrollment_agreement"
     RISK_DISCLOSURE = "risk_disclosure"
-    EVALUATION_TERMS = "evaluation_terms"   # spells out: performance-contingent opportunity, not a guarantee
+    PROGRAMME_POLICIES = "programme_policies"
+    EVALUATION_TERMS = "evaluation_terms"   # deprecated; retained for historical evidence only
 
 
 class ConsentTemplateStatus(str, Enum):

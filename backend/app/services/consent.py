@@ -5,11 +5,11 @@ from sqlmodel import Session, select
 from app.models import LegalConsent
 from app.models.enums import ConsentDocumentType, ConsentStatus
 
-REQUIRED_CONSENT_TYPES = {
+REQUIRED_CONSENT_TYPES = (
     ConsentDocumentType.ENROLLMENT_AGREEMENT,
     ConsentDocumentType.RISK_DISCLOSURE,
-    ConsentDocumentType.EVALUATION_TERMS,
-}
+    ConsentDocumentType.PROGRAMME_POLICIES,
+)
 
 
 def get_missing_consents(session: Session, enrollment_id: UUID) -> set[ConsentDocumentType]:
@@ -23,4 +23,4 @@ def get_missing_consents(session: Session, enrollment_id: UUID) -> set[ConsentDo
             )
         )
     )
-    return REQUIRED_CONSENT_TYPES - signed
+    return set(REQUIRED_CONSENT_TYPES) - signed

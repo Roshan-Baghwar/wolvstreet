@@ -36,6 +36,7 @@ def _template(session, template_id):
 
 @template_router.post("", response_model=ConsentTemplateResponse, status_code=201)
 def create_template_draft(document_type: ConsentDocumentType = Form(...), title: str = Form(...), version: str = Form(...), document: UploadFile = File(...), effective_date: datetime | None = Form(default=None), session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
+    if document_type == ConsentDocumentType.EVALUATION_TERMS: raise HTTPException(409, "Evaluation Terms is deprecated and cannot be used for new templates.")
     if document.content_type != "application/pdf" or not title.strip() or not version.strip(): raise HTTPException(422, "Title, version, and PDF content are required.")
     template_id = uuid.uuid4(); key = f"templates/{document_type.value}/{template_id}/template.pdf"
     try: stored = storage.save_pdf(key, document.file, get_settings().MAX_CONSENT_UPLOAD_BYTES)
@@ -65,6 +66,7 @@ def get_template(template_id: UUID, session: Session = Depends(get_session), _ad
 def publish_template(template_id: UUID, session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin)):
     row = session.exec(select(ConsentTemplateVersion).where(ConsentTemplateVersion.id == template_id).with_for_update()).first()
     if row is None: raise HTTPException(404, "Consent template version not found.")
+    if row.document_type == ConsentDocumentType.EVALUATION_TERMS: raise HTTPException(409, "Evaluation Terms is deprecated and cannot be published for new use.")
     if row.status != ConsentTemplateStatus.DRAFT: raise HTTPException(409, "Only a draft template can be published.")
     if not row.storage_key or not row.sha256: raise HTTPException(409, "Template content is not available.")
     current = session.exec(select(ConsentTemplateVersion).where(ConsentTemplateVersion.document_type == row.document_type, ConsentTemplateVersion.status == ConsentTemplateStatus.PUBLISHED).with_for_update()).first(); now = utc_now_naive()
@@ -98,6 +100,7 @@ def retired_url_consent(enrollment_id: UUID, _admin: AdminUser = Depends(get_cur
 
 @router.post("/{enrollment_id}/consents/upload", response_model=LegalConsentResponse, status_code=201)
 def upload_consent_document(enrollment_id: UUID, document_type: ConsentDocumentType = Form(...), template_version_id: UUID = Form(...), document: UploadFile = File(...), ip_address: str | None = Form(default=None), session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
+    if document_type == ConsentDocumentType.EVALUATION_TERMS: raise HTTPException(409, "Evaluation Terms is historical and cannot be submitted for new consent.")
     require_consent_writable(session, enrollment_id); template = _template(session, template_version_id)
     if template.document_type != document_type or template.status != ConsentTemplateStatus.PUBLISHED: raise HTTPException(409, "Consent must reference the current published template for this document type.")
     existing = session.exec(select(LegalConsent).where(LegalConsent.enrollment_id == enrollment_id, LegalConsent.document_type == document_type, LegalConsent.status != ConsentStatus.SUPERSEDED).with_for_update()).first()
@@ -110,10 +113,17 @@ def upload_consent_document(enrollment_id: UUID, document_type: ConsentDocumentT
     now = utc_now_naive(); name = sanitize_filename(document.filename)
     consent = LegalConsent(id=consent_id, enrollment_id=enrollment_id, document_type=document_type, template_version_id=template.id, status=ConsentStatus.PENDING_VERIFICATION, capture_method=ConsentCaptureMethod.SIGNED_PDF_UPLOAD, submitted_by_admin_id=admin.id, document_storage_key=key, document_original_name=name, document_content_type="application/pdf", document_size_bytes=stored.size_bytes, signed_at=now, updated_at=now, ip_address=ip_address)
     artifact = ConsentArtifact(id=artifact_id, consent_id=consent_id, storage_key=key, original_name=name, size_bytes=stored.size_bytes, sha256=stored.sha256, integrity_status=ConsentIntegrityStatus.VERIFIED, uploaded_by_admin_id=admin.id)
-    if existing:
-        previous = existing.status; existing.status = ConsentStatus.SUPERSEDED; existing.updated_at = now; session.add(existing); _audit(session, existing, ConsentAuditEventType.SUPERSEDED, admin, previous, existing.status, {"replacement_consent_id": str(consent_id)})
-    session.add(consent); session.add(artifact); _audit(session, consent, ConsentAuditEventType.CONSENT_CREATED, admin, new=consent.status); _audit(session, consent, ConsentAuditEventType.ARTIFACT_UPLOADED, admin, metadata={"artifact_id": str(artifact_id), "sha256": stored.sha256}); _audit(session, consent, ConsentAuditEventType.SUBMITTED_FOR_VERIFICATION, admin, new=consent.status)
-    try: session.commit()
+    try:
+        if existing:
+            previous = existing.status; existing.status = ConsentStatus.SUPERSEDED; existing.updated_at = now; session.add(existing); _audit(session, existing, ConsentAuditEventType.SUPERSEDED, admin, previous, existing.status, {"replacement_consent_id": str(consent_id)})
+            session.flush()
+        # These models intentionally expose IDs rather than ORM relationships.
+        # Flush the parent first so PostgreSQL never inserts FK children ahead
+        # of the consent row (SQLite does not enforce this ordering failure).
+        session.add(consent)
+        session.flush()
+        session.add(artifact); _audit(session, consent, ConsentAuditEventType.CONSENT_CREATED, admin, new=consent.status); _audit(session, consent, ConsentAuditEventType.ARTIFACT_UPLOADED, admin, metadata={"artifact_id": str(artifact_id), "sha256": stored.sha256}); _audit(session, consent, ConsentAuditEventType.SUBMITTED_FOR_VERIFICATION, admin, new=consent.status)
+        session.commit()
     except IntegrityError as exc: session.rollback(); storage.delete(key); raise HTTPException(409, "A current consent submission already exists for this document type.") from exc
     except Exception: session.rollback(); storage.delete(key); raise
     session.refresh(consent); return consent

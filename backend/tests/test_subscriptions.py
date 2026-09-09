@@ -163,7 +163,7 @@ def add_required_consents(session, enrollment_id):
     for document_type in [
         ConsentDocumentType.ENROLLMENT_AGREEMENT,
         ConsentDocumentType.RISK_DISCLOSURE,
-        ConsentDocumentType.EVALUATION_TERMS,
+        ConsentDocumentType.PROGRAMME_POLICIES,
     ]:
         session.add(
             LegalConsent(
@@ -298,18 +298,23 @@ def test_same_consent_type_succeeds_for_different_enrollments(
         assert response.status_code == 201
 
 
-def test_all_different_consent_types_succeed_for_same_enrollment(
+def test_all_current_consent_types_succeed_for_same_enrollment(
     client, headers, student, one_time_product,
 ):
     enrollment = create_enrollment(client, headers, student["id"], one_time_product["id"])
-    for document_type in ConsentDocumentType:
+    current_types = (
+        ConsentDocumentType.ENROLLMENT_AGREEMENT,
+        ConsentDocumentType.RISK_DISCLOSURE,
+        ConsentDocumentType.PROGRAMME_POLICIES,
+    )
+    for document_type in current_types:
         response = record_consent(client, headers, enrollment["id"], document_type.value)
         assert response.status_code == 201
 
     response = client.get(f"/api/v1/enrollments/{enrollment['id']}/consents", headers=headers)
     assert response.status_code == 200
     assert {item["document_type"] for item in response.json()} == {
-        item.value for item in ConsentDocumentType
+        item.value for item in current_types
     }
 
 
@@ -374,7 +379,11 @@ def test_payment_requires_all_consents_then_activates_enrollment(
         assert session.get(Payment, as_uuid(payment_id)).status == PaymentStatus.PAID
         assert session.get(Enrollment, as_uuid(enrollment["id"])).status == EnrollmentStatus.PENDING
 
-    for document_type in ConsentDocumentType:
+    for document_type in (
+        ConsentDocumentType.ENROLLMENT_AGREEMENT,
+        ConsentDocumentType.RISK_DISCLOSURE,
+        ConsentDocumentType.PROGRAMME_POLICIES,
+    ):
         assert record_consent(client, headers, enrollment["id"], document_type.value).status_code == 201
 
     with Session(engine) as session:

@@ -22,7 +22,15 @@ test('workspace renders lifecycle, review, resubmission, and safe legacy guidanc
 
 test('workspace handles missing templates and explicit accessible status text', () => {
   assert.ok(source.includes('No published template is available.'))
+  assert.ok(source.includes('No published consent templates are available.'))
+  assert.match(source, /!templateError && templates\.length === 0/)
+  assert.match(source, /templateError && <p[^>]+role="alert"/)
   assert.match(source, /disabled=\{Boolean\(mutation\) \|\| !template\}/)
   assert.match(source, /role="alert"/)
   assert.match(source, /maxLength=\{1000\}/)
+  assert.match(source, /className="workspace-refresh-button"/)
+  assert.match(source, /RefreshCw/)
+  assert.match(source, /programme_policies/)
+  assert.match(source, /Programme Policies & Code of Conduct/)
+  assert.doesNotMatch(source, /type: 'evaluation_terms'/)
 })
