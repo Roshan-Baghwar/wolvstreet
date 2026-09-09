@@ -51,11 +51,18 @@
 .workspace-payment-status { font-size: var(--font-micro); }
 
 .workspace-consent-actions { align-items: flex-end; }
+.workspace-refresh-button { min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: #fff; color: var(--text-secondary); cursor: pointer; font-size: var(--font-meta); font-weight: 650; white-space: nowrap; transition: border-color .16s ease, color .16s ease, background .16s ease; }
+.workspace-refresh-button:hover:not(:disabled) { border-color: #c9ae79; background: var(--wolvs-gold-soft); color: var(--wolvs-gold-dark); }
+.workspace-refresh-button:focus-visible { outline: 2px solid var(--wolvs-gold-dark); outline-offset: 2px; }
+.workspace-refresh-button .is-spinning { animation: workspace-spin .8s linear infinite; }
+@keyframes workspace-spin { to { transform: rotate(360deg); } }
 .workspace-reject-form { grid-column: 2 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 7px; padding-top: 8px; border-top: 1px solid var(--border-light); }
 .workspace-reject-form label { display: flex; flex-direction: column; gap: 5px; }
 .workspace-reject-form textarea { min-height: 68px; resize: vertical; padding: 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); font: inherit; }
 
 @media (max-width: 680px) {
+  .workspace-payments .workspace-section-heading { align-items: stretch; flex-direction: column; }
+  .workspace-section-heading .workspace-refresh-button { width: 100%; }
   .workspace-consent-actions, .workspace-reject-form { grid-column: 2; grid-template-columns: 1fr; align-items: stretch; }
   .workspace-consent-actions button, .workspace-reject-form button { justify-content: center; }
 }

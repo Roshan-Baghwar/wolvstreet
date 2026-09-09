@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Copy, ExternalLink, GraduationCap, Plus } from 'lucide-react'
+import { Check, Copy, ExternalLink, GraduationCap, Plus, RefreshCw } from 'lucide-react'
 import { getCohorts } from '../../api/cohorts'
 import { getConsentDocument, getConsentTemplateDocument, getEnrollmentConsents, getPublishedConsentTemplates, rejectConsent, uploadConsentDocument, verifyConsent } from '../../api/consents'
 import { createEnrollment, getEnrollmentReadiness, getStudentEnrollments } from '../../api/enrollments'
@@ -203,6 +203,7 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
       <section className="workspace-consents">
         <div className="workspace-section-heading"><div><span>REQUIREMENTS</span><h4>Legal Consents</h4></div><strong className={allConsentsComplete ? 'ready' : ''}>{allConsentsComplete ? 'Complete' : `${missingCount} missing`}</strong></div>
         {templateError && <p className="workspace-note warning" role="alert">{templateError}</p>}
+        {!templateError && templates.length === 0 && <p className="workspace-note warning" role="status">No published consent templates are available. Legally approved templates must be published before signed PDF uploads can begin.</p>}
         {readiness?.paid_awaiting_consent && <p className="workspace-note warning">Payment is recorded as paid. Enrollment is awaiting verified consent.</p>}
         {readiness?.consent_complete_awaiting_payment && <p className="workspace-note complete"><Check size={14} /> Consent is complete. Enrollment is awaiting payment.</p>}
         <div className="workspace-consent-list">{REQUIRED_CONSENTS.map(({ type, label }) => {
@@ -235,7 +236,7 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
       </section>
 
       <section className="workspace-payments">
-        <div className="workspace-section-heading"><div><span>FINANCE</span><h4>Academy Course Payment</h4></div><button type="button" onClick={handleRefreshPayments} disabled={Boolean(mutation)}>{mutation === 'refresh' ? 'Refreshing…' : 'Refresh Payments'}</button></div>
+        <div className="workspace-section-heading"><div><span>FINANCE</span><h4>Academy Course Payment</h4></div><button type="button" className="workspace-refresh-button" onClick={handleRefreshPayments} disabled={Boolean(mutation)}><RefreshCw size={14} className={mutation === 'refresh' ? 'is-spinning' : ''} aria-hidden="true" />{mutation === 'refresh' ? 'Refreshing…' : 'Refresh Payments'}</button></div>
         {!canCollectPayment && !hasPaidPayment && !isReadOnly && <p className="workspace-note warning">{readiness?.paid_awaiting_consent ? 'Payment is paid; enrollment awaits verified consent.' : `Payment actions remain disabled until verified consent is complete${readiness?.missing_types?.length ? `: ${readiness.missing_types.map(formatLabel).join(', ')}` : '.'}`}</p>}
         {paymentLink && canCollectPayment && !mutation && <div className="workspace-payment-link"><a href={paymentLink} target="_blank" rel="noreferrer">Open Payment Link <ExternalLink size={13} /></a><button type="button" onClick={async () => { setError(''); setSuccess(''); try { await navigator.clipboard.writeText(paymentLink); setSuccess('Payment link copied') } catch { setError('Unable to copy the payment link. Use Open Payment Link, then copy its address.') } }}><Copy size={13} /> Copy Link</button></div>}
         <div className="workspace-payment-history">{payments.length === 0 ? <p>No payments recorded.</p> : payments.map((payment) => <article key={payment.id}>

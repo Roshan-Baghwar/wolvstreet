@@ -110,10 +110,17 @@ def upload_consent_document(enrollment_id: UUID, document_type: ConsentDocumentT
     now = utc_now_naive(); name = sanitize_filename(document.filename)
     consent = LegalConsent(id=consent_id, enrollment_id=enrollment_id, document_type=document_type, template_version_id=template.id, status=ConsentStatus.PENDING_VERIFICATION, capture_method=ConsentCaptureMethod.SIGNED_PDF_UPLOAD, submitted_by_admin_id=admin.id, document_storage_key=key, document_original_name=name, document_content_type="application/pdf", document_size_bytes=stored.size_bytes, signed_at=now, updated_at=now, ip_address=ip_address)
     artifact = ConsentArtifact(id=artifact_id, consent_id=consent_id, storage_key=key, original_name=name, size_bytes=stored.size_bytes, sha256=stored.sha256, integrity_status=ConsentIntegrityStatus.VERIFIED, uploaded_by_admin_id=admin.id)
-    if existing:
-        previous = existing.status; existing.status = ConsentStatus.SUPERSEDED; existing.updated_at = now; session.add(existing); _audit(session, existing, ConsentAuditEventType.SUPERSEDED, admin, previous, existing.status, {"replacement_consent_id": str(consent_id)})
-    session.add(consent); session.add(artifact); _audit(session, consent, ConsentAuditEventType.CONSENT_CREATED, admin, new=consent.status); _audit(session, consent, ConsentAuditEventType.ARTIFACT_UPLOADED, admin, metadata={"artifact_id": str(artifact_id), "sha256": stored.sha256}); _audit(session, consent, ConsentAuditEventType.SUBMITTED_FOR_VERIFICATION, admin, new=consent.status)
-    try: session.commit()
+    try:
+        if existing:
+            previous = existing.status; existing.status = ConsentStatus.SUPERSEDED; existing.updated_at = now; session.add(existing); _audit(session, existing, ConsentAuditEventType.SUPERSEDED, admin, previous, existing.status, {"replacement_consent_id": str(consent_id)})
+            session.flush()
+        # These models intentionally expose IDs rather than ORM relationships.
+        # Flush the parent first so PostgreSQL never inserts FK children ahead
+        # of the consent row (SQLite does not enforce this ordering failure).
+        session.add(consent)
+        session.flush()
+        session.add(artifact); _audit(session, consent, ConsentAuditEventType.CONSENT_CREATED, admin, new=consent.status); _audit(session, consent, ConsentAuditEventType.ARTIFACT_UPLOADED, admin, metadata={"artifact_id": str(artifact_id), "sha256": stored.sha256}); _audit(session, consent, ConsentAuditEventType.SUBMITTED_FOR_VERIFICATION, admin, new=consent.status)
+        session.commit()
     except IntegrityError as exc: session.rollback(); storage.delete(key); raise HTTPException(409, "A current consent submission already exists for this document type.") from exc
     except Exception: session.rollback(); storage.delete(key); raise
     session.refresh(consent); return consent
