@@ -34,6 +34,45 @@ class ConsentDocumentType(str, Enum):
     EVALUATION_TERMS = "evaluation_terms"   # spells out: performance-contingent opportunity, not a guarantee
 
 
+class ConsentTemplateStatus(str, Enum):
+    DRAFT = "draft"
+    PUBLISHED = "published"
+    RETIRED = "retired"
+
+
+class ConsentStatus(str, Enum):
+    PENDING_VERIFICATION = "pending_verification"
+    VERIFIED = "verified"
+    REJECTED = "rejected"
+    SUPERSEDED = "superseded"
+
+
+class ConsentCaptureMethod(str, Enum):
+    SIGNED_PDF_UPLOAD = "signed_pdf_upload"
+    LEGACY = "legacy"
+
+
+class ConsentIntegrityStatus(str, Enum):
+    VERIFIED = "verified"
+    UNRECONCILED = "unreconciled"
+    MISSING = "missing"
+    MISMATCH = "mismatch"
+
+
+class ConsentAuditEventType(str, Enum):
+    CONSENT_CREATED = "consent_created"
+    ARTIFACT_UPLOADED = "artifact_uploaded"
+    SUBMITTED_FOR_VERIFICATION = "submitted_for_verification"
+    VERIFIED = "verified"
+    REJECTED = "rejected"
+    SUPERSEDED = "superseded"
+    DOWNLOADED = "downloaded"
+    INTEGRITY_VERIFIED = "integrity_verified"
+    INTEGRITY_FAILED = "integrity_failed"
+    LEGACY_BACKFILLED = "legacy_backfilled"
+    LEGACY_RECONCILED = "legacy_reconciled"
+
+
 class EvaluationStatus(str, Enum):
     NOT_STARTED = "not_started"
     IN_PROGRESS = "in_progress"

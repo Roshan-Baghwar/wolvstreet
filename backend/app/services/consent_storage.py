@@ -1,6 +1,8 @@
 import os
 import re
 import tempfile
+import hashlib
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Iterator
 
@@ -17,6 +19,12 @@ class InvalidConsentDocument(ValueError):
 
 class ConsentDocumentTooLarge(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class StoredDocument:
+    size_bytes: int
+    sha256: str
 
 
 def sanitize_filename(filename: str | None) -> str:
@@ -41,12 +49,15 @@ class LocalConsentDocumentStorage:
             raise InvalidStorageKey("Invalid document storage key.") from exc
         return candidate
 
-    def save_pdf(self, key: str, source: BinaryIO, max_bytes: int) -> int:
+    def save_pdf(self, key: str, source: BinaryIO, max_bytes: int) -> StoredDocument:
         destination = self._resolve(key)
+        if destination.exists():
+            raise FileExistsError("Document storage key already exists.")
         destination.parent.mkdir(parents=True, exist_ok=True)
         temp_path: Path | None = None
         total = 0
         signature = b""
+        digest = hashlib.sha256()
         try:
             descriptor, temp_name = tempfile.mkstemp(prefix=".upload-", dir=destination.parent)
             temp_path = Path(temp_name)
@@ -57,6 +68,7 @@ class LocalConsentDocumentStorage:
                         raise ConsentDocumentTooLarge("Consent document exceeds the upload limit.")
                     if len(signature) < 5:
                         signature += chunk[: 5 - len(signature)]
+                    digest.update(chunk)
                     output.write(chunk)
                 if total == 0:
                     raise InvalidConsentDocument("Consent document must not be empty.")
@@ -64,9 +76,11 @@ class LocalConsentDocumentStorage:
                     raise InvalidConsentDocument("Uploaded document is not a valid PDF.")
                 output.flush()
                 os.fsync(output.fileno())
-            os.replace(temp_path, destination)
+            # Hard-link creation is atomic and refuses an existing destination.
+            os.link(temp_path, destination)
+            temp_path.unlink()
             temp_path = None
-            return total
+            return StoredDocument(size_bytes=total, sha256=digest.hexdigest())
         finally:
             if temp_path is not None:
                 temp_path.unlink(missing_ok=True)
@@ -79,6 +93,20 @@ class LocalConsentDocumentStorage:
 
     def exists(self, key: str) -> bool:
         return self._resolve(key).is_file()
+
+    def checksum(self, key: str) -> str:
+        digest = hashlib.sha256()
+        with self.open(key) as handle:
+            while chunk := handle.read(64 * 1024):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    def keys(self) -> Iterator[str]:
+        if not self.root.exists():
+            return
+        for path in self.root.rglob("*"):
+            if path.is_file() and not path.name.startswith(".upload-"):
+                yield path.relative_to(self.root).as_posix()
 
 
 def get_consent_document_storage() -> LocalConsentDocumentStorage:

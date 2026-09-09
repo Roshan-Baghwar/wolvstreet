@@ -13,7 +13,7 @@ from sqlalchemy import create_engine, text
 from app.core.config import get_settings
 
 SNAPSHOT_REVISION = "e12a4b6c8d90"
-BASELINE = "f2a7c9d4e681"
+BASELINE = "c3d8f1a2b4e6"
 BACKEND = Path(__file__).resolve().parents[2]
 
 

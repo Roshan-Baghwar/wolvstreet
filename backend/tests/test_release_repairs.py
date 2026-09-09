@@ -176,12 +176,17 @@ def test_gateway_paid_blocks_second_payment_and_preserves_warning(repair, monkey
         gateway = Payment(enrollment_id=UUID(ids['enrollment']), amount=Decimal('100'), source=PaymentSource.GATEWAY_LINK)
         s.add(gateway)
         for consent in s.exec(select(LegalConsent)).all(): s.delete(consent)
+        s.get(Enrollment, UUID(ids['enrollment'])).status = EnrollmentStatus.PENDING
         s.commit(); gid = str(gateway.id)
-    assert signed_webhook(c, gid, monkeypatch).status_code == 200
+    first = signed_webhook(c, gid, monkeypatch)
+    assert first.status_code == 200
+    assert first.json()['activation_state'] == 'paid_awaiting_consent'
     assert signed_webhook(c, gid, monkeypatch).json()['status'] == 'already_processed'
     assert c.patch(f"/api/v1/payments/{manual['id']}/status", json={'status':'paid'}).status_code == 409
     rows = c.get(f"/api/v1/enrollments/{ids['enrollment']}/payments").json()
     assert next(p for p in rows if p['id'] == gid)['consent_warning'] is True
+    with Session(engine) as s:
+        assert s.get(Enrollment, UUID(ids['enrollment'])).status == EnrollmentStatus.PENDING
     assert signed_webhook(c, manual['id'], monkeypatch).status_code == 409
     assert ordinary(c, ids).status_code == 409
 
@@ -281,5 +286,5 @@ def test_historical_consents_read_only(repair,state):
         e=s.get(Enrollment,UUID(ids['enrollment']));e.status=EnrollmentStatus(state);s.add(e);s.commit()
     url=f"/api/v1/enrollments/{ids['enrollment']}/consents"
     assert len(c.get(url).json())==3
-    assert c.post(url,json={'document_type':'risk_disclosure','document_url':'https://example.com/test.pdf'}).status_code==409
-    assert c.post(url+'/upload',data={'document_type':'risk_disclosure'},files={'document':('test.pdf',b'%PDF-1.4\n','application/pdf')}).status_code==409
+    assert c.post(url,json={'document_type':'risk_disclosure','document_url':'https://example.com/test.pdf'}).status_code==410
+    assert c.post(url+'/upload',data={'document_type':'risk_disclosure','template_version_id':'00000000-0000-0000-0000-000000000000'},files={'document':('test.pdf',b'%PDF-1.4\n','application/pdf')}).status_code==409

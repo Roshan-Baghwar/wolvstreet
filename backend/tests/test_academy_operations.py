@@ -5,6 +5,7 @@ os.environ["JWT_SECRET_KEY"] = "testsecret"
 
 import pytest
 from datetime import date
+from uuid import UUID
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
@@ -12,7 +13,8 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models import AdminUser
+from app.models import AdminUser, Enrollment
+from app.models.enums import EnrollmentStatus
 
 
 engine = create_engine(
@@ -88,10 +90,14 @@ def create_enrollment(client, headers, cohort_id, email, status="active"):
         "student_id": student["id"], "product_id": product["id"], "cohort_id": cohort_id,
     }).json()
     if status != "pending":
-        enrollment = client.patch(
-            f"/api/v1/enrollments/{enrollment['id']}/status",
-            headers=headers, json={"status": "active" if status == "completed" else status},
-        ).json()
+        # Attendance regressions model historical state directly; production
+        # activation must pass the payment/consent readiness guard.
+        with Session(engine) as session:
+            row = session.get(Enrollment, UUID(enrollment["id"]))
+            row.status = EnrollmentStatus.ACTIVE if status == "completed" else EnrollmentStatus(status)
+            session.add(row)
+            session.commit()
+        enrollment = client.get(f"/api/v1/enrollments/{enrollment['id']}", headers=headers).json()
         if status == "completed":
             assert client.post(f"/api/v1/enrollments/{enrollment['id']}/complete", headers=headers).status_code == 200
             enrollment = client.get(f"/api/v1/enrollments/{enrollment['id']}", headers=headers).json()

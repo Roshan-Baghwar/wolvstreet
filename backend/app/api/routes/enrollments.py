@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
 from app.models import AdminUser, Cohort, Enrollment, LegalConsent, Payment, Product, Student
-from app.models.enums import EnrollmentStatus, PaymentStatus
+from app.models.enums import ConsentStatus, EnrollmentStatus, PaymentStatus
 from app.services.enrollment_guards import lock_enrollment
 from app.models.enums import ProductType, BillingCycle
 from app.services.consent import REQUIRED_CONSENT_TYPES
@@ -22,8 +22,10 @@ from app.schemas.enrollment import (
     EnrollmentManagementStudent,
     EnrollmentPaymentSummary,
     EnrollmentResponse,
+    EnrollmentReadinessResponse,
     EnrollmentStatusUpdateRequest,
 )
+from app.services.enrollment_activation import activate_if_eligible, enrollment_readiness
 
 router = APIRouter(prefix="/enrollments", tags=["enrollments"])
 
@@ -67,6 +69,9 @@ def list_enrollment_management(
         .where(
             LegalConsent.enrollment_id.in_(enrollment_ids),
             LegalConsent.document_type.in_(REQUIRED_CONSENT_TYPES),
+            (LegalConsent.status == ConsentStatus.VERIFIED)
+            | (LegalConsent.is_legacy_accepted.is_(True))
+            | (LegalConsent.template_version_id.is_(None)),
         )
         .group_by(LegalConsent.enrollment_id)
     ).all())
@@ -219,6 +224,18 @@ def get_enrollment(
     return enrollment
 
 
+@router.get("/{enrollment_id}/readiness", response_model=EnrollmentReadinessResponse)
+def get_enrollment_readiness(
+    enrollment_id: UUID,
+    session: Session = Depends(get_session),
+    _admin: AdminUser = Depends(get_current_admin),
+):
+    try:
+        return enrollment_readiness(session, enrollment_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Enrollment not found.") from exc
+
+
 @router.patch(
     "/{enrollment_id}/status",
     response_model=EnrollmentResponse,
@@ -239,6 +256,20 @@ def update_enrollment_status(
 
     enrollment = lock_enrollment(session, enrollment_id)
     product = session.get(Product, enrollment.product_id)
+    if payload.status == EnrollmentStatus.ACTIVE:
+        readiness = activate_if_eligible(session, enrollment_id)
+        if readiness.enrollment_status != EnrollmentStatus.ACTIVE:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "message": "Enrollment cannot be activated until payment and consent requirements are complete.",
+                    "activation_state": readiness.activation_state,
+                    "missing_consent_types": [item.value for item in readiness.missing_types],
+                },
+            )
+        session.commit()
+        enrollment = session.get(Enrollment, enrollment_id)
+        return enrollment
     if product.type == ProductType.ACADEMY:
         if payload.status == EnrollmentStatus.COMPLETED:
             raise HTTPException(409, "Use the guarded Academy completion action.")

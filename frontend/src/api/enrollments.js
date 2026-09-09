@@ -4,6 +4,10 @@ export function getStudentEnrollments(studentId) {
   return apiRequest(`/enrollments?student_id=${encodeURIComponent(studentId)}`)
 }
 
+export function getEnrollmentReadiness(enrollmentId) {
+  return apiRequest(`/enrollments/${enrollmentId}/readiness`)
+}
+
 export function createEnrollment(payload) {
   return apiRequest('/enrollments', {
     method: 'POST',

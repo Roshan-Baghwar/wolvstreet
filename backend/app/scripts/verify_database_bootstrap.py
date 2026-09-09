@@ -40,7 +40,7 @@ def verify_payment_locks(engine):
     from fastapi import HTTPException
     from app.api.routes.payments import create_payment, update_payment_status
     from app.schemas.payment import PaymentCreateRequest, PaymentStatusUpdateRequest
-    from app.models.enums import ProductType, BillingCycle, ConsentDocumentType, PaymentStatus
+    from app.models.enums import ProductType, BillingCycle, ConsentDocumentType, ConsentStatus, ConsentTemplateStatus, PaymentStatus
     with Session(engine) as session:
         student = models.Student(full_name='Concurrency Test', email='concurrency@example.com', phone='1')
         product = models.Product(name='Concurrency Academy', type=ProductType.ACADEMY, billing_cycle=BillingCycle.ONE_TIME, duration_months=1, price=Decimal('100'))
@@ -48,7 +48,9 @@ def verify_payment_locks(engine):
         enrollment = models.Enrollment(student_id=student.id, product_id=product.id, fee_amount=product.price)
         session.add(enrollment); session.commit(); eid = enrollment.id
         for kind in ConsentDocumentType:
-            session.add(models.LegalConsent(enrollment_id=eid, document_type=kind, document_url='https://example.com/test.pdf'))
+            template = models.ConsentTemplateVersion(document_type=kind, title=f'Disposable {kind.value}', version='bootstrap-verifier', status=ConsentTemplateStatus.RETIRED, is_legacy_placeholder=False)
+            session.add(template); session.flush()
+            session.add(models.LegalConsent(enrollment_id=eid, document_type=kind, template_version_id=template.id, status=ConsentStatus.VERIFIED))
         session.commit()
     barrier = Barrier(2)
     def create(_):

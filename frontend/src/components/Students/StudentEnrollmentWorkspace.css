@@ -49,3 +49,13 @@
 .workspace-payment-history article strong { font-size: 16px; }
 .workspace-enrollment-status,
 .workspace-payment-status { font-size: var(--font-micro); }
+
+.workspace-consent-actions { align-items: flex-end; }
+.workspace-reject-form { grid-column: 2 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 7px; padding-top: 8px; border-top: 1px solid var(--border-light); }
+.workspace-reject-form label { display: flex; flex-direction: column; gap: 5px; }
+.workspace-reject-form textarea { min-height: 68px; resize: vertical; padding: 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); font: inherit; }
+
+@media (max-width: 680px) {
+  .workspace-consent-actions, .workspace-reject-form { grid-column: 2; grid-template-columns: 1fr; align-items: stretch; }
+  .workspace-consent-actions button, .workspace-reject-form button { justify-content: center; }
+}

@@ -4,6 +4,7 @@ os.environ["DATABASE_URL"] = "sqlite:///./test_products.sqlite"
 os.environ["JWT_SECRET_KEY"] = "testsecret"
 
 import pytest
+from uuid import UUID
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
@@ -11,7 +12,8 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models import AdminUser
+from app.models import AdminUser, Enrollment
+from app.models.enums import EnrollmentStatus
 
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -128,7 +130,11 @@ def test_product_summaries_count_total_active_and_zero(client, headers):
         student = create_student(client, headers, f"summary-{index}@example.com")
         enrollment = client.post("/api/v1/enrollments", headers=headers, json={"student_id": student["id"], "product_id": used["id"]}).json()
         if index < 2:
-            client.patch(f"/api/v1/enrollments/{enrollment['id']}/status", headers=headers, json={"status": "active"})
+            with Session(engine) as session:
+                row = session.get(Enrollment, UUID(enrollment["id"]))
+                row.status = EnrollmentStatus.ACTIVE
+                session.add(row)
+                session.commit()
     summary = client.get(f"/api/v1/products/{used['id']}/summary", headers=headers)
     assert summary.status_code == 200
     assert summary.json() == {"product_id": used["id"], "total_enrollment_count": 3, "active_enrollment_count": 2}
