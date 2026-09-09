@@ -121,7 +121,7 @@ def upload_consent_document(
             get_settings().MAX_CONSENT_UPLOAD_BYTES,
         )
     except ConsentDocumentTooLarge as exc:
-        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail=str(exc)) from exc
     except InvalidConsentDocument as exc:
         raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail=str(exc)) from exc
 
