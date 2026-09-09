@@ -85,3 +85,17 @@ class LeadStatus(str, Enum):
     NOT_INTERESTED = "not_interested"
     UNREACHABLE = "unreachable"
     CLOSED = "closed"
+
+
+class AppointmentMode(str, Enum):
+    OFFLINE = "offline"
+    PHONE = "phone"
+    VIDEO = "video"
+
+
+class AppointmentStatus(str, Enum):
+    SCHEDULED = "scheduled"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+    NO_SHOW = "no_show"
+    RESCHEDULED = "rescheduled"
