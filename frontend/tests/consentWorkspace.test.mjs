@@ -30,4 +30,7 @@ test('workspace handles missing templates and explicit accessible status text', 
   assert.match(source, /maxLength=\{1000\}/)
   assert.match(source, /className="workspace-refresh-button"/)
   assert.match(source, /RefreshCw/)
+  assert.match(source, /programme_policies/)
+  assert.match(source, /Programme Policies & Code of Conduct/)
+  assert.doesNotMatch(source, /type: 'evaluation_terms'/)
 })

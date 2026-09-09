@@ -285,6 +285,7 @@ def test_historical_consents_read_only(repair,state):
     with Session(engine) as s:
         e=s.get(Enrollment,UUID(ids['enrollment']));e.status=EnrollmentStatus(state);s.add(e);s.commit()
     url=f"/api/v1/enrollments/{ids['enrollment']}/consents"
-    assert len(c.get(url).json())==3
+    # Historical Evaluation Terms remains visible alongside the current set.
+    assert len(c.get(url).json())==4
     assert c.post(url,json={'document_type':'risk_disclosure','document_url':'https://example.com/test.pdf'}).status_code==410
     assert c.post(url+'/upload',data={'document_type':'risk_disclosure','template_version_id':'00000000-0000-0000-0000-000000000000'},files={'document':('test.pdf',b'%PDF-1.4\n','application/pdf')}).status_code==409

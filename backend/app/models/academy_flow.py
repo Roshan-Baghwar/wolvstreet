@@ -55,6 +55,10 @@ class ConsentTemplateVersion(SQLModel, table=True):
     retired_at: Optional[datetime] = None
     is_legacy_placeholder: bool = Field(default=False)
 
+    @property
+    def deprecated_for_new_use(self) -> bool:
+        return self.document_type == ConsentDocumentType.EVALUATION_TERMS
+
 
 class LegalConsent(SQLModel, table=True):
     """A signed document tied to one enrollment."""

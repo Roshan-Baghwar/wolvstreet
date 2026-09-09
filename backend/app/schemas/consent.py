@@ -57,6 +57,7 @@ class ConsentTemplateResponse(BaseModel):
     retired_by_admin_id: Optional[uuid.UUID]
     retired_at: Optional[datetime]
     is_legacy_placeholder: bool
+    deprecated_for_new_use: bool = False
 
 
 class ConsentArtifactResponse(BaseModel):

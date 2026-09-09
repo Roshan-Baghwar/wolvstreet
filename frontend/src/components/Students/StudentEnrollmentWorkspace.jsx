@@ -27,7 +27,7 @@ function formatLabel(value) {
 const REQUIRED_CONSENTS = [
   { type: 'enrollment_agreement', label: 'Enrollment Agreement' },
   { type: 'risk_disclosure', label: 'Risk Disclosure' },
-  { type: 'evaluation_terms', label: 'Evaluation Terms' },
+  { type: 'programme_policies', label: 'Programme Policies & Code of Conduct' },
 ]
 
 function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
