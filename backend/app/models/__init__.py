@@ -12,6 +12,9 @@ from app.models.academy_flow import (
     EvaluationCycle,
     EvaluationRetryPayment,
     LegalConsent,
+    ConsentTemplateVersion,
+    ConsentArtifact,
+    ConsentAuditEvent,
     Payment,
     Reward,
 )
@@ -31,6 +34,11 @@ from app.models.enums import (
     AttendanceStatus,
     AppointmentMode,
     AppointmentStatus,
+    ConsentTemplateStatus,
+    ConsentStatus,
+    ConsentCaptureMethod,
+    ConsentIntegrityStatus,
+    ConsentAuditEventType,
 )
 
 __all__ = [
@@ -38,6 +46,7 @@ __all__ = [
     "Cohort",
     "Enrollment",
     "LegalConsent",
+    "ConsentTemplateVersion", "ConsentArtifact", "ConsentAuditEvent",
     "Payment",
     "EvaluationAttempt",
     "Reward",
@@ -64,4 +73,6 @@ __all__ = [
     "AdmissionAppointment",
     "AppointmentMode",
     "AppointmentStatus",
+    "ConsentTemplateStatus", "ConsentStatus", "ConsentCaptureMethod",
+    "ConsentIntegrityStatus", "ConsentAuditEventType",
 ]

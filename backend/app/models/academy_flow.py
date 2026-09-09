@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import Index, UniqueConstraint
+from sqlalchemy import CheckConstraint, Index, UniqueConstraint, text
 from sqlmodel import Field, SQLModel
 
 from app.core.evaluation_policy import EVALUATION_FEE
@@ -11,6 +11,11 @@ from app.core.time import utc_now_naive
 
 from app.models.enums import (
     ConsentDocumentType,
+    ConsentAuditEventType,
+    ConsentCaptureMethod,
+    ConsentIntegrityStatus,
+    ConsentStatus,
+    ConsentTemplateStatus,
     EvaluationPhase,
     EvaluationRetryPaymentStatus,
     EvaluationStatus,
@@ -19,20 +24,63 @@ from app.models.enums import (
 )
 
 
+class ConsentTemplateVersion(SQLModel, table=True):
+    __table_args__ = (
+        UniqueConstraint("document_type", "version", name="uq_consenttemplateversion_type_version"),
+        Index(
+            "uq_consenttemplateversion_current_published",
+            "document_type",
+            unique=True,
+            postgresql_where=text("status = 'PUBLISHED'"),
+            sqlite_where=text("status = 'PUBLISHED'"),
+        ),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    document_type: ConsentDocumentType = Field(index=True)
+    title: str
+    version: str
+    status: ConsentTemplateStatus = Field(default=ConsentTemplateStatus.DRAFT, index=True)
+    effective_date: Optional[datetime] = None
+    storage_key: Optional[str] = Field(default=None, unique=True)
+    original_name: Optional[str] = None
+    content_type: Optional[str] = None
+    size_bytes: Optional[int] = None
+    sha256: Optional[str] = Field(default=None, max_length=64)
+    created_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    created_at: datetime = Field(default_factory=utc_now_naive)
+    published_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    published_at: Optional[datetime] = None
+    retired_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    retired_at: Optional[datetime] = None
+    is_legacy_placeholder: bool = Field(default=False)
+
+
 class LegalConsent(SQLModel, table=True):
     """A signed document tied to one enrollment."""
 
     __table_args__ = (
-        UniqueConstraint(
-            "enrollment_id",
-            "document_type",
-            name="uq_legalconsent_enrollment_document_type",
+        Index("ix_legalconsent_enrollment_status", "enrollment_id", "status"),
+        Index(
+            "uq_legalconsent_current_enrollment_type",
+            "enrollment_id", "document_type", unique=True,
+            postgresql_where=text("status <> 'SUPERSEDED'"),
+            sqlite_where=text("status <> 'SUPERSEDED'"),
         ),
     )
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     enrollment_id: uuid.UUID = Field(foreign_key="enrollment.id", index=True)
     document_type: ConsentDocumentType
+    template_version_id: Optional[uuid.UUID] = Field(default=None, foreign_key="consenttemplateversion.id", index=True)
+    status: ConsentStatus = Field(default=ConsentStatus.PENDING_VERIFICATION, index=True)
+    capture_method: ConsentCaptureMethod = Field(default=ConsentCaptureMethod.SIGNED_PDF_UPLOAD)
+    submitted_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    verified_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    verified_at: Optional[datetime] = None
+    rejection_reason: Optional[str] = None
+    updated_at: datetime = Field(default_factory=utc_now_naive)
+    is_legacy_accepted: bool = Field(default=False)
     document_url: Optional[str] = None
     document_storage_key: Optional[str] = Field(default=None, unique=True)
     document_original_name: Optional[str] = None
@@ -44,6 +92,37 @@ class LegalConsent(SQLModel, table=True):
     @property
     def has_stored_document(self) -> bool:
         return self.document_storage_key is not None
+
+
+class ConsentArtifact(SQLModel, table=True):
+    __table_args__ = (
+        UniqueConstraint("consent_id", name="uq_consentartifact_consent_id"),
+        CheckConstraint("size_bytes > 0", name="ck_consentartifact_size_positive"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    consent_id: uuid.UUID = Field(foreign_key="legalconsent.id", index=True)
+    storage_key: str = Field(unique=True)
+    original_name: str
+    media_type: str = Field(default="application/pdf")
+    size_bytes: int
+    sha256: Optional[str] = Field(default=None, max_length=64)
+    integrity_status: ConsentIntegrityStatus = Field(default=ConsentIntegrityStatus.VERIFIED, index=True)
+    uploaded_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    uploaded_at: datetime = Field(default_factory=utc_now_naive)
+    reconciled_at: Optional[datetime] = None
+
+
+class ConsentAuditEvent(SQLModel, table=True):
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    consent_id: uuid.UUID = Field(foreign_key="legalconsent.id", index=True)
+    event_type: ConsentAuditEventType = Field(index=True)
+    actor_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    occurred_at: datetime = Field(default_factory=utc_now_naive, index=True)
+    previous_status: Optional[ConsentStatus] = None
+    new_status: Optional[ConsentStatus] = None
+    metadata_json: Optional[str] = None
+    system_generated: bool = Field(default=False)
 
 
 class Payment(SQLModel, table=True):

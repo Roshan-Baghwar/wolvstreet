@@ -1,4 +1,6 @@
 import os
+import tempfile
+from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # Test environment must be configured BEFORE importing the application.
@@ -43,6 +45,8 @@ from app.models.enums import (
     SubscriptionStatus,
 )
 from app.services.subscription import add_one_month
+from app.api.routes.consents import get_consent_document_storage
+from app.services.consent_storage import LocalConsentDocumentStorage
 
 
 # ============================================================================
@@ -66,12 +70,12 @@ def database():
     """
     SQLModel.metadata.drop_all(engine)
     SQLModel.metadata.create_all(engine)
-    app.dependency_overrides[get_session] = test_sessions
-
-    yield
-
-    app.dependency_overrides.clear()
-    SQLModel.metadata.drop_all(engine)
+    with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temp_directory:
+        app.dependency_overrides[get_session] = test_sessions
+        app.dependency_overrides[get_consent_document_storage] = lambda: LocalConsentDocumentStorage(Path(temp_directory))
+        yield
+        app.dependency_overrides.clear()
+        SQLModel.metadata.drop_all(engine)
 
 
 @pytest.fixture
@@ -232,15 +236,14 @@ def post_signed_webhook(client, payload):
 
 
 def record_consent(client, headers, enrollment_id, document_type):
-    return client.post(
-        f"/api/v1/enrollments/{enrollment_id}/consents",
-        json={
-            "document_type": document_type,
-            "document_url": f"https://example.com/{document_type}.pdf",
-            "ip_address": None,
-        },
-        headers=headers,
-    )
+    versions = client.get(f"/api/v1/consent-templates?document_type={document_type}&status=published", headers=headers).json()
+    if not versions:
+        draft = client.post("/api/v1/consent-templates", data={"document_type": document_type, "title": document_type, "version": "v1"}, files={"document": ("template.pdf", b"%PDF-1.7\n%%EOF", "application/pdf")}, headers=headers).json()
+        versions = [client.post(f"/api/v1/consent-templates/{draft['id']}/publish", headers=headers).json()]
+    response = client.post(f"/api/v1/enrollments/{enrollment_id}/consents/upload", data={"document_type": document_type, "template_version_id": versions[0]["id"]}, files={"document": ("signed.pdf", b"%PDF-1.7\nsigned\n%%EOF", "application/pdf")}, headers=headers)
+    if response.status_code == 201:
+        assert client.post(f"/api/v1/consents/{response.json()['id']}/verify", headers=headers).status_code == 200
+    return response
 
 
 # ============================================================================
@@ -263,7 +266,7 @@ def test_first_consent_succeeds_and_duplicate_is_rejected(
     assert first.status_code == 201
     assert duplicate.status_code == 409
     assert duplicate.json()["detail"] == (
-        "This consent document has already been recorded for this enrollment."
+        "A current consent submission already exists for this document type."
     )
     with Session(engine) as session:
         rows = session.exec(

@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
 from app.models import AdminUser, Cohort, Enrollment, LegalConsent, Payment, Product, Student
-from app.models.enums import EnrollmentStatus, PaymentStatus
+from app.models.enums import ConsentStatus, EnrollmentStatus, PaymentStatus
 from app.services.enrollment_guards import lock_enrollment
 from app.models.enums import ProductType, BillingCycle
 from app.services.consent import REQUIRED_CONSENT_TYPES
@@ -67,6 +67,9 @@ def list_enrollment_management(
         .where(
             LegalConsent.enrollment_id.in_(enrollment_ids),
             LegalConsent.document_type.in_(REQUIRED_CONSENT_TYPES),
+            (LegalConsent.status == ConsentStatus.VERIFIED)
+            | (LegalConsent.is_legacy_accepted.is_(True))
+            | (LegalConsent.template_version_id.is_(None)),
         )
         .group_by(LegalConsent.enrollment_id)
     ).all())

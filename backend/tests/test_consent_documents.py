@@ -1,5 +1,6 @@
 import os
 import tempfile
+from io import BytesIO
 from pathlib import Path
 from uuid import UUID
 
@@ -16,8 +17,9 @@ from app.api.routes.consents import get_consent_document_storage
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models import AdminUser, LegalConsent, Enrollment
-from app.models.enums import ConsentDocumentType, EnrollmentStatus
+from app.models import AdminUser, ConsentArtifact, LegalConsent, Enrollment
+from app.models.enums import ConsentDocumentType, ConsentIntegrityStatus, EnrollmentStatus
+from app.services.consent_reconciliation import reconcile_consent_storage
 from app.services.consent_storage import InvalidStorageKey, LocalConsentDocumentStorage
 
 
@@ -65,10 +67,17 @@ PDF_BYTES = b"%PDF-1.7\nprivate signed consent\n%%EOF"
 
 
 def upload(client, headers, enrollment_id, document_type="enrollment_agreement", content=PDF_BYTES, filename="signed.pdf", mime="application/pdf"):
+    versions = client.get(f"/api/v1/consent-templates?document_type={document_type}&status=published", headers=headers).json()
+    if not versions:
+        draft = client.post("/api/v1/consent-templates", headers=headers, data={"document_type": document_type, "title": f"{document_type} title", "version": "v1"}, files={"document": ("template.pdf", PDF_BYTES, "application/pdf")})
+        assert draft.status_code == 201, draft.text
+        published = client.post(f"/api/v1/consent-templates/{draft.json()['id']}/publish", headers=headers)
+        assert published.status_code == 200, published.text
+        versions = [published.json()]
     return client.post(
         f"/api/v1/enrollments/{enrollment_id}/consents/upload",
         headers=headers,
-        data={"document_type": document_type},
+        data={"document_type": document_type, "template_version_id": versions[0]["id"]},
         files={"document": (filename, content, mime)},
     )
 
@@ -123,10 +132,7 @@ def test_missing_consent_and_missing_object(client, headers, enrollment, databas
 
 def test_legacy_url_consent_remains_usable(client, headers, enrollment):
     response = client.post(f"/api/v1/enrollments/{enrollment['id']}/consents", headers=headers, json={"document_type": "risk_disclosure", "document_url": "https://example.com/signed.pdf"})
-    assert response.status_code == 201
-    assert response.json()["document_url"] == "https://example.com/signed.pdf"
-    assert response.json()["has_stored_document"] is False
-    assert client.get(f"/api/v1/consents/{response.json()['id']}/document", headers=headers).status_code == 404
+    assert response.status_code == 410
 
 
 def test_duplicate_upload_returns_conflict_without_orphan(client, headers, enrollment, database):
@@ -138,6 +144,10 @@ def test_duplicate_upload_returns_conflict_without_orphan(client, headers, enrol
 
 
 def test_database_failure_removes_request_object(client, headers, enrollment, database, monkeypatch):
+    upload(client, headers, enrollment["id"])
+    with Session(engine) as session:
+        row = session.exec(select(LegalConsent)).first(); session.delete(row); session.commit()
+    for path in list(database.root.rglob("artifacts/**/*.pdf")): path.unlink()
     original_commit = Session.commit
     def failing_commit(self):
         raise IntegrityError("insert", {}, Exception("duplicate"))
@@ -145,7 +155,7 @@ def test_database_failure_removes_request_object(client, headers, enrollment, da
     response = upload(client, headers, enrollment["id"])
     monkeypatch.setattr(Session, "commit", original_commit)
     assert response.status_code == 409
-    assert not list(database.root.rglob("*.pdf"))
+    assert not list((database.root / "artifacts").rglob("*.pdf"))
 
 
 @pytest.mark.parametrize("content,mime,expected", [
@@ -157,6 +167,10 @@ def test_rejects_invalid_files(client, headers, enrollment, content, mime, expec
 
 def test_rejects_oversized_file(client, headers, enrollment, monkeypatch):
     from app.api.routes import consents
+    versions = client.get("/api/v1/consent-templates?document_type=enrollment_agreement&status=published", headers=headers).json()
+    if not versions:
+        draft = client.post("/api/v1/consent-templates", headers=headers, data={"document_type": "enrollment_agreement", "title": "Agreement", "version": "v1"}, files={"document": ("template.pdf", PDF_BYTES, "application/pdf")}).json()
+        client.post(f"/api/v1/consent-templates/{draft['id']}/publish", headers=headers)
     monkeypatch.setattr(consents.get_settings(), "MAX_CONSENT_UPLOAD_BYTES", 8)
     assert upload(client, headers, enrollment["id"], content=b"%PDF-1234").status_code == 413
 
@@ -165,7 +179,7 @@ def test_manipulated_storage_key_cannot_escape_root(client, headers, enrollment,
     consent = upload(client, headers, enrollment["id"]).json()
     outside = database.root.parent / "secret.pdf"; outside.write_bytes(PDF_BYTES)
     with Session(engine) as session:
-        row = session.get(LegalConsent, UUID(consent["id"])); row.document_storage_key = "../../secret.pdf"; session.add(row); session.commit()
+        row = session.exec(select(ConsentArtifact).where(ConsentArtifact.consent_id == UUID(consent["id"]))).first(); row.storage_key = "../../secret.pdf"; session.add(row); session.commit()
     assert client.get(f"/api/v1/consents/{consent['id']}/document", headers=headers).status_code == 404
     with pytest.raises(InvalidStorageKey): database.open("../../secret.pdf")
 
@@ -175,6 +189,79 @@ def test_uploaded_consents_preserve_manual_payment_gating(client, headers, enrol
     blocked = client.patch(f"/api/v1/payments/{payment['id']}/status", headers=headers, json={"status": "paid"})
     assert blocked.status_code == 400
     for document_type in ConsentDocumentType:
-        assert upload(client, headers, enrollment["id"], document_type.value).status_code == 201
+        consent = upload(client, headers, enrollment["id"], document_type.value)
+        assert consent.status_code == 201
+        assert client.post(f"/api/v1/consents/{consent.json()['id']}/verify", headers=headers).status_code == 200
     paid = client.patch(f"/api/v1/payments/{payment['id']}/status", headers=headers, json={"status": "paid"})
     assert paid.status_code == 200
+
+
+def test_template_lifecycle_is_versioned_and_published_content_is_immutable(client, headers):
+    def draft(version):
+        return client.post("/api/v1/consent-templates", headers=headers, data={"document_type": "risk_disclosure", "title": "Risk", "version": version}, files={"document": ("risk.pdf", PDF_BYTES, "application/pdf")})
+    first = draft("2026.1"); assert first.status_code == 201
+    assert draft("2026.1").status_code == 409
+    first = client.post(f"/api/v1/consent-templates/{first.json()['id']}/publish", headers=headers); assert first.status_code == 200
+    assert client.post(f"/api/v1/consent-templates/{first.json()['id']}/publish", headers=headers).status_code == 409
+    second = draft("2026.2").json(); published = client.post(f"/api/v1/consent-templates/{second['id']}/publish", headers=headers)
+    assert published.status_code == 200
+    old = client.get(f"/api/v1/consent-templates/{first.json()['id']}", headers=headers).json()
+    assert old["status"] == "retired"
+    assert client.get(f"/api/v1/consent-templates/{first.json()['id']}/document", headers=headers).content == PDF_BYTES
+
+
+def test_pending_review_rejection_resubmission_and_audit(client, headers, enrollment):
+    first = upload(client, headers, enrollment["id"]); assert first.json()["status"] == "pending_verification"
+    assert client.post(f"/api/v1/consents/{first.json()['id']}/reject", headers=headers, json={}).status_code == 422
+    rejected = client.post(f"/api/v1/consents/{first.json()['id']}/reject", headers=headers, json={"reason": "Signature incomplete"})
+    assert rejected.status_code == 200 and rejected.json()["status"] == "rejected"
+    assert client.post(f"/api/v1/consents/{first.json()['id']}/verify", headers=headers).status_code == 409
+    replacement = upload(client, headers, enrollment["id"]); assert replacement.status_code == 201
+    assert client.get(f"/api/v1/enrollments/{enrollment['id']}/consents", headers=headers).json()[1]["status"] == "superseded"
+    verified = client.post(f"/api/v1/consents/{replacement.json()['id']}/verify", headers=headers)
+    assert verified.status_code == 200 and verified.json()["verified_by_admin_id"]
+    events = client.get(f"/api/v1/consents/{replacement.json()['id']}/audit-events", headers=headers).json()
+    assert [item["event_type"] for item in events] == ["consent_created", "artifact_uploaded", "submitted_for_verification", "verified"]
+
+
+def test_checksum_tamper_fails_download_and_is_audited(client, headers, enrollment, database):
+    consent = upload(client, headers, enrollment["id"]).json()
+    assert client.post(f"/api/v1/consents/{consent['id']}/integrity", headers=headers).status_code == 200
+    with Session(engine) as session:
+        row = session.get(LegalConsent, UUID(consent["id"])); database._resolve(row.document_storage_key).write_bytes(b"%PDF-tampered")
+    assert client.get(f"/api/v1/consents/{consent['id']}/document", headers=headers).status_code == 409
+    events = client.get(f"/api/v1/consents/{consent['id']}/audit-events", headers=headers).json()
+    assert events[-1]["event_type"] == "integrity_failed"
+
+
+def test_consent_endpoints_require_authentication(client, enrollment):
+    assert client.get(f"/api/v1/enrollments/{enrollment['id']}/consents").status_code == 401
+    assert client.get("/api/v1/consent-templates").status_code == 401
+
+
+def test_legacy_reconciliation_is_report_first_and_idempotent(client, headers, enrollment, database):
+    consent = upload(client, headers, enrollment["id"]).json()
+    with Session(engine) as session:
+        artifact = session.exec(select(ConsentArtifact).where(ConsentArtifact.consent_id == UUID(consent["id"]))).first()
+        artifact.sha256 = None; artifact.integrity_status = ConsentIntegrityStatus.UNRECONCILED; session.add(artifact); session.commit(); artifact_id = artifact.id
+    with Session(engine) as session:
+        report = reconcile_consent_storage(session, database)
+        assert report.reconciled == []
+        assert session.get(ConsentArtifact, artifact_id).sha256 is None
+    with Session(engine) as session:
+        first = reconcile_consent_storage(session, database, apply=True)
+        assert first.reconciled == [str(artifact_id)]
+    with Session(engine) as session:
+        second = reconcile_consent_storage(session, database, apply=True)
+        assert second.reconciled == []
+
+
+def test_reconciliation_reports_missing_and_orphan_without_deleting(client, headers, enrollment, database):
+    consent = upload(client, headers, enrollment["id"]).json()
+    with Session(engine) as session:
+        artifact = session.exec(select(ConsentArtifact).where(ConsentArtifact.consent_id == UUID(consent["id"]))).first(); database.delete(artifact.storage_key); artifact_id = artifact.id
+    database.save_pdf("orphan/test.pdf", BytesIO(PDF_BYTES), 1000)
+    with Session(engine) as session:
+        report = reconcile_consent_storage(session, database)
+    assert str(artifact_id) in report.missing and "orphan/test.pdf" in report.orphan_files
+    assert database.exists("orphan/test.pdf")
