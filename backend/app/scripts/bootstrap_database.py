@@ -5,13 +5,15 @@ DATABASE_URL comes from the environment / .env. Never run this on populated data
 """
 from pathlib import Path
 
+from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 
 from app.core.config import get_settings
 
-BASELINE = "e12a4b6c8d90"
+SNAPSHOT_REVISION = "e12a4b6c8d90"
+BASELINE = "f2a7c9d4e681"
 BACKEND = Path(__file__).resolve().parents[2]
 
 
@@ -35,7 +37,11 @@ def bootstrap_database(url: str) -> None:
             if occupied:
                 raise RuntimeError("Refusing bootstrap: public schema is not empty. Use alembic upgrade head for existing databases.")
             connection.exec_driver_sql("SET LOCAL search_path TO public")
-            connection.exec_driver_sql((BACKEND / "alembic" / f"bootstrap_{BASELINE}.sql").read_text())
+            connection.exec_driver_sql(
+                (BACKEND / "alembic" / f"bootstrap_{SNAPSHOT_REVISION}.sql").read_text()
+            )
+            config.attributes["connection"] = connection
+            command.upgrade(config, BASELINE)
     finally:
         engine.dispose()
 

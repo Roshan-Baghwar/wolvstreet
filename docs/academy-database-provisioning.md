@@ -4,12 +4,11 @@ The historical Alembic root is empty; later revisions assume the original
 tables already exist. Do not run that chain against an empty database, rewrite
 its deployed revisions, or use `SQLModel.metadata.create_all()` in production.
 
-The frozen `backend/alembic/bootstrap_e12a4b6c8d90.sql` explicitly defines the
-current PostgreSQL tables, enums, keys and indexes. The bootstrap command applies
-it and records revision `e12a4b6c8d90` in the same transaction. It refuses any
-existing public-schema objects, uses an advisory lock against concurrent bootstrap,
-and checks that the snapshot is still the single current Alembic head. A later
-migration requires reviewing that head check/snapshot before fresh provisioning.
+The frozen `backend/alembic/bootstrap_e12a4b6c8d90.sql` defines the PostgreSQL
+schema at that released snapshot. The bootstrap command applies it, then applies
+later linear Alembic migrations to the current head. It refuses any existing
+public-schema objects, uses an advisory lock against concurrent bootstrap, and
+checks the expected single Alembic head before fresh provisioning.
 
 ## Existing development or deployed database
 

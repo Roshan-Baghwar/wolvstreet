@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from app.api.routes import (
     admin, auth, cohorts, consents, enrollments, finance, gateway, health, payments, products, students,
     subscriptions, waitlist, webhooks, evaluations, rewards, leads, academy_operations,
-    operations, evaluation_workspace,
+    operations, evaluation_workspace, admission_appointments,
 )
 from app.core.config import get_settings
 
@@ -78,6 +78,7 @@ app.include_router(finance.router, prefix=settings.API_V1_PREFIX)
 app.include_router(academy_operations.router, prefix=settings.API_V1_PREFIX)
 app.include_router(operations.router, prefix=settings.API_V1_PREFIX)
 app.include_router(evaluation_workspace.router, prefix=settings.API_V1_PREFIX)
+app.include_router(admission_appointments.router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/")

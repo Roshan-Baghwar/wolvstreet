@@ -95,10 +95,11 @@ f38950098cb3 (base; empty historical root)
   -> d4e8a2c71b90 one consent type per enrollment
   -> c6a9d0f47e21 Academy sessions and attendance
   -> 9f2c4b7a1d30 private consent storage metadata
-  -> e12a4b6c8d90 evaluation opportunities (head)
+  -> e12a4b6c8d90 evaluation opportunities (frozen bootstrap snapshot)
+  -> f2a7c9d4e681 admission appointments (current head)
 ```
 
-The root migration deliberately contains no DDL. `backend/alembic/bootstrap_e12a4b6c8d90.sql` is the frozen PostgreSQL bootstrap snapshot used for an empty database; the provisioning script applies it and stamps the head before checking model drift. Existing databases use the revision chain. Released files must not be edited. One docstring in `ace43ae7ce2c` says an obsolete parent, but executable `down_revision` correctly points to `f38950098cb3`; do not “repair” released history.
+The root migration deliberately contains no DDL. `backend/alembic/bootstrap_e12a4b6c8d90.sql` is the frozen PostgreSQL bootstrap snapshot used for an empty database; the provisioning script applies it and then runs later linear migrations to the current head before checking model drift. Existing databases use the revision chain. Released files must not be edited. One docstring in `ace43ae7ce2c` says an obsolete parent, but executable `down_revision` correctly points to `f38950098cb3`; do not “repair” released history.
 
 Upgrade/downgrade observations:
 

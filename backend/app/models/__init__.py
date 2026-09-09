@@ -5,6 +5,7 @@ from app.models.product import Product
 from app.models.subscription import Subscription
 from app.models.lead import Lead
 from app.models.academy_operations import AcademySession, Attendance
+from app.models.admission_appointment import AdmissionAppointment
 
 from app.models.academy_flow import (
     EvaluationAttempt,
@@ -28,6 +29,8 @@ from app.models.enums import (
     LeadStatus,
     AcademySessionStatus,
     AttendanceStatus,
+    AppointmentMode,
+    AppointmentStatus,
 )
 
 __all__ = [
@@ -58,4 +61,7 @@ __all__ = [
     "Attendance",
     "AcademySessionStatus",
     "AttendanceStatus",
+    "AdmissionAppointment",
+    "AppointmentMode",
+    "AppointmentStatus",
 ]
