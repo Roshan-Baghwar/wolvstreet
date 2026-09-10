@@ -4,7 +4,7 @@ from datetime import date
 from sqlmodel import Session, select
 
 from app.models import Enrollment, Product, Subscription
-from app.models.enums import BillingCycle, SubscriptionStatus
+from app.models.enums import BillingCycle, ProductType, SubscriptionStatus
 
 
 def add_one_month(d: date) -> date:
@@ -28,7 +28,7 @@ def advance_subscription_if_recurring(session: Session, enrollment_id) -> None:
         return
 
     product = session.get(Product, enrollment.product_id)
-    if product is None or product.billing_cycle != BillingCycle.MONTHLY:
+    if product is None or product.type == ProductType.LAB or product.billing_cycle != BillingCycle.MONTHLY:
         return
 
     subscription = session.exec(

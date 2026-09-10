@@ -13,7 +13,7 @@ from app.schemas.payment import (
     PaymentResponse,
     PaymentStatusUpdateRequest,
 )
-from app.services.enrollment_guards import lock_enrollment
+from app.services.enrollment_guards import lock_enrollment, require_lab_finance_supported
 from app.services.course_payment import require_unpaid_course, pending_course_attempts, is_academy
 from app.models.enums import PaymentSource
 from app.services.enrollment_activation import activate_if_eligible, enrollment_readiness
@@ -61,6 +61,7 @@ def create_payment(
     """
 
     enrollment = lock_enrollment(session, enrollment_id)
+    require_lab_finance_supported(session, enrollment)
     require_unpaid_course(session, enrollment)
 
     if enrollment.status in {
@@ -159,6 +160,7 @@ def update_payment_status(
         )
 
     enrollment = lock_enrollment(session, payment.enrollment_id)
+    require_lab_finance_supported(session, enrollment)
     session.refresh(payment)
     if is_academy(session, enrollment):
         if enrollment.status in (EnrollmentStatus.COMPLETED, EnrollmentStatus.WITHDRAWN):

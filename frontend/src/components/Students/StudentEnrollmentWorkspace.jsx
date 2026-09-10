@@ -6,6 +6,7 @@ import { getConsentDocument, getConsentTemplateDocument, getEnrollmentConsents, 
 import { createEnrollment, getEnrollmentReadiness, getStudentEnrollments } from '../../api/enrollments'
 import { createManualPayment, createPaymentLink, getEnrollmentPayments, updatePaymentStatus } from '../../api/payments'
 import { getProducts } from '../../api/products'
+import { getLabEligibility } from '../../api/students'
 import './StudentEnrollmentWorkspace.css'
 
 function formatDate(value) {
@@ -268,54 +269,62 @@ export default function StudentEnrollmentWorkspace({ student }) {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [formError, setFormError] = useState('')
   const [success, setSuccess] = useState('')
+  const [labEligibility, setLabEligibility] = useState(null)
 
   useEffect(() => {
     let current = true
-    Promise.all([getStudentEnrollments(student.id), getProducts(), getCohorts()])
-      .then(([enrollmentData, productData, cohortData]) => { if (current) { setEnrollments(enrollmentData); setProducts(productData); setCohorts(cohortData) } })
+    Promise.all([getStudentEnrollments(student.id), getProducts(), getCohorts(), getLabEligibility(student.id)])
+      .then(([enrollmentData, productData, cohortData, eligibility]) => { if (current) { setEnrollments(enrollmentData); setProducts(productData); setCohorts(cohortData); setLabEligibility(eligibility) } })
       .catch((requestError) => { if (current) setLoadError(requestError.message || 'Unable to load enrollment information.') })
       .finally(() => { if (current) setIsLoading(false) })
     return () => { current = false }
   }, [student.id])
 
   const academyProducts = useMemo(() => products.filter((product) => product.type === 'academy' && product.is_active && product.billing_cycle === 'one_time' && product.duration_months > 0), [products])
-  const selectedProduct = academyProducts.find((product) => product.id === productId)
+  const labProducts = useMemo(() => products.filter((product) => product.type === 'lab' && product.is_active && product.billing_cycle === 'monthly' && Number(product.price) === 4999 && product.duration_months == null), [products])
+  const enrollmentProducts = useMemo(() => [...academyProducts, ...labProducts], [academyProducts, labProducts])
+  const selectedProduct = enrollmentProducts.find((product) => product.id === productId)
   const productNames = new Map(products.map((product) => [product.id, product.name]))
   const cohortNames = new Map(cohorts.map((cohort) => [cohort.id, `${cohort.name} · ${cohort.city}`]))
 
-  async function refreshEnrollments() { setEnrollments(await getStudentEnrollments(student.id)) }
+  async function refreshEnrollments() {
+    const [rows, eligibility] = await Promise.all([getStudentEnrollments(student.id), getLabEligibility(student.id)])
+    setEnrollments(rows); setLabEligibility(eligibility)
+  }
   function resetForm() { setFormOpen(false); setProductId(''); setCohortId(''); setFormError('') }
   async function handleEnrollmentSubmit(event) {
     event.preventDefault()
-    if (isSubmitting || !productId || !cohortId) return
+    if (isSubmitting || !selectedProduct || (selectedProduct.type === 'academy' && !cohortId) || (selectedProduct.type === 'lab' && !labEligibility?.may_create_enrollment)) return
     setFormError(''); setSuccess(''); setIsSubmitting(true)
     try {
-      const enrollment = await createEnrollment({ student_id: student.id, product_id: productId, cohort_id: cohortId })
+      const enrollment = await createEnrollment({ student_id: student.id, product_id: productId, cohort_id: selectedProduct.type === 'academy' ? cohortId : null })
       setEnrollments((current) => [enrollment, ...current]); resetForm()
-      setSuccess(`${productNames.get(enrollment.product_id) || 'Academy'} enrollment created successfully. Status: Pending.`)
+      setLabEligibility(await getLabEligibility(student.id))
+      setSuccess(`${productNames.get(enrollment.product_id) || 'Product'} enrollment created successfully. Status: Pending.`)
     } catch (requestError) { setFormError(requestError.message || 'Unable to enroll this student.') }
     finally { setIsSubmitting(false) }
   }
 
   return <section className="student-workspace-enrollments">
-    <div className="workspace-heading"><div><span>ACADEMY</span><h2>Enrollments</h2><p>Manage admission requirements and payment activation.</p></div>{!formOpen && !isLoading && !loadError && <button type="button" onClick={() => { setFormOpen(true); setSuccess('') }}><Plus size={16} /> Enroll in Academy</button>}</div>
+    <div className="workspace-heading"><div><span>ENROLLMENTS</span><h2>Academy & Lab</h2><p>Manage Academy admission and pending WOLVS Lab eligibility.</p></div>{!formOpen && !isLoading && !loadError && <button type="button" onClick={() => { setFormOpen(true); setSuccess('') }}><Plus size={16} /> Create Enrollment</button>}</div>
     {success && <div className="workspace-alert success" role="status">{success}</div>}
     {loadError && <div className="workspace-alert error" role="alert">{loadError}</div>}
     {formOpen && <form className="workspace-enrollment-form" onSubmit={handleEnrollmentSubmit}>
-      <div><span>NEW ENROLLMENT</span><h3>Enroll in Academy</h3></div>
+      <div><span>NEW ENROLLMENT</span><h3>Enroll in Academy or WOLVS Lab</h3></div>
       {formError && <div className="workspace-alert error" role="alert">{formError}</div>}
-      <label><span>Academy Product</span><select value={productId} onChange={(event) => setProductId(event.target.value)} disabled={isSubmitting} required><option value="">Select a product</option>{academyProducts.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
-      <label><span>Cohort</span><select value={cohortId} onChange={(event) => setCohortId(event.target.value)} disabled={isSubmitting} required><option value="">Select a cohort</option>{cohorts.map((cohort) => <option key={cohort.id} value={cohort.id}>{cohort.name} · {cohort.city} · {formatDate(cohort.start_date)}–{formatDate(cohort.end_date)}</option>)}</select></label>
+      <label><span>Product</span><select value={productId} onChange={(event) => { setProductId(event.target.value); setCohortId('') }} disabled={isSubmitting} required><option value="">Select a product</option>{enrollmentProducts.map((product) => <option key={product.id} value={product.id} disabled={product.type === 'lab' && !labEligibility?.may_create_enrollment}>{product.name}{product.type === 'lab' && !labEligibility?.may_create_enrollment ? ' — unavailable' : ''}</option>)}</select></label>
+      {selectedProduct?.type === 'academy' && <label><span>Cohort</span><select value={cohortId} onChange={(event) => setCohortId(event.target.value)} disabled={isSubmitting} required><option value="">Select a cohort</option>{cohorts.map((cohort) => <option key={cohort.id} value={cohort.id}>{cohort.name} · {cohort.city} · {formatDate(cohort.start_date)}–{formatDate(cohort.end_date)}</option>)}</select></label>}
       {selectedProduct && <div className="workspace-product-summary"><strong>{formatMoney(selectedProduct.price)}</strong><span>{formatLabel(selectedProduct.billing_cycle)}{selectedProduct.duration_months ? ` · ${selectedProduct.duration_months} months` : ''}</span></div>}
-      {!academyProducts.length && <p className="workspace-note warning">No active Academy products are available.</p>}
-      {!cohorts.length && <p className="workspace-note warning">No cohorts are available.</p>}
-      <div className="workspace-form-actions"><button type="button" onClick={resetForm} disabled={isSubmitting}>Cancel</button><button type="submit" disabled={isSubmitting || !productId || !cohortId || !academyProducts.length}>{isSubmitting ? 'Enrolling...' : 'Create Enrollment'}</button></div>
+      {labProducts.length > 0 && <p className={`workspace-note ${labEligibility?.may_create_enrollment ? 'complete' : 'warning'}`}>{labEligibility?.message || 'Lab eligibility is unavailable.'}</p>}
+      {!enrollmentProducts.length && <p className="workspace-note warning">No supported active Academy or Lab products are available.</p>}
+      {selectedProduct?.type === 'academy' && !cohorts.length && <p className="workspace-note warning">No cohorts are available.</p>}
+      <div className="workspace-form-actions"><button type="button" onClick={resetForm} disabled={isSubmitting}>Cancel</button><button type="submit" disabled={isSubmitting || !selectedProduct || (selectedProduct.type === 'academy' && !cohortId) || (selectedProduct.type === 'lab' && !labEligibility?.may_create_enrollment)}>{isSubmitting ? 'Enrolling...' : 'Create Enrollment'}</button></div>
     </form>}
-    {isLoading ? <div className="workspace-loading" role="status">Loading enrollments...</div> : !loadError && enrollments.length === 0 ? <div className="workspace-empty"><GraduationCap size={25} /><strong>No Academy enrollments yet</strong><span>Use Enroll in Academy to create a pending enrollment.</span></div> : !loadError && <div className="workspace-enrollment-list">{enrollments.map((enrollment) => <article className="workspace-enrollment-card" key={enrollment.id}>
-      <header><div><span>ACADEMY ENROLLMENT</span><h3>{productNames.get(enrollment.product_id) || 'Unknown product'}</h3></div><span className={`workspace-enrollment-status ${enrollment.status}`}>{formatLabel(enrollment.status)}</span></header>
+    {isLoading ? <div className="workspace-loading" role="status">Loading enrollments...</div> : !loadError && enrollments.length === 0 ? <div className="workspace-empty"><GraduationCap size={25} /><strong>No enrollments yet</strong><span>Create an Academy enrollment or verify eligibility for WOLVS Lab.</span></div> : !loadError && <div className="workspace-enrollment-list">{enrollments.map((enrollment) => { const product = products.find((item) => item.id === enrollment.product_id); const isLab = product?.type === 'lab'; return <article className="workspace-enrollment-card" key={enrollment.id}>
+      <header><div><span>{isLab ? 'WOLVS LAB ENROLLMENT' : product?.type === 'academy' ? 'ACADEMY ENROLLMENT' : 'PRODUCT ENROLLMENT'}</span><h3>{productNames.get(enrollment.product_id) || 'Unknown product'}</h3></div><span className={`workspace-enrollment-status ${enrollment.status}`}>{formatLabel(enrollment.status)}</span></header>
       <dl><div><dt>Cohort</dt><dd>{enrollment.cohort_id ? cohortNames.get(enrollment.cohort_id) || 'Unknown cohort' : 'No cohort'}</dd></div><div><dt>Fee</dt><dd>{formatMoney(enrollment.fee_amount)}</dd></div><div><dt>Enrolled</dt><dd>{formatDate(enrollment.enrolled_at)}</dd></div></dl>
-      {products.find(product => product.id === enrollment.product_id)?.type === 'academy' && <p><Link to={`/admin/enrollments/${enrollment.id}/evaluation`}>Manage Evaluation</Link></p>}
-      <EnrollmentOperations enrollment={enrollment} onRefreshEnrollments={refreshEnrollments} />
-    </article>)}</div>}
+      {product?.type === 'academy' && <p><Link to={`/admin/enrollments/${enrollment.id}/evaluation`}>Manage Evaluation</Link></p>}
+      {isLab ? <p className="workspace-note warning">Pending membership only. Lab-specific terms, billing, payment, subscription, and activation await Batch 4B configuration.</p> : <EnrollmentOperations enrollment={enrollment} onRefreshEnrollments={refreshEnrollments} />}
+    </article> })}</div>}
   </section>
 }

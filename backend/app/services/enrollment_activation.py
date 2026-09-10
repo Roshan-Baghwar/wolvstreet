@@ -2,8 +2,8 @@ from dataclasses import dataclass
 
 from sqlmodel import Session, select
 
-from app.models import Enrollment, LegalConsent, Payment
-from app.models.enums import ConsentDocumentType, ConsentStatus, EnrollmentStatus, PaymentStatus
+from app.models import Enrollment, LegalConsent, Payment, Product
+from app.models.enums import ConsentDocumentType, ConsentStatus, EnrollmentStatus, PaymentStatus, ProductType
 from app.services.consent import REQUIRED_CONSENT_TYPES
 from app.services.enrollment_guards import lock_enrollment
 
@@ -30,6 +30,16 @@ def enrollment_readiness(session: Session, enrollment_id, *, lock: bool = False)
     enrollment = lock_enrollment(session, enrollment_id) if lock else session.get(Enrollment, enrollment_id)
     if enrollment is None:
         raise LookupError("Enrollment not found.")
+    product = session.get(Product, enrollment.product_id)
+    if product is not None and product.type == ProductType.LAB:
+        return EnrollmentReadiness(
+            enrollment_status=enrollment.status,
+            required_types=[], verified_types=[], pending_types=[], rejected_types=[],
+            superseded_types=[], compatible_legacy_types=[], missing_types=[],
+            consent_complete=False, payment_paid=False, payment_actions_allowed=False,
+            paid_awaiting_consent=False, consent_complete_awaiting_payment=False,
+            activation_state="lab_billing_not_configured",
+        )
     rows = list(session.exec(select(LegalConsent).where(LegalConsent.enrollment_id == enrollment_id)))
     verified, pending, rejected, superseded, legacy = set(), set(), set(), set(), set()
     for row in rows:

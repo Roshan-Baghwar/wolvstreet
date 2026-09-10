@@ -96,6 +96,7 @@ class PaymentSource(str, Enum):
 class ProductType(str, Enum):
     ACADEMY = "academy"
     WOLVS_FLOOR = "wolvs_floor"
+    LAB = "lab"
 
 
 class BillingCycle(str, Enum):

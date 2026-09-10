@@ -11,7 +11,7 @@ from app.core.config import get_settings
 from app.core.deps import get_session
 from app.models import Enrollment, Payment
 from app.models.enums import EnrollmentStatus, PaymentStatus, PaymentSource
-from app.services.enrollment_guards import lock_enrollment
+from app.services.enrollment_guards import lock_enrollment, require_lab_finance_supported
 from app.services.course_payment import require_unpaid_course
 from app.services.enrollment_activation import activate_if_eligible, enrollment_readiness
 from app.services.subscription import advance_subscription_if_recurring
@@ -166,6 +166,7 @@ async def razorpay_webhook(
     if existing is None:
         raise HTTPException(404, "Referenced payment not found.")
     enrollment = lock_enrollment(session, existing.enrollment_id)
+    require_lab_finance_supported(session, enrollment)
 
     # Lock the payment row so concurrent duplicate webhooks cannot
     # both process the same payment.

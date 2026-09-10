@@ -48,8 +48,9 @@ function formatDate(value) {
 
 function formatInterest(value) {
   if (value === 'academy') return 'Academy'
+  if (value === 'lab') return 'WOLVS Lab'
   if (value === 'wolvs_floor') return 'WOLVS Floor'
-  return 'Not specified'
+  return value ? `Unknown (${value})` : 'Not specified'
 }
 
 function StatusBadge({ status }) {
@@ -259,6 +260,7 @@ function LeadsPage() {
   const [leads, setLeads] = useState([])
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [interestFilter, setInterestFilter] = useState('all')
   const [selectedLeadId, setSelectedLeadId] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
@@ -295,11 +297,12 @@ function LeadsPage() {
 
     return leads.filter((lead) => {
       const matchesStatus = statusFilter === 'all' || lead.status === statusFilter
+      const matchesInterest = interestFilter === 'all' || (interestFilter === 'unspecified' ? !lead.interested_in : lead.interested_in === interestFilter)
       const matchesSearch = !query || [lead.full_name, lead.email, lead.phone, lead.message || '']
         .some((value) => value.toLowerCase().includes(query))
-      return matchesStatus && matchesSearch
+      return matchesStatus && matchesInterest && matchesSearch
     })
-  }, [leads, search, statusFilter])
+  }, [leads, search, statusFilter, interestFilter])
 
   const selectedLead = leads.find((lead) => lead.id === selectedLeadId) || null
   const countLabel = `${filteredLeads.length} ${filteredLeads.length === 1 ? 'lead' : 'leads'}`
@@ -356,6 +359,17 @@ function LeadsPage() {
               {STATUS_FILTER_OPTIONS.map(([value, config]) => (
                 <option value={value} key={value}>{config.label}</option>
               ))}
+            </select>
+          </label>
+
+          <label className="leads-filter">
+            <span className="visually-hidden">Filter by interest</span>
+            <select value={interestFilter} onChange={(event) => setInterestFilter(event.target.value)} disabled={isLoading || isDatabaseEmpty}>
+              <option value="all">All interests</option>
+              <option value="academy">Academy</option>
+              <option value="lab">WOLVS Lab</option>
+              <option value="wolvs_floor">WOLVS Floor</option>
+              <option value="unspecified">Not specified</option>
             </select>
           </label>
 

@@ -9,6 +9,8 @@ from app.core.deps import get_current_admin, get_session
 from app.core.razorpay_client import create_payment_link
 from app.models import AdminUser, Enrollment, Product, Student, Subscription
 from app.models.enums import BillingCycle, PaymentSource
+from app.models.enums import ProductType
+from app.core.lab_policy import LAB_BILLING_UNAVAILABLE
 from app.models.academy_flow import Payment
 from app.schemas.gateway import PaymentLinkResponse
 from app.schemas.subscription import SubscriptionResponse, SubscriptionStatusUpdateRequest
@@ -36,6 +38,8 @@ def create_subscription(
     enrollment = _get_enrollment_or_404(enrollment_id, session)
 
     product = session.get(Product, enrollment.product_id)
+    if product is not None and product.type == ProductType.LAB:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=LAB_BILLING_UNAVAILABLE)
     if product is None or product.billing_cycle != BillingCycle.MONTHLY:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -82,6 +86,10 @@ def update_subscription_status(
     subscription = session.get(Subscription, subscription_id)
     if subscription is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subscription not found.")
+    enrollment = session.get(Enrollment, subscription.enrollment_id)
+    product = session.get(Product, enrollment.product_id) if enrollment else None
+    if product is not None and product.type == ProductType.LAB:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=LAB_BILLING_UNAVAILABLE)
     subscription.status = payload.status
     session.add(subscription)
     session.commit()
@@ -108,6 +116,8 @@ def generate_cycle_payment_link(
 
     enrollment = session.get(Enrollment, subscription.enrollment_id)
     product = session.get(Product, enrollment.product_id)
+    if product.type == ProductType.LAB:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=LAB_BILLING_UNAVAILABLE)
     student = session.get(Student, enrollment.student_id)
 
     payment = Payment(
