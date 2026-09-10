@@ -11,6 +11,7 @@ from app.models.enums import EnrollmentStatus, EvaluationPhase, EvaluationStatus
 from app.schemas.evaluation_lifecycle import EvaluationLifecycle
 from app.core.evaluation_policy import EVALUATION_FEE
 from app.services.academy_operations import academy_local_now
+from app.core.legacy_retirement import LegacyRetirementCode, retired
 
 
 def academy_today() -> date:
@@ -62,7 +63,7 @@ def build_lifecycle(enrollment, product, cohort, student, cycles, attempts, rewa
             reward=reward.model_dump() if reward else None,
             reward_state=("disbursed" if reward.paid_to_student_at else "ready_to_disburse" if reward.received_at else "awaiting_receipt") if reward else "none"))
     academy = product.type == ProductType.ACADEMY
-    early = academy and any(c["result"] == "passed" and c["reward_state"] == "disbursed" for c in cycle_rows)
+    early = False  # Retired outcomes are historical evidence only.
     # Historical summary only: success never closes later paid milestones.
     evaluation_complete = any(c["result"] == "passed" for c in cycle_rows)
     busy = any(c["result"] == "in_progress" for c in cycle_rows)
@@ -107,10 +108,11 @@ def build_lifecycle(enrollment, product, cohort, student, cycles, attempts, rewa
 
 
 def is_eligible_for_early_completion(session: Session, enrollment_id: UUID) -> bool:
-    return evaluation_lifecycle(session, enrollment_id).early_completion_eligible
+    return False
 
 
 def available_opportunity(session: Session, enrollment_id: UUID, number: int):
+    retired(LegacyRetirementCode.EVALUATION)
     # Serialize enrollment-scoped writes on PostgreSQL. SQLite also has unique
     # milestone constraints; its write transaction serialization is database-wide.
     enrollment = session.exec(select(Enrollment).where(Enrollment.id == enrollment_id).with_for_update()).first()

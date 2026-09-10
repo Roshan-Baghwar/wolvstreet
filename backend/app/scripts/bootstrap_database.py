@@ -13,7 +13,7 @@ from sqlalchemy import create_engine, text
 from app.core.config import get_settings
 
 SNAPSHOT_REVISION = "e12a4b6c8d90"
-BASELINE = "8b6e1d4f2a90"
+BASELINE = "5c7d9e2a4b61"
 PRE_ENUM_HEAD = "d7e4a9c2f5b1"
 BACKEND = Path(__file__).resolve().parents[2]
 

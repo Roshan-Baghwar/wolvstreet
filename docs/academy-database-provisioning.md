@@ -42,7 +42,7 @@ alembic heads
 python -m app.scripts.create_admin
 ```
 
-Expected revision: `8b6e1d4f2a90 (head)`, one head. Admin creation assumes schema
+Expected revision: `5c7d9e2a4b61 (head)`, one head. Admin creation assumes schema
 has already been provisioned and never creates tables. Start the API normally
 after creating the admin. A failed bootstrap rolls back completely.
 

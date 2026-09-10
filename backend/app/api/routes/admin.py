@@ -217,17 +217,8 @@ def get_dashboard_summary(
         Payment.paid_at >= month_start,
         Payment.paid_at < next_month_start,
     )
-    retry_month_conditions = (
-        EvaluationRetryPayment.status == EvaluationRetryPaymentStatus.PAID,
-        EvaluationRetryPayment.paid_at >= month_start,
-        EvaluationRetryPayment.paid_at < next_month_start,
-    )
-
     payment_revenue = session.exec(
         select(func.sum(Payment.amount)).where(*payment_month_conditions)
-    ).one()
-    retry_revenue = session.exec(
-        select(func.sum(EvaluationRetryPayment.amount)).where(*retry_month_conditions)
     ).one()
 
     return DashboardSummaryResponse(
@@ -258,22 +249,9 @@ def get_dashboard_summary(
             Subscription,
             Subscription.status == SubscriptionStatus.ACTIVE,
         ),
-        open_evaluations=_count(
-            session,
-            EvaluationAttempt,
-            EvaluationAttempt.status.in_(
-                [EvaluationStatus.NOT_STARTED, EvaluationStatus.IN_PROGRESS]
-            ),
-        ),
-        rewards_ready_to_disburse=_count(
-            session,
-            Reward,
-            Reward.received_at.is_not(None),
-            Reward.paid_to_student_at.is_(None),
-        ),
-        revenue_this_month=(
-            Decimal(payment_revenue or 0) + Decimal(retry_revenue or 0)
-        ).quantize(Decimal("0.01")),
+        open_evaluations=0,
+        rewards_ready_to_disburse=0,
+        revenue_this_month=Decimal(payment_revenue or 0).quantize(Decimal("0.01")),
     )
 
 

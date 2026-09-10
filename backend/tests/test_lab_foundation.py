@@ -194,12 +194,12 @@ def test_lab_finance_consent_activation_and_evaluation_paths_are_isolated(client
     assert client.post(f"/api/v1/enrollments/{enrollment_id}/payments/link", headers=headers).status_code == 409
     assert client.post(f"/api/v1/enrollments/{enrollment_id}/subscription", headers=headers).status_code == 409
     assert client.patch(f"/api/v1/enrollments/{enrollment_id}/status", headers=headers, json={"status": "active"}).status_code == 409
-    assert client.post(f"/api/v1/enrollments/{enrollment_id}/evaluation-cycles", headers=headers, json={"enrollment_id": enrollment_id, "opportunity_number": 1}).status_code in {400, 409}
+    assert client.post(f"/api/v1/enrollments/{enrollment_id}/evaluation-cycles", headers=headers, json={"enrollment_id": enrollment_id, "opportunity_number": 1}).status_code == 410
     with Session(engine) as session:
         legacy_cycle = EvaluationCycle(enrollment_id=UUID(enrollment_id), cycle_number=1)
         session.add(legacy_cycle); session.commit(); session.refresh(legacy_cycle)
         legacy_cycle_id = legacy_cycle.id
-    assert client.post(f"/api/v1/evaluation-cycles/{legacy_cycle_id}/reward", headers=headers, json={"amount_retained_by_wolvstreet": "1.00"}).status_code == 409
+    assert client.post(f"/api/v1/evaluation-cycles/{legacy_cycle_id}/reward", headers=headers, json={"amount_retained_by_wolvstreet": "1.00"}).status_code == 410
     readiness = client.get(f"/api/v1/enrollments/{enrollment_id}/readiness", headers=headers).json()
     assert readiness["activation_state"] == "awaiting_lab_consent"
     assert set(readiness["required_types"]) == {"lab_membership_agreement", "lab_risk_acknowledgement"}

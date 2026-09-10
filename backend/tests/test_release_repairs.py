@@ -81,8 +81,7 @@ def test_manual_pending_reused_and_paid_obligation_closed(repair):
     assert ordinary(c, ids).status_code == 409
     assert c.post(f"/api/v1/enrollments/{ids['enrollment']}/payments/link").status_code == 409
     assert c.patch(f'/api/v1/payments/{second_id}/status', json={'status':'paid'}).status_code == 409
-    # A separate evaluation fee is still available.
-    assert c.post(f"/api/v1/enrollments/{ids['enrollment']}/evaluation-opportunities/1/payment").status_code == 201
+    assert c.post(f"/api/v1/enrollments/{ids['enrollment']}/evaluation-opportunities/1/payment").status_code == 410
 
 
 @pytest.mark.parametrize('historical', ['failed', 'refunded'])
@@ -221,15 +220,17 @@ def test_stale_cancelled_attendance(repair):
 def test_inactive_lifecycle_all_mutations_rejected(repair,state):
     c, engine, ids=repair
     cycle, attempt, fee=cycle_records(engine,ids,passed=True)
-    reward=c.post(f'/api/v1/evaluation-cycles/{cycle}/reward',json={'amount_retained_by_wolvstreet':'0'}).json()
+    with Session(engine) as s:
+        reward = Reward(evaluation_cycle_id=UUID(cycle), amount_retained_by_wolvstreet=Decimal('0'))
+        s.add(reward); s.commit(); reward_id = str(reward.id)
     with Session(engine) as s:
         e=s.get(Enrollment,UUID(ids['enrollment']));e.status=EnrollmentStatus(state);s.add(e);s.commit()
-    for path,body in [(f'/evaluation-payments/{fee}/status',{'status':'paid'}),(f'/evaluations/{attempt}/status',{'status':'passed'}),(f"/rewards/{reward['id']}/disburse",{})]:
-        assert c.patch('/api/v1'+path,json=body).status_code==409
+    for path,body in [(f'/evaluation-payments/{fee}/status',{'status':'paid'}),(f'/evaluations/{attempt}/status',{'status':'passed'}),(f"/rewards/{reward_id}/disburse",{})]:
+        assert c.patch('/api/v1'+path,json=body).status_code==410
     for path,body in [(f'/evaluation-cycles/{cycle}/evaluations',{'phase':'wolvs_final_evaluation'}),(f'/evaluation-cycles/{cycle}/reward',{'amount_retained_by_wolvstreet':'0'})]:
-        assert c.post('/api/v1'+path,json=body).status_code==409
+        assert c.post('/api/v1'+path,json=body).status_code==410
     for action in ('payment','cycle'):
-        assert c.post(f"/api/v1/enrollments/{ids['enrollment']}/evaluation-opportunities/2/{action}").status_code in (400,409)
+        assert c.post(f"/api/v1/enrollments/{ids['enrollment']}/evaluation-opportunities/2/{action}").status_code == 410
     assert c.get(f"/api/v1/enrollments/{ids['enrollment']}/evaluation-lifecycle").status_code==200
     assert c.get(f'/api/v1/evaluation-cycles/{cycle}/reward').status_code==200
 
@@ -242,7 +243,7 @@ def test_generic_completion_and_reactivation_blocked(repair):
     assert c.patch(url+'/status',json={'status':'active'}).status_code==409
 
 
-@pytest.mark.parametrize('student,retained,expected',[('-1','0',422),('0','-1',422),('0','0',201),('1.25','2.50',201)])
+@pytest.mark.parametrize('student,retained,expected',[('-1','0',422),('0','-1',422),('0','0',410),('1.25','2.50',410)])
 def test_reward_nonnegative(repair,student,retained,expected):
     c, engine, ids=repair
     cycle,_,_=cycle_records(engine,ids,passed=True)
@@ -268,7 +269,7 @@ def test_history_preserved_and_timing_edits_guarded(repair):
     assert historical['state']=='historical' and not historical['is_available']
     assert historical['cycle']['id']==cycle and len(historical['cycle']['attempts'])==2
     assert historical['payment'] is not None
-    assert c.post(f'/api/v1/evaluation-cycles/{cycle}/reward',json={'amount_retained_by_wolvstreet':'0'}).status_code==409
+    assert c.post(f'/api/v1/evaluation-cycles/{cycle}/reward',json={'amount_retained_by_wolvstreet':'0'}).status_code==410
     assert c.get('/api/v1/admin/evaluations').status_code==200
 
 

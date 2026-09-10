@@ -564,6 +564,10 @@ Batch 1 then adds the append-oriented appointment model/migration, schemas, serv
 
 Primary files inspected: application entry/config/dependencies/security/gateway; every backend model and enum; schemas; route inventory and all domain routes; all services; Alembic environment, every released revision and frozen bootstrap/provisioning documentation; all test modules/fixtures; release/architecture documentation; frontend API modules; public enquiry/careers/Lab pages and shared lead context.
 
+## Batch 5A reconciliation status
+
+`EvaluationCycle`, `EvaluationAttempt`, `EvaluationRetryPayment`, and `Reward` are now legacy archive records. New writes return stable `410 Gone` retirement codes, and PostgreSQL revision `5c7d9e2a4b61` freezes `evaluationcycle` and `reward` against insert, update, and delete without altering historical rows or schema. Authenticated archive endpoints and the unified-admin Legacy Archive preserve historical visibility. Current revenue excludes legacy evaluation collections; those financial values remain separately visible for reconciliation. Legacy outcomes no longer affect Academy completion. Physical retention/export/deletion decisions are deferred to Batch 5B. See `docs/legacy-evaluation-reward-archive.md`.
+
 Particularly important dependencies:
 
 - `backend/app/core/evaluation_policy.py`: hard-coded INR 15,000.

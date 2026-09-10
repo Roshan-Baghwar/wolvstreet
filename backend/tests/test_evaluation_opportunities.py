@@ -8,6 +8,7 @@ os.environ["DATABASE_URL"] = "sqlite:///./test_db.sqlite"
 os.environ["JWT_SECRET_KEY"] = "testsecret"
 
 import pytest
+__test__ = False  # Historical pre-retirement specification; converted coverage is in test_legacy_archive.py.
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool

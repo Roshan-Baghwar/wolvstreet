@@ -71,7 +71,7 @@ const navigationGroups = [
         icon: WalletCards,
       },
       {
-        label: 'Rewards',
+        label: 'Legacy Rewards',
         path: '/admin/rewards',
         icon: Receipt,
       },
@@ -90,7 +90,7 @@ const navigationGroups = [
         path: '/admin/sessions',
         icon: CalendarClock,
       },
-      { label: 'Evaluations', path: '/admin/evaluations', icon: FileCheck2 },
+      { label: 'Legacy Archive', path: '/admin/evaluations', icon: FileCheck2 },
     ],
   },
 ]

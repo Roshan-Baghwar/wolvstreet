@@ -34,6 +34,7 @@ from app.core.evaluation_policy import EVALUATION_FEE, EVALUATION_CURRENCY
 from app.services.evaluation_lifecycle import available_opportunity, evaluation_lifecycle
 from app.services.enrollment_guards import require_active_academy
 from app.schemas.evaluation_lifecycle import EvaluationLifecycle
+from app.core.legacy_retirement import LegacyRetirementCode, retired
 
 router = APIRouter(tags=["evaluations"])
 
@@ -46,7 +47,7 @@ def _commit(session):
         raise HTTPException(409, "Evaluation record conflicts with an existing record.")
 
 
-@router.get("/enrollments/{enrollment_id}/evaluation-lifecycle", response_model=EvaluationLifecycle)
+@router.get("/enrollments/{enrollment_id}/evaluation-lifecycle", response_model=EvaluationLifecycle, deprecated=True)
 def read_evaluation_lifecycle(enrollment_id: UUID, session: Session = Depends(get_session),
                               _admin: AdminUser = Depends(get_current_admin)):
     return evaluation_lifecycle(session, enrollment_id)
@@ -61,6 +62,7 @@ def create_opportunity_payment(enrollment_id: UUID, opportunity_number: int,
 
 
 def _create_payment(enrollment_id, number, session, retry_of_cycle_id=None):
+    retired(LegacyRetirementCode.PAYMENT)
     _, opportunity = available_opportunity(session, enrollment_id, number)
     if opportunity.payment is not None:
         raise HTTPException(409, "An evaluation payment already exists for this opportunity.")
@@ -81,6 +83,7 @@ def create_opportunity_cycle(enrollment_id: UUID, opportunity_number: int,
 
 
 def _create_cycle(enrollment_id, number, session, retry_of_cycle_id=None):
+    retired(LegacyRetirementCode.EVALUATION)
     lifecycle, opportunity = available_opportunity(session, enrollment_id, number)
     if opportunity.payment is None or opportunity.payment.status != EvaluationRetryPaymentStatus.PAID:
         raise HTTPException(402, "The evaluation fee must be paid before starting this opportunity.")
@@ -224,6 +227,7 @@ def create_evaluation_cycle(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> EvaluationCycle:
+    retired(LegacyRetirementCode.EVALUATION)
     _get_enrollment_or_404(enrollment_id, session)
     if payload.enrollment_id != enrollment_id:
         raise HTTPException(400, "Enrollment ID in request body does not match URL.")
@@ -245,6 +249,7 @@ def create_evaluation_cycle(
 
 @router.get(
     "/enrollments/{enrollment_id}/evaluation-cycles",
+    deprecated=True,
     response_model=List[EvaluationCycleResponse],
 )
 def list_evaluation_cycles(
@@ -286,6 +291,7 @@ def create_evaluation_attempt(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> EvaluationAttempt:
+    retired(LegacyRetirementCode.EVALUATION)
     cycle = _get_cycle_or_404(
         cycle_id,
         session,
@@ -395,6 +401,7 @@ def create_evaluation_attempt(
 
 @router.get(
     "/evaluation-cycles/{cycle_id}/evaluations",
+    deprecated=True,
     response_model=List[EvaluationAttemptResponse],
 )
 def list_evaluation_attempts(
@@ -430,6 +437,7 @@ def update_evaluation_attempt_status(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> EvaluationAttempt:
+    retired(LegacyRetirementCode.EVALUATION)
     existing = session.get(EvaluationAttempt, attempt_id)
     if existing is None:
         raise HTTPException(404, "Evaluation attempt not found.")
@@ -495,6 +503,7 @@ def create_evaluation_retry_payment(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> EvaluationRetryPayment:
+    retired(LegacyRetirementCode.PAYMENT)
     """Deprecated wrapper: next milestone after a known failed milestone."""
     cycle = _get_cycle_or_404(cycle_id, session)
     if not _cycle_has_failed(_get_cycle_attempts(cycle.id, session)):
@@ -516,6 +525,7 @@ def update_evaluation_retry_payment_status(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> EvaluationRetryPayment:
+    retired(LegacyRetirementCode.PAYMENT)
     existing = session.get(EvaluationRetryPayment, payment_id)
     if existing is None:
         raise HTTPException(404, "Evaluation payment not found.")
