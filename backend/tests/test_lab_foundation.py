@@ -201,8 +201,9 @@ def test_lab_finance_consent_activation_and_evaluation_paths_are_isolated(client
         legacy_cycle_id = legacy_cycle.id
     assert client.post(f"/api/v1/evaluation-cycles/{legacy_cycle_id}/reward", headers=headers, json={"amount_retained_by_wolvstreet": "1.00"}).status_code == 409
     readiness = client.get(f"/api/v1/enrollments/{enrollment_id}/readiness", headers=headers).json()
-    assert readiness["activation_state"] == "lab_billing_not_configured"
-    assert readiness["required_types"] == [] and readiness["payment_actions_allowed"] is False
+    assert readiness["activation_state"] == "awaiting_lab_consent"
+    assert set(readiness["required_types"]) == {"lab_membership_agreement", "lab_risk_acknowledgement"}
+    assert readiness["payment_actions_allowed"] is False
     with Session(engine) as session:
         assert session.get(Enrollment, UUID(enrollment_id)).status == EnrollmentStatus.PENDING
 

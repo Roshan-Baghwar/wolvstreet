@@ -7,6 +7,7 @@ import { createEnrollment, getEnrollmentReadiness, getStudentEnrollments } from 
 import { createManualPayment, createPaymentLink, getEnrollmentPayments, updatePaymentStatus } from '../../api/payments'
 import { getProducts } from '../../api/products'
 import { getLabEligibility } from '../../api/students'
+import { createInitialLabOrder, createLabPaymentLink, createLabRenewalOrder, getLabMembership, reconcileLabMemberships, recordLabManualSettlement, scheduleLabCancellation, undoLabCancellation } from '../../api/labMemberships'
 import './StudentEnrollmentWorkspace.css'
 
 function formatDate(value) {
@@ -31,7 +32,71 @@ const REQUIRED_CONSENTS = [
   { type: 'programme_policies', label: 'Programme Policies & Code of Conduct' },
 ]
 
-function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
+const LAB_REQUIRED_CONSENTS = [
+  { type: 'lab_membership_agreement', label: 'Lab Membership Agreement' },
+  { type: 'lab_risk_acknowledgement', label: 'Lab Risk & Third-Party Provider Acknowledgement' },
+]
+
+function LabBillingPanel({ enrollment, onRefreshEnrollments }) {
+  const [detail, setDetail] = useState(null)
+  const [mutation, setMutation] = useState('')
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [reference, setReference] = useState('')
+  const [paymentLink, setPaymentLink] = useState('')
+
+  async function refresh() {
+    const next = await getLabMembership(enrollment.id)
+    setDetail(next)
+    await onRefreshEnrollments()
+    return next
+  }
+  useEffect(() => {
+    let current = true
+    getLabMembership(enrollment.id).then((next) => { if (current) setDetail(next) }).catch((requestError) => { if (current) setError(requestError.message || 'Unable to load Lab membership.') })
+    return () => { current = false }
+  }, [enrollment.id])
+
+  async function act(key, action, message) {
+    if (mutation) return
+    setMutation(key); setError(''); setSuccess(''); setPaymentLink('')
+    try { const result = await action(); await refresh(); setSuccess(message); return result }
+    catch (requestError) { setError(requestError.message || 'Unable to update Lab membership.'); await getLabMembership(enrollment.id).then(setDetail).catch(() => {}) }
+    finally { setMutation('') }
+  }
+
+  if (!detail && !error) return <section className="workspace-payments"><div className="workspace-loading" role="status">Loading Lab membership...</div></section>
+  const pendingOrder = detail?.orders?.find((order) => order.status === 'pending')
+  const canCreateInitial = detail?.state === 'consent_complete_awaiting_initial_order'
+  const canRenew = detail?.state === 'active' && !detail?.subscription?.cancel_at_period_end
+  const canCancel = ['active', 'renewal_pending'].includes(detail?.state) && !detail?.subscription?.cancel_at_period_end
+  return <section className="workspace-payments" aria-busy={Boolean(mutation)}>
+    <div className="workspace-section-heading"><div><span>LAB MEMBERSHIP</span><h4>Billing & paid access</h4></div><button type="button" className="workspace-refresh-button" onClick={() => act('refresh', refresh, 'Membership status refreshed.')} disabled={Boolean(mutation)}><RefreshCw size={14} className={mutation === 'refresh' ? 'is-spinning' : ''} /> Refresh</button></div>
+    {error && <div className="workspace-alert error" role="alert">{error}</div>}
+    {success && <div className="workspace-alert success" role="status">{success}</div>}
+    {detail && <>
+      <dl><div><dt>Membership state</dt><dd>{formatLabel(detail.state)}</dd></div><div><dt>Access</dt><dd>{detail.access_active ? 'Active paid period' : 'No active paid period'}</dd></div><div><dt>Eligibility</dt><dd>{detail.eligibility.message}</dd></div><div><dt>Consent</dt><dd>{detail.consent.complete ? 'Verified' : `${detail.consent.missing_types.length} missing`}</dd></div></dl>
+      {detail.subscription?.current_period_start && <p className="workspace-note complete"><Check size={14} /> Current period: {formatDate(detail.subscription.current_period_start)} – {formatDate(detail.subscription.current_period_end)}. Access ends at the exact end timestamp.</p>}
+      {detail.subscription?.cancel_at_period_end && <p className="workspace-note warning">Cancellation is scheduled at the end of the final paid period. Current access continues.</p>}
+      {detail.blockers.length > 0 && <p className="workspace-note warning">Blockers: {detail.blockers.map(formatLabel).join(', ')}</p>}
+      <div className="workspace-payment-history">{detail.orders.length === 0 ? <p>No Lab billing orders recorded.</p> : detail.orders.map((order) => <article key={order.id}><div><strong>{formatMoney(order.amount)} <small>{order.currency}</small></strong><span className={`workspace-payment-status ${order.status}`}>{formatLabel(order.status)}</span></div><p>{formatLabel(order.purpose)}{order.service_period_start ? ` · ${formatDate(order.service_period_start)}–${formatDate(order.service_period_end)}` : ''}</p>{order.payment && <p>{formatLabel(order.payment.source)} · {formatLabel(order.payment.status)}{order.payment.gateway_ref ? ` · ${order.payment.gateway_ref}` : ''}</p>}{order.reconciliation_reason && <p className="workspace-note warning">Reconciliation required: {formatLabel(order.reconciliation_reason)}</p>}</article>)}</div>
+      {pendingOrder && <div className="workspace-mark-paid"><label>Verified payment reference<input value={reference} onChange={(event) => setReference(event.target.value)} minLength={3} maxLength={200} placeholder="Receipt / UTR / reference" disabled={Boolean(mutation)} /></label><button type="button" onClick={() => act('manual', () => recordLabManualSettlement(pendingOrder.id, '4999.00', reference.trim()), 'Lab payment settled and membership refreshed.')} disabled={Boolean(mutation) || reference.trim().length < 3}>{mutation === 'manual' ? 'Recording…' : 'Record manual payment'}</button><button type="button" onClick={async () => { const link = await act('link', () => createLabPaymentLink(pendingOrder.id), 'Lab payment link created or retrieved.'); if (link) setPaymentLink(link.payment_link_url) }} disabled={Boolean(mutation)}>{mutation === 'link' ? 'Creating…' : pendingOrder.provider_link_id ? 'Retrieve payment link' : 'Create payment link'}</button></div>}
+      {paymentLink && <div className="workspace-payment-link"><a href={paymentLink} target="_blank" rel="noreferrer">Open Lab Payment Link <ExternalLink size={13} /></a></div>}
+      <div className="workspace-payment-actions">
+        {canCreateInitial && <button type="button" onClick={() => act('initial', () => createInitialLabOrder(enrollment.id), 'Initial Lab billing order created.')} disabled={Boolean(mutation)}>{mutation === 'initial' ? 'Creating…' : 'Create initial order'}</button>}
+        {canRenew && <button type="button" onClick={() => act('renewal', () => createLabRenewalOrder(enrollment.id), 'Renewal billing order created.')} disabled={Boolean(mutation)}>{mutation === 'renewal' ? 'Creating…' : 'Create renewal order'}</button>}
+        {canCancel && <button type="button" onClick={() => act('cancel', () => scheduleLabCancellation(detail.subscription.id), 'Cancellation scheduled at period end.')} disabled={Boolean(mutation)}>Schedule cancellation</button>}
+        {detail.subscription?.cancel_at_period_end && detail.access_active && <button type="button" onClick={() => act('undo-cancel', () => undoLabCancellation(detail.subscription.id), 'Scheduled cancellation reversed.')} disabled={Boolean(mutation)}>Undo cancellation</button>}
+        {detail.subscription && <button type="button" onClick={() => act('reconcile', () => reconcileLabMemberships(true), 'Expiry reconciliation completed.')} disabled={Boolean(mutation)}>Reconcile status</button>}
+      </div>
+      <p className="workspace-note">No automatic charge, proration, trial, discount, refund, tax invoice, or provider payout handling is performed.</p>
+    </>}
+  </section>
+}
+
+function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEnrollments }) {
+  const isLab = productType === 'lab'
+  const requiredConsents = isLab ? LAB_REQUIRED_CONSENTS : REQUIRED_CONSENTS
   const [consents, setConsents] = useState([])
   const [payments, setPayments] = useState([])
   const [isLoading, setIsLoading] = useState(true)
@@ -81,7 +146,7 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
   }, [enrollment.id])
 
   const templateByType = new Map(templates.filter((template) => template.status === 'published').map((template) => [template.document_type, template]))
-  const missingCount = readiness?.missing_types?.length ?? REQUIRED_CONSENTS.length
+  const missingCount = readiness?.missing_types?.length ?? requiredConsents.length
   const allConsentsComplete = readiness?.consent_complete === true
   const hasPaidPayment = payments.some((payment) => payment.status === 'paid')
   const isReadOnly = ['completed', 'withdrawn'].includes(enrollment.status)
@@ -97,7 +162,7 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
     try {
       await uploadConsentDocument(enrollment.id, recordingType, template.id, documentFile)
       await refreshConsentState()
-      setSuccess(`${REQUIRED_CONSENTS.find(({ type }) => type === recordingType)?.label} uploaded and pending verification.`)
+      setSuccess(`${requiredConsents.find(({ type }) => type === recordingType)?.label} uploaded and pending verification.`)
       setRecordingType(''); setDocumentFile(null)
     } catch (requestError) { setError(({ 409: 'A current submission already exists. Refresh and review it.', 410: 'This consent workflow is retired. Refresh and use a published template.', 413: 'The PDF exceeds the upload limit.', 422: 'The PDF or template selection is invalid.' })[requestError.status] || requestError.message || 'Unable to record consent.') }
     finally { setMutation('') }
@@ -207,7 +272,7 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
         {!templateError && templates.length === 0 && <p className="workspace-note warning" role="status">No published consent templates are available. Legally approved templates must be published before signed PDF uploads can begin.</p>}
         {readiness?.paid_awaiting_consent && <p className="workspace-note warning">Payment is recorded as paid. Enrollment is awaiting verified consent.</p>}
         {readiness?.consent_complete_awaiting_payment && <p className="workspace-note complete"><Check size={14} /> Consent is complete. Enrollment is awaiting payment.</p>}
-        <div className="workspace-consent-list">{REQUIRED_CONSENTS.map(({ type, label }) => {
+        <div className="workspace-consent-list">{requiredConsents.map(({ type, label }) => {
           const typeRecords = consents.filter((item) => item.document_type === type)
           const consent = typeRecords.find((item) => item.status !== 'superseded') || typeRecords[0]
           const history = typeRecords.filter((item) => item.id !== consent?.id)
@@ -228,7 +293,7 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
           </div>
         })}</div>
         {!isReadOnly && recordingType && <form className="workspace-consent-form" onSubmit={handleRecordConsent}>
-          <strong>Record {REQUIRED_CONSENTS.find(({ type }) => type === recordingType)?.label}</strong>
+          <strong>Record {requiredConsents.find(({ type }) => type === recordingType)?.label}</strong>
           <span>Template: {templateByType.get(recordingType)?.title} · Version {templateByType.get(recordingType)?.version}</span>
           <label><span>Select signed PDF</span><input type="file" accept="application/pdf,.pdf" onChange={(event) => setDocumentFile(event.target.files?.[0] || null)} disabled={Boolean(mutation)} required /><small>PDF only · Maximum 10 MiB</small></label>
           {documentFile && <span className="selected-consent-file">Selected: {documentFile.name}</span>}
@@ -236,7 +301,7 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
         </form>}
       </section>
 
-      <section className="workspace-payments">
+      {isLab ? <LabBillingPanel enrollment={enrollment} onRefreshEnrollments={onRefreshEnrollments} /> : <section className="workspace-payments">
         <div className="workspace-section-heading"><div><span>FINANCE</span><h4>Academy Course Payment</h4></div><button type="button" className="workspace-refresh-button" onClick={handleRefreshPayments} disabled={Boolean(mutation)}><RefreshCw size={14} className={mutation === 'refresh' ? 'is-spinning' : ''} aria-hidden="true" />{mutation === 'refresh' ? 'Refreshing…' : 'Refresh Payments'}</button></div>
         {!canCollectPayment && !hasPaidPayment && !isReadOnly && <p className="workspace-note warning">{readiness?.paid_awaiting_consent ? 'Payment is paid; enrollment awaits verified consent.' : `Payment actions remain disabled until verified consent is complete${readiness?.missing_types?.length ? `: ${readiness.missing_types.map(formatLabel).join(', ')}` : '.'}`}</p>}
         {paymentLink && canCollectPayment && !mutation && <div className="workspace-payment-link"><a href={paymentLink} target="_blank" rel="noreferrer">Open Payment Link <ExternalLink size={13} /></a><button type="button" onClick={async () => { setError(''); setSuccess(''); try { await navigator.clipboard.writeText(paymentLink); setSuccess('Payment link copied') } catch { setError('Unable to copy the payment link. Use Open Payment Link, then copy its address.') } }}><Copy size={13} /> Copy Link</button></div>}
@@ -252,7 +317,7 @@ function EnrollmentOperations({ enrollment, onRefreshEnrollments }) {
         {canCollectPayment && <div className="workspace-payment-actions">{!pendingManual && !pendingGateway && <button type="button" onClick={handleCreateManualPayment} disabled={Boolean(mutation)}>{mutation === 'manual' ? 'Creating Payment...' : 'Create Manual Payment'}</button>}{!pendingManual && <button type="button" onClick={handleCreateLink} disabled={Boolean(mutation)}>{mutation === 'link' ? 'Creating Link...' : pendingGateway ? 'Retrieve Existing Link' : 'Create Payment Link'}</button>}</div>}
         {hasPaidPayment && <p className="workspace-note complete"><Check size={14} /> Enrollment payment completed</p>}
         {isReadOnly && <p className="workspace-note warning">This enrollment is read-only.</p>}
-      </section>
+      </section>}
     </div>
   </div>
 }
@@ -324,7 +389,7 @@ export default function StudentEnrollmentWorkspace({ student }) {
       <header><div><span>{isLab ? 'WOLVS LAB ENROLLMENT' : product?.type === 'academy' ? 'ACADEMY ENROLLMENT' : 'PRODUCT ENROLLMENT'}</span><h3>{productNames.get(enrollment.product_id) || 'Unknown product'}</h3></div><span className={`workspace-enrollment-status ${enrollment.status}`}>{formatLabel(enrollment.status)}</span></header>
       <dl><div><dt>Cohort</dt><dd>{enrollment.cohort_id ? cohortNames.get(enrollment.cohort_id) || 'Unknown cohort' : 'No cohort'}</dd></div><div><dt>Fee</dt><dd>{formatMoney(enrollment.fee_amount)}</dd></div><div><dt>Enrolled</dt><dd>{formatDate(enrollment.enrolled_at)}</dd></div></dl>
       {product?.type === 'academy' && <p><Link to={`/admin/enrollments/${enrollment.id}/evaluation`}>Manage Evaluation</Link></p>}
-      {isLab ? <p className="workspace-note warning">Pending membership only. Lab-specific terms, billing, payment, subscription, and activation await Batch 4B configuration.</p> : <EnrollmentOperations enrollment={enrollment} onRefreshEnrollments={refreshEnrollments} />}
+      <EnrollmentOperations enrollment={enrollment} productType={product?.type} onRefreshEnrollments={refreshEnrollments} />
     </article> })}</div>}
   </section>
 }

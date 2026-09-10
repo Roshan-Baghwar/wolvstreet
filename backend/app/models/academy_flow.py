@@ -132,6 +132,7 @@ class ConsentAuditEvent(SQLModel, table=True):
 class Payment(SQLModel, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     enrollment_id: uuid.UUID = Field(foreign_key="enrollment.id", index=True)
+    billing_order_id: Optional[uuid.UUID] = Field(default=None, foreign_key="billingorder.id", unique=True, index=True)
     amount: Decimal
     currency: str = Field(default="INR")
     status: PaymentStatus = Field(default=PaymentStatus.PENDING)
@@ -141,6 +142,7 @@ class Payment(SQLModel, table=True):
     gateway_payment_id: Optional[str] = None
     consent_warning: bool = Field(default=False)
     paid_at: Optional[datetime] = None
+    recorded_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
 
 
 class EvaluationCycle(SQLModel, table=True):

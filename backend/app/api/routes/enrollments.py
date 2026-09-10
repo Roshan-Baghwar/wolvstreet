@@ -15,6 +15,7 @@ from app.models.enums import ProductType, BillingCycle
 from app.services.lab_eligibility import evaluate_lab_eligibility
 from app.core.lab_policy import LAB_LAUNCH_PRICE, LAB_BILLING_UNAVAILABLE
 from app.services.consent import REQUIRED_CONSENT_TYPES
+from app.services.consent import LAB_REQUIRED_CONSENT_TYPES
 from app.schemas.enrollment import (
     EnrollmentConsentProgress,
     EnrollmentCreateRequest,
@@ -68,12 +69,23 @@ def list_enrollment_management(
 
     consent_counts = dict(session.exec(
         select(LegalConsent.enrollment_id, func.count(LegalConsent.id))
+        .join(Enrollment, Enrollment.id == LegalConsent.enrollment_id)
+        .join(Product, Product.id == Enrollment.product_id)
         .where(
             LegalConsent.enrollment_id.in_(enrollment_ids),
-            LegalConsent.document_type.in_(REQUIRED_CONSENT_TYPES),
-            (LegalConsent.status == ConsentStatus.VERIFIED)
-            | (LegalConsent.is_legacy_accepted.is_(True))
-            | (LegalConsent.template_version_id.is_(None)),
+            (
+                (Product.type == ProductType.LAB)
+                & LegalConsent.document_type.in_(LAB_REQUIRED_CONSENT_TYPES)
+                & (LegalConsent.status == ConsentStatus.VERIFIED)
+            ) | (
+                (Product.type == ProductType.ACADEMY)
+                & LegalConsent.document_type.in_(REQUIRED_CONSENT_TYPES)
+                & (
+                    (LegalConsent.status == ConsentStatus.VERIFIED)
+                    | (LegalConsent.is_legacy_accepted.is_(True))
+                    | (LegalConsent.template_version_id.is_(None))
+                )
+            ),
         )
         .group_by(LegalConsent.enrollment_id)
     ).all())
@@ -110,9 +122,9 @@ def list_enrollment_management(
             ),
             cohort=(EnrollmentManagementCohort(id=cohort.id, name=cohort.name, city=cohort.city) if cohort else None),
             consent_progress=EnrollmentConsentProgress(
-                required_count=(0 if product.type == ProductType.LAB else len(REQUIRED_CONSENT_TYPES)),
-                recorded_count=(0 if product.type == ProductType.LAB else int(consent_counts.get(enrollment.id, 0))),
-                complete=(product.type != ProductType.LAB and int(consent_counts.get(enrollment.id, 0)) == len(REQUIRED_CONSENT_TYPES)),
+                required_count=(len(LAB_REQUIRED_CONSENT_TYPES) if product.type == ProductType.LAB else len(REQUIRED_CONSENT_TYPES)),
+                recorded_count=int(consent_counts.get(enrollment.id, 0)),
+                complete=int(consent_counts.get(enrollment.id, 0)) == (len(LAB_REQUIRED_CONSENT_TYPES) if product.type == ProductType.LAB else len(REQUIRED_CONSENT_TYPES)),
             ),
             payment_summary=EnrollmentPaymentSummary(
                 status=payments.get(enrollment.id, (None, Decimal("0")))[0],

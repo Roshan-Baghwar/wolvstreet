@@ -33,6 +33,8 @@ class ConsentDocumentType(str, Enum):
     RISK_DISCLOSURE = "risk_disclosure"
     PROGRAMME_POLICIES = "programme_policies"
     EVALUATION_TERMS = "evaluation_terms"   # deprecated; retained for historical evidence only
+    LAB_MEMBERSHIP_AGREEMENT = "lab_membership_agreement"
+    LAB_RISK_ACKNOWLEDGEMENT = "lab_risk_acknowledgement"
 
 
 class ConsentTemplateStatus(str, Enum):
@@ -107,7 +109,20 @@ class BillingCycle(str, Enum):
 class SubscriptionStatus(str, Enum):
     ACTIVE = "active"
     PAST_DUE = "past_due"
+    EXPIRED = "expired"
     CANCELLED = "cancelled"
+
+
+class BillingOrderPurpose(str, Enum):
+    LAB_INITIAL_MEMBERSHIP = "lab_initial_membership"
+    LAB_MEMBERSHIP_RENEWAL = "lab_membership_renewal"
+
+
+class BillingOrderStatus(str, Enum):
+    PENDING = "pending"
+    PAID = "paid"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
 
 
 class EvaluationPhase(str, Enum):

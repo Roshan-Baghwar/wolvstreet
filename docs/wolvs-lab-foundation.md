@@ -1,4 +1,4 @@
-# WOLVS Lab foundation (Batch 4A)
+# WOLVS Lab foundation and membership lifecycle (Batches 4A-4B)
 
 WOLVS Lab is an educational trader-development and payout-readiness service for
 current WOLVS Academy students and Academy graduates. It is not a funded-account
@@ -41,20 +41,38 @@ New Lab enrollment always snapshots INR 4,999, has no cohort, and stays
 a Student, appointment, enrollment, payment, or subscription and does not
 guarantee admission.
 
-## Deliberate Batch 4A boundary
+## Batch 4B lifecycle
 
-Existing Academy consent documents are not Lab membership consent. Lab-specific
-membership terms and risk acknowledgement require legal/product design before
-production activation in Batch 4B or a dedicated consent extension. This does
-not block eligibility evaluation or pending enrollment creation.
+Existing Academy consent documents are not Lab membership consent. A Lab
+enrollment requires verified, versioned `Lab Membership Agreement` and `Lab
+Risk & Third-Party Provider Acknowledgement` records. Templates are deliberately
+published by an authenticated administrator; the application does not invent
+legal text. Publishing a later version does not invalidate an already verified
+membership consent.
 
-All generic Lab payment creation/status, Razorpay link/webhook, subscription,
-and direct activation paths return a controlled conflict stating that Lab
-billing and activation are not configured. Evaluation and Reward write paths
-remain Academy-only. The admin UI shows Lab eligibility and permits only safe
-pending creation; it shows no Lab payment action.
+Lab collection is purpose-aware. A server-created `BillingOrder` snapshots INR
+4,999 and either `LAB_INITIAL_MEMBERSHIP` or `LAB_MEMBERSHIP_RENEWAL`; a Payment
+can settle exactly one order. Controlled manual recording and Razorpay payment
+links share the same transactional settlement service. Provider callbacks use
+the trusted Payment-to-order relationship and server-generated order reference,
+not webhook-supplied enrollment, subscription, amount, or purpose.
 
-Batch 4B must design purpose-aware billing orders, INR 4,999 collection,
-subscription activation and periods, renewal, expiry, cancellation, manual and
-Razorpay settlement behavior, idempotent period advancement, and approved Lab
-consent requirements. No part of those behaviors exists in Batch 4A.
+Paid entitlement is an immutable `MembershipPeriod` half-open interval
+`[starts_at, ends_at)`. Initial settlement starts at server settlement time.
+Early renewal begins at the current paid end; renewal after expiry begins at
+settlement and never fills an unpaid gap. One calendar month uses clamped date
+arithmetic (for example January 31 to February 28/29). Enrollment status alone
+never grants access.
+
+Cancellation is scheduled at the paid period end, retains current access, and
+does not refund or reverse payment. Reconciliation is deterministic and
+idempotent through the admin API or `python -m
+app.scripts.reconcile_lab_memberships`; CLI operation is dry-run unless
+`--apply` is supplied. Production scheduling remains a deployment operator
+responsibility. There is no automatic charge, trial, grace period, coupon,
+proration, automated refund, tax engine, or invoice generation. GST treatment
+and legally compliant invoice/receipt requirements remain unresolved legal and
+operational decisions.
+
+See `docs/wolvs-lab-membership-lifecycle.md` for the operating procedure and
+state model. Evaluation and Reward paths remain disconnected from Lab.

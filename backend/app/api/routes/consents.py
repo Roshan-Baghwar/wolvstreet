@@ -12,11 +12,12 @@ from sqlmodel import Session, select
 from app.core.config import get_settings
 from app.core.deps import get_current_admin, get_session
 from app.core.time import utc_now_naive
-from app.models import AdminUser, ConsentArtifact, ConsentAuditEvent, ConsentTemplateVersion, Enrollment, LegalConsent
+from app.models import AdminUser, ConsentArtifact, ConsentAuditEvent, ConsentTemplateVersion, Enrollment, LegalConsent, Product
 from app.models.enums import ConsentAuditEventType, ConsentCaptureMethod, ConsentDocumentType, ConsentIntegrityStatus, ConsentStatus, ConsentTemplateStatus
 from app.schemas.consent import ConsentArtifactResponse, ConsentAuditEventResponse, ConsentReviewRequest, ConsentTemplateResponse, LegalConsentResponse
 from app.services.consent_storage import ConsentDocumentTooLarge, InvalidConsentDocument, InvalidStorageKey, LocalConsentDocumentStorage, get_consent_document_storage, iter_file, sanitize_filename
 from app.services.enrollment_guards import require_consent_writable
+from app.services.consent import required_consent_types
 from app.services.enrollment_activation import activate_if_eligible
 
 router = APIRouter(prefix="/enrollments", tags=["consents"])
@@ -101,7 +102,11 @@ def retired_url_consent(enrollment_id: UUID, _admin: AdminUser = Depends(get_cur
 @router.post("/{enrollment_id}/consents/upload", response_model=LegalConsentResponse, status_code=201)
 def upload_consent_document(enrollment_id: UUID, document_type: ConsentDocumentType = Form(...), template_version_id: UUID = Form(...), document: UploadFile = File(...), ip_address: str | None = Form(default=None), session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
     if document_type == ConsentDocumentType.EVALUATION_TERMS: raise HTTPException(409, "Evaluation Terms is historical and cannot be submitted for new consent.")
-    require_consent_writable(session, enrollment_id); template = _template(session, template_version_id)
+    enrollment = require_consent_writable(session, enrollment_id)
+    product = session.get(Product, enrollment.product_id)
+    if product is None or document_type not in required_consent_types(product.type):
+        raise HTTPException(409, "This consent document type does not apply to the enrollment product.")
+    template = _template(session, template_version_id)
     if template.document_type != document_type or template.status != ConsentTemplateStatus.PUBLISHED: raise HTTPException(409, "Consent must reference the current published template for this document type.")
     existing = session.exec(select(LegalConsent).where(LegalConsent.enrollment_id == enrollment_id, LegalConsent.document_type == document_type, LegalConsent.status != ConsentStatus.SUPERSEDED).with_for_update()).first()
     if existing and existing.status != ConsentStatus.REJECTED: raise HTTPException(409, "A current consent submission already exists for this document type.")
