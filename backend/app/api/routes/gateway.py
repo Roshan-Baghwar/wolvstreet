@@ -6,7 +6,7 @@ from sqlmodel import Session
 
 from app.core.deps import get_current_admin, get_session
 from app.core.razorpay_client import create_payment_link, fetch_payment_link, GatewayConfigurationError
-from app.services.enrollment_guards import lock_enrollment
+from app.services.enrollment_guards import lock_enrollment, require_lab_finance_supported
 from app.services.course_payment import require_unpaid_course, pending_course_attempts, is_academy
 from app.services.consent import get_missing_consents
 from app.models.enums import PaymentStatus
@@ -40,6 +40,7 @@ def create_payment_link_for_enrollment(
     """
 
     enrollment = lock_enrollment(session, enrollment_id)
+    require_lab_finance_supported(session, enrollment)
     require_unpaid_course(session, enrollment)
 
     if enrollment is None:

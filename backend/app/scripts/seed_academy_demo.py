@@ -31,6 +31,7 @@ from app.models.enums import (
 
 
 PRODUCT_NAME = "WOLVS Academy — 3-Month Training"
+LAB_PRODUCT_NAME = "WOLVS Lab — Monthly Membership"
 COHORT_NAME = "Ranchi — Aug 2026 Demo"
 STUDENT_EMAIL = "demo.attendance@wolvstreet.example"
 LEGACY_STUDENT_EMAIL = "demo.attendance@wolvstreet.local"
@@ -68,6 +69,35 @@ def _ensure_product(session: Session) -> tuple[Product, str]:
         return product, "created"
     if product.type != ProductType.ACADEMY:
         raise RuntimeError(f"Demo product name is already used by a non-Academy product: {product.id}")
+    product.is_active = True
+    session.add(product)
+    session.commit()
+    session.refresh(product)
+    return product, "reused"
+
+
+def _ensure_lab_product(session: Session) -> tuple[Product, str]:
+    product = session.exec(select(Product).where(Product.name == LAB_PRODUCT_NAME)).first()
+    if product is None:
+        product = Product(
+            name=LAB_PRODUCT_NAME,
+            type=ProductType.LAB,
+            price=Decimal("4999.00"),
+            billing_cycle=BillingCycle.MONTHLY,
+            duration_months=None,
+            is_active=True,
+        )
+        session.add(product)
+        session.commit()
+        session.refresh(product)
+        return product, "created"
+    if (
+        product.type != ProductType.LAB
+        or product.price != Decimal("4999.00")
+        or product.billing_cycle != BillingCycle.MONTHLY
+        or product.duration_months is not None
+    ):
+        raise RuntimeError(f"Existing Lab product does not match the launch policy: {product.id}")
     product.is_active = True
     session.add(product)
     session.commit()
@@ -206,6 +236,7 @@ def main() -> None:
     engine = create_engine(settings.DATABASE_URL)
     with Session(engine) as session:
         product, product_state = _ensure_product(session)
+        lab_product, lab_product_state = _ensure_lab_product(session)
         cohort, cohort_state = _ensure_cohort(session)
         student, student_state = _ensure_student(session)
         enrollment, enrollment_state = _ensure_enrollment(
@@ -216,6 +247,7 @@ def main() -> None:
         print(f"Student ID: {student.id}")
         print(f"Student email: {student.email}")
         print(f"Product: {product.name} ({product_state})")
+        print(f"Lab product: {lab_product.name} ({lab_product_state}, INR {lab_product.price} monthly)")
         print(f"Enrollment ID: {enrollment.id} ({enrollment_state}, {enrollment.status.value})")
         print(f"Cohort: {cohort.name} ({cohort_state})")
         print(f"Cohort ID: {cohort.id}")

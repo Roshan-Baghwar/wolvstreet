@@ -3,12 +3,14 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.models.enums import ConsentDocumentType, EnrollmentStatus, PaymentStatus, ProductType
 
 
 class EnrollmentCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     student_id: uuid.UUID
     product_id: uuid.UUID
     cohort_id: Optional[uuid.UUID] = None

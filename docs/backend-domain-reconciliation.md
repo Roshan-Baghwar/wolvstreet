@@ -1,12 +1,12 @@
 # Backend domain reconciliation audit
 
-**Audit date:** 2026-09-07
+**Audit date:** 2026-09-07; Batch 4A implementation update: 2026-09-10
 
-**Branch:** `feat/backend-domain-reconciliation`
+**Implementation branch:** `feat/backend-lab-foundation`
 
-**Starting revision:** `origin/dev` at `3fce56aadab1c788185c559c58e57737d427f5b1`
+**Batch 4A starting revision:** `origin/dev` at `381b7686ed130bae2ecbc6374e947b2018ce24f9`
 
-**Scope:** evidence and implementation design only. No application, configuration, dependency, or migration changes were made. The 2026-09-07 correction removing all Academy/Lab payout-milestone and student-reward concepts is the latest business source of truth and supersedes the original brief wherever they conflict.
+**Scope:** this document began as an evidence-and-design audit. Batch 4A now implements the deliberately limited Lab foundation described in the roadmap: the `LAB` product type, fixed launch pricing, Academy-based eligibility, one-current-Lab-enrollment enforcement, and explicit isolation from billing, consent, evaluation, reward, and Desk workflows. The 2026-09-07 correction removing all Academy/Lab payout-milestone and student-reward concepts remains the latest business source of truth and supersedes the original brief wherever they conflict.
 
 ## 1. Executive summary
 
@@ -30,7 +30,7 @@ Key conclusions:
 ### Runtime and structure
 
 - Python 3.12.10.
-- FastAPI 0.141.1, Starlette 1.3.1, SQLModel 0.0.33, SQLAlchemy 2.0.52, Pydantic 2.9.2, psycopg 3.3.4, Alembic 1.13.3, Razorpay 1.4.2, pytest 9.1.1.
+- FastAPI 0.141.1, Starlette 1.3.1, SQLModel 0.0.33, SQLAlchemy 2.0.52, Pydantic 2.9.2, psycopg 3.3.4, Alembic 1.13.3, Razorpay 2.0.1, pytest 9.1.1.
 - `backend/app/main.py` constructs one FastAPI application and mounts all routers under `/api/v1`.
 - `backend/app/core/deps.py` creates one SQLAlchemy engine from `DATABASE_URL` and supplies request sessions. There is no repository layer; route handlers and services query SQLModel directly. `backend/app/repositories/README.md` is only a placeholder.
 - Admin authentication is password plus JWT bearer. `AdminUser` has only `is_active`; there are no roles or granular permissions. There is deliberately no public signup and no student identity model.
@@ -474,7 +474,7 @@ Complete Batch 0's timestamp investigation before generating domain migrations. 
 
 1. **Appointments.** Create appointment enum/type, table, FKs and indexes `(lead_id,status)`, `(scheduled_start,status)`, assignee/date, unique replacement link, optional PostgreSQL partial unique open appointment. No backfill from `VISIT_SCHEDULED` because time/history is unknowable. Deploy schema, then compatible API. Downgrade only if table empty or explicitly preserves/export data; avoid destructive downgrade in production.
 2. **Consent foundation — implemented in Batch 3.** Versioned templates, explicit pending/review lifecycle, immutable artifact metadata, SHA-256 verification, append-only API audit history, and staged legacy reconciliation are implemented. Existing accepted rows remain activation-compatible through explicit legacy provenance; the migration does not inspect files or invent hashes. Production legal templates, malware scanning, finer permissions, and any future e-sign adapter remain follow-up work.
-3. **LAB enum and billing foundation.** PostgreSQL SQLAlchemy stores enum member names in existing native enum types. Inspect actual type name (`producttype`) and add `LAB` using an autocommit-safe `ALTER TYPE producttype ADD VALUE IF NOT EXISTS 'LAB'` revision; do not recreate or remove enum values on downgrade. Create billing-order/purpose/status types and table/indexes. Deploy enum migration before code that emits LAB. Insert Product through controlled seed/admin operation, not migration unless business explicitly approves immutable seed data.
+3. **LAB enum and eligibility foundation — implemented in Batch 4A.** PostgreSQL SQLAlchemy stores enum member names in the existing `producttype`; the additive revision adds `LAB`. The application enforces INR 4,999 monthly/no-duration configuration, Academy-based eligibility, Student-row-locked pending enrollment creation, real Lab lead classification, and finance/activation isolation. The development seed is explicit and idempotent; the migration inserts no product. Purpose-aware billing orders, approved Lab consent, payment, subscription activation, renewal and cancellation remain Batch 4B work.
 4. **Legacy evaluation deprecation controls.** Add optional retirement metadata/event registry only if operationally useful; application deployment disables evaluation payment/cycle/attempt writes. Add no replacement tables. Preserve reads and records. No table drops.
 5. **Legacy Academy reward deprecation.** Disable reward creation/disbursement separately after accounting confirms handling of existing rows. Update Finance/Dashboard projections to label retained history and exclude it from current Academy/Lab workflow. Add no new student reward table.
 6. **Core Academy/shared finance reconciliation.** Decouple Academy completion from evaluation/reward state; move subscription advancement to purpose-aware settled billing orders; preserve generic payments and remove evaluation-specific revenue unions from current metrics while retaining historical reporting.

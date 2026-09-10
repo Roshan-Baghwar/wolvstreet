@@ -13,7 +13,8 @@ from sqlalchemy import create_engine, text
 from app.core.config import get_settings
 
 SNAPSHOT_REVISION = "e12a4b6c8d90"
-BASELINE = "c3d8f1a2b4e6"
+BASELINE = "4a9f2c7d8e31"
+PRE_ENUM_HEAD = "d7e4a9c2f5b1"
 BACKEND = Path(__file__).resolve().parents[2]
 
 
@@ -40,6 +41,11 @@ def bootstrap_database(url: str) -> None:
             connection.exec_driver_sql(
                 (BACKEND / "alembic" / f"bootstrap_{SNAPSHOT_REVISION}.sql").read_text()
             )
+            config.attributes["connection"] = connection
+            command.upgrade(config, PRE_ENUM_HEAD)
+        # Enum additions use an Alembic autocommit block. Apply them only after
+        # the frozen snapshot and ordinary linear migrations have committed.
+        with engine.connect() as connection:
             config.attributes["connection"] = connection
             command.upgrade(config, BASELINE)
     finally:

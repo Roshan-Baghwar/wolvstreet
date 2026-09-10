@@ -12,6 +12,8 @@ from app.models import AdminUser, Cohort, Enrollment, LegalConsent, Payment, Pro
 from app.models.enums import ConsentStatus, EnrollmentStatus, PaymentStatus
 from app.services.enrollment_guards import lock_enrollment
 from app.models.enums import ProductType, BillingCycle
+from app.services.lab_eligibility import evaluate_lab_eligibility
+from app.core.lab_policy import LAB_LAUNCH_PRICE, LAB_BILLING_UNAVAILABLE
 from app.services.consent import REQUIRED_CONSENT_TYPES
 from app.schemas.enrollment import (
     EnrollmentConsentProgress,
@@ -94,7 +96,6 @@ def list_enrollment_management(
         payment_status = next((item for item, count in zip(priority, counts) if count), None)
         payments[enrollment_id] = (payment_status, Decimal(paid_amount or 0))
 
-    required_count = len(REQUIRED_CONSENT_TYPES)
     return [
         EnrollmentManagementResponse(
             id=enrollment.id,
@@ -109,9 +110,9 @@ def list_enrollment_management(
             ),
             cohort=(EnrollmentManagementCohort(id=cohort.id, name=cohort.name, city=cohort.city) if cohort else None),
             consent_progress=EnrollmentConsentProgress(
-                required_count=required_count,
-                recorded_count=int(consent_counts.get(enrollment.id, 0)),
-                complete=int(consent_counts.get(enrollment.id, 0)) == required_count,
+                required_count=(0 if product.type == ProductType.LAB else len(REQUIRED_CONSENT_TYPES)),
+                recorded_count=(0 if product.type == ProductType.LAB else int(consent_counts.get(enrollment.id, 0))),
+                complete=(product.type != ProductType.LAB and int(consent_counts.get(enrollment.id, 0)) == len(REQUIRED_CONSENT_TYPES)),
             ),
             payment_summary=EnrollmentPaymentSummary(
                 status=payments.get(enrollment.id, (None, Decimal("0")))[0],
@@ -145,6 +146,18 @@ def create_enrollment(
     if product.type == ProductType.ACADEMY and (product.billing_cycle != BillingCycle.ONE_TIME or not product.duration_months):
         raise HTTPException(409, "This legacy Academy configuration is unsupported for new enrollment.")
 
+    if product.type == ProductType.LAB:
+        if product.billing_cycle != BillingCycle.MONTHLY or product.price != LAB_LAUNCH_PRICE or product.duration_months is not None:
+            raise HTTPException(409, "This WOLVS Lab product does not match the supported INR 4,999 monthly launch configuration.")
+        if payload.cohort_id is not None:
+            raise HTTPException(422, "WOLVS Lab enrollment must not include a cohort.")
+        eligibility = evaluate_lab_eligibility(session, payload.student_id, lock_student=True)
+        if not eligibility.may_create_enrollment:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"message": eligibility.message, "reason_code": eligibility.reason_code.value},
+            )
+
     if not product.is_active:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -159,25 +172,27 @@ def create_enrollment(
                 detail="Cohort not found.",
             )
 
-    existing = session.exec(
-        select(Enrollment).where(
-            Enrollment.student_id == payload.student_id,
-            Enrollment.product_id == payload.product_id,
-            Enrollment.cohort_id == payload.cohort_id,
-        )
-    ).first()
+    if product.type != ProductType.LAB:
+        existing = session.exec(
+            select(Enrollment).where(
+                Enrollment.student_id == payload.student_id,
+                Enrollment.product_id == payload.product_id,
+                Enrollment.cohort_id == payload.cohort_id,
+            )
+        ).first()
 
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This student is already enrolled in this product/cohort.",
-        )
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This student is already enrolled in this product/cohort.",
+            )
 
     enrollment = Enrollment(
         student_id=payload.student_id,
         product_id=payload.product_id,
         cohort_id=payload.cohort_id,
         fee_amount=product.price,
+        status=EnrollmentStatus.PENDING,
     )
 
     session.add(enrollment)
@@ -256,6 +271,8 @@ def update_enrollment_status(
 
     enrollment = lock_enrollment(session, enrollment_id)
     product = session.get(Product, enrollment.product_id)
+    if product.type == ProductType.LAB:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=LAB_BILLING_UNAVAILABLE)
     if payload.status == EnrollmentStatus.ACTIVE:
         readiness = activate_if_eligible(session, enrollment_id)
         if readiness.enrollment_status != EnrollmentStatus.ACTIVE:

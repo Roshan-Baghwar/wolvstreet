@@ -7,6 +7,8 @@ from sqlmodel import Session, select
 from app.core.deps import get_current_admin, get_session
 from app.models import AdminUser, Student
 from app.schemas.academy import StudentCreateRequest, StudentResponse
+from app.schemas.lab import LabEligibilityReason, LabEligibilityResponse
+from app.services.lab_eligibility import evaluate_lab_eligibility
 
 router = APIRouter(prefix="/students", tags=["students"])
 
@@ -48,3 +50,19 @@ def get_student(
     if student is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found.")
     return student
+
+
+@router.get(
+    "/{student_id}/lab-eligibility",
+    response_model=LabEligibilityResponse,
+    summary="Evaluate Academy-based WOLVS Lab eligibility",
+)
+def get_lab_eligibility(
+    student_id: UUID,
+    session: Session = Depends(get_session),
+    _admin: AdminUser = Depends(get_current_admin),
+) -> LabEligibilityResponse:
+    result = evaluate_lab_eligibility(session, student_id)
+    if result.reason_code == LabEligibilityReason.STUDENT_NOT_FOUND:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found.")
+    return result
