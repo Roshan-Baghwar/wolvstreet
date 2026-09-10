@@ -10,7 +10,7 @@ from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
 from app.models import (
-    AdminUser, Enrollment, EvaluationCycle, EvaluationRetryPayment, Payment,
+    AdminUser, BillingOrder, Enrollment, EvaluationCycle, EvaluationRetryPayment, Payment,
     Product, Reward, Student, Subscription,
 )
 from app.models.enums import (
@@ -124,11 +124,12 @@ def list_finance_payments(
         conditions.append(Payment.paid_at < _date_start(paid_to + timedelta(days=1)))
 
     base = (
-        select(Payment, Enrollment, Student, Product)
+        select(Payment, Enrollment, Student, Product, BillingOrder)
         .select_from(Payment)
         .join(Enrollment, Enrollment.id == Payment.enrollment_id)
         .join(Student, Student.id == Enrollment.student_id)
         .join(Product, Product.id == Enrollment.product_id)
+        .outerjoin(BillingOrder, BillingOrder.id == Payment.billing_order_id)
         .where(*conditions)
     )
     total = session.exec(
@@ -148,10 +149,13 @@ def list_finance_payments(
             status=payment.status, source=payment.source, gateway_ref=payment.gateway_ref,
             gateway_order_id=payment.gateway_order_id, gateway_payment_id=payment.gateway_payment_id,
             consent_warning=payment.consent_warning, paid_at=_utc(payment.paid_at),
+            billing_order_id=payment.billing_order_id,
+            billing_order_purpose=order.purpose if order else None,
+            financial_purpose=(order.purpose.value if order else "academy_course" if product.type.value == "academy" else "legacy_unclassified"),
             enrollment=FinanceEnrollment(id=enrollment.id, status=enrollment.status, fee_amount=enrollment.fee_amount),
             student=_student(student),
             product=FinancePaymentProduct(id=product.id, name=product.name, type=product.type),
-        ) for payment, enrollment, student, product in rows],
+        ) for payment, enrollment, student, product, order in rows],
         total=int(total), limit=limit, offset=offset,
     )
 

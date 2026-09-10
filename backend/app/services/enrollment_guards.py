@@ -28,10 +28,8 @@ def require_active_academy(session: Session, enrollment_id, opportunity_number=N
 def require_consent_writable(session: Session, enrollment_id):
     enrollment = lock_enrollment(session, enrollment_id)
     product = session.get(Product, enrollment.product_id)
-    if product.type == ProductType.LAB:
-        raise HTTPException(409, "WOLVS Lab-specific consent is not configured in Batch 4A.")
-    if product.type == ProductType.ACADEMY and enrollment.status in (EnrollmentStatus.COMPLETED, EnrollmentStatus.WITHDRAWN):
-        raise HTTPException(409, "Historical Academy enrollments cannot receive new consents.")
+    if product.type in (ProductType.ACADEMY, ProductType.LAB) and enrollment.status in (EnrollmentStatus.COMPLETED, EnrollmentStatus.WITHDRAWN):
+        raise HTTPException(409, "Historical enrollments cannot receive new consents.")
     return enrollment
 
 

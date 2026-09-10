@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime
+from typing import Optional
 
 from sqlmodel import Field, SQLModel
 
@@ -20,3 +21,6 @@ class Subscription(SQLModel, table=True):
     status: SubscriptionStatus = Field(default=SubscriptionStatus.ACTIVE)
     started_at: datetime = Field(default_factory=utc_now_naive)
     next_billing_date: date
+    cancel_at_period_end: bool = Field(default=False)
+    cancelled_at: Optional[datetime] = None
+    updated_at: datetime = Field(default_factory=utc_now_naive)

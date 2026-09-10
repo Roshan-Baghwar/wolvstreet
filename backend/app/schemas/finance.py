@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.models.enums import (
     BillingCycle,
+    BillingOrderPurpose,
     EnrollmentStatus,
     PaymentSource,
     PaymentStatus,
@@ -58,6 +59,9 @@ class FinancePaymentRow(BaseModel):
     gateway_payment_id: Optional[str] = None
     consent_warning: bool
     paid_at: Optional[datetime] = None
+    billing_order_id: Optional[uuid.UUID] = None
+    billing_order_purpose: Optional[BillingOrderPurpose] = None
+    financial_purpose: str
     enrollment: FinanceEnrollment
     student: FinanceStudent
     product: FinancePaymentProduct

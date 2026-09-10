@@ -4,7 +4,7 @@ from sqlmodel import Session, select
 
 from app.models import Enrollment, LegalConsent, Payment, Product
 from app.models.enums import ConsentDocumentType, ConsentStatus, EnrollmentStatus, PaymentStatus, ProductType
-from app.services.consent import REQUIRED_CONSENT_TYPES
+from app.services.consent import LAB_REQUIRED_CONSENT_TYPES, REQUIRED_CONSENT_TYPES
 from app.services.enrollment_guards import lock_enrollment
 
 
@@ -32,13 +32,28 @@ def enrollment_readiness(session: Session, enrollment_id, *, lock: bool = False)
         raise LookupError("Enrollment not found.")
     product = session.get(Product, enrollment.product_id)
     if product is not None and product.type == ProductType.LAB:
+        rows = list(session.exec(select(LegalConsent).where(LegalConsent.enrollment_id == enrollment_id)))
+        verified = {
+            row.document_type for row in rows
+            if row.status == ConsentStatus.VERIFIED and row.template_version_id is not None
+        }
+        pending = {row.document_type for row in rows if row.status == ConsentStatus.PENDING_VERIFICATION}
+        rejected = {row.document_type for row in rows if row.status == ConsentStatus.REJECTED}
+        superseded = {row.document_type for row in rows if row.status == ConsentStatus.SUPERSEDED}
+        required = list(LAB_REQUIRED_CONSENT_TYPES)
+        missing = [item for item in required if item not in verified]
+        complete = not missing
         return EnrollmentReadiness(
             enrollment_status=enrollment.status,
-            required_types=[], verified_types=[], pending_types=[], rejected_types=[],
-            superseded_types=[], compatible_legacy_types=[], missing_types=[],
-            consent_complete=False, payment_paid=False, payment_actions_allowed=False,
+            required_types=required,
+            verified_types=[item for item in required if item in verified],
+            pending_types=[item for item in required if item in pending],
+            rejected_types=[item for item in required if item in rejected],
+            superseded_types=[item for item in required if item in superseded],
+            compatible_legacy_types=[], missing_types=missing,
+            consent_complete=complete, payment_paid=False, payment_actions_allowed=complete,
             paid_awaiting_consent=False, consent_complete_awaiting_payment=False,
-            activation_state="lab_billing_not_configured",
+            activation_state="lab_consent_complete_awaiting_initial_order" if complete else "awaiting_lab_consent",
         )
     rows = list(session.exec(select(LegalConsent).where(LegalConsent.enrollment_id == enrollment_id)))
     verified, pending, rejected, superseded, legacy = set(), set(), set(), set(), set()

@@ -38,7 +38,12 @@ def repair(monkeypatch):
         academy_session = AcademySession(cohort_id=cohort.id, title="Session", session_date=date(2026, 2, 1), start_time=time(9), end_time=time(10))
         s.add_all([enrollment, academy_session]); s.commit()
         ids = dict(enrollment=str(enrollment.id), product=str(product.id), cohort=str(cohort.id), session=str(academy_session.id))
-        for kind in ConsentDocumentType:
+        for kind in (
+            ConsentDocumentType.ENROLLMENT_AGREEMENT,
+            ConsentDocumentType.RISK_DISCLOSURE,
+            ConsentDocumentType.PROGRAMME_POLICIES,
+            ConsentDocumentType.EVALUATION_TERMS,
+        ):
             s.add(LegalConsent(enrollment_id=enrollment.id, document_type=kind, document_url="https://example.com/consent.pdf"))
         s.commit()
     with TestClient(app) as client:

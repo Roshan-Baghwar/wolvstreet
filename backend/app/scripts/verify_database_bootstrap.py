@@ -47,7 +47,11 @@ def verify_payment_locks(engine):
         session.add_all([student, product]); session.commit()
         enrollment = models.Enrollment(student_id=student.id, product_id=product.id, fee_amount=product.price)
         session.add(enrollment); session.commit(); eid = enrollment.id
-        for kind in ConsentDocumentType:
+        for kind in (
+            ConsentDocumentType.ENROLLMENT_AGREEMENT,
+            ConsentDocumentType.RISK_DISCLOSURE,
+            ConsentDocumentType.PROGRAMME_POLICIES,
+        ):
             template = models.ConsentTemplateVersion(document_type=kind, title=f'Disposable {kind.value}', version='bootstrap-verifier', status=ConsentTemplateStatus.RETIRED, is_legacy_placeholder=False)
             session.add(template); session.flush()
             session.add(models.LegalConsent(enrollment_id=eid, document_type=kind, template_version_id=template.id, status=ConsentStatus.VERIFIED))

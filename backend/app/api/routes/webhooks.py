@@ -9,12 +9,13 @@ from sqlmodel import Session, select
 
 from app.core.config import get_settings
 from app.core.deps import get_session
-from app.models import Enrollment, Payment
+from app.models import BillingOrder, Enrollment, Payment
 from app.models.enums import EnrollmentStatus, PaymentStatus, PaymentSource
 from app.services.enrollment_guards import lock_enrollment, require_lab_finance_supported
 from app.services.course_payment import require_unpaid_course
 from app.services.enrollment_activation import activate_if_eligible, enrollment_readiness
 from app.services.subscription import advance_subscription_if_recurring
+from app.services.lab_membership import settle_billing_order
 
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
@@ -117,6 +118,7 @@ async def razorpay_webhook(
         notes = _object(link_entity.get("notes"))
 
         reference_payment_id = notes.get("payment_id")
+        reference_billing_order_id = notes.get("billing_order_id")
         gateway_order_id = link_entity.get("id")
         gateway_payment_id = payment_entity.get("id")
 
@@ -137,6 +139,7 @@ async def razorpay_webhook(
         notes = _object(payment_entity.get("notes"))
 
         reference_payment_id = notes.get("payment_id")
+        reference_billing_order_id = notes.get("billing_order_id")
         gateway_order_id = payment_entity.get("order_id")
         gateway_payment_id = payment_entity.get("id")
 
@@ -166,7 +169,8 @@ async def razorpay_webhook(
     if existing is None:
         raise HTTPException(404, "Referenced payment not found.")
     enrollment = lock_enrollment(session, existing.enrollment_id)
-    require_lab_finance_supported(session, enrollment)
+    if existing.billing_order_id is None:
+        require_lab_finance_supported(session, enrollment)
 
     # Lock the payment row so concurrent duplicate webhooks cannot
     # both process the same payment.
@@ -203,6 +207,29 @@ async def razorpay_webhook(
         raise HTTPException(400, "Webhook payment amount does not match internal payment.")
     if not isinstance(gateway_currency, str) or gateway_currency.upper() != "INR":
         raise HTTPException(400, "Webhook payment currency does not match INR.")
+
+    if payment.billing_order_id is not None:
+        if str(reference_billing_order_id or "") != str(payment.billing_order_id):
+            raise HTTPException(409, "Webhook billing-order reference does not match the trusted payment relationship.")
+        order = session.get(BillingOrder, payment.billing_order_id)
+        if order is None:
+            raise HTTPException(409, "Payment billing order is not available.")
+        if order.provider_link_id and order.provider_link_id != gateway_order_id:
+            raise HTTPException(409, "Webhook link does not match the billing order.")
+        payment.gateway_payment_id = str(gateway_payment_id)
+        if gateway_order_id and not payment.gateway_order_id:
+            payment.gateway_order_id = str(gateway_order_id)
+        order, period, duplicate = settle_billing_order(
+            session, order.id, payment, duplicate_ok=True,
+        )
+        session.commit()
+        return {
+            "status": "already_processed" if duplicate else "processed",
+            "payment_id": str(payment.id),
+            "billing_order_id": str(order.id),
+            "membership_advanced": period is not None,
+            "reconciliation_reason": order.reconciliation_reason,
+        }
 
     # Idempotency:
     # Razorpay may retry the same webhook. Once our payment is PAID,
