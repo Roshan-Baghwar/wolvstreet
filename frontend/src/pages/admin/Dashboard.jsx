@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react'
 import {
-  Award,
   BookOpen,
   CalendarDays,
   CreditCard,
   GraduationCap,
   IndianRupee,
-  ShieldCheck,
   Users,
 } from 'lucide-react'
 import { Link, useOutletContext } from 'react-router-dom'
@@ -19,9 +17,7 @@ const statDefinitions = [
   { label: 'Active Enrollments', key: 'active_enrollments', meta: 'Currently enrolled', icon: GraduationCap },
   { label: 'Enrollment Payments', key: 'payments_this_month', meta: 'Paid this UTC month · excludes evaluation fees', icon: CreditCard },
   { label: 'Subscriptions', key: 'active_subscriptions', meta: 'Active subscriptions', icon: CalendarDays },
-  { label: 'Open Evaluation Attempts', key: 'open_evaluations', meta: 'Attempts currently open', icon: ShieldCheck },
-  { label: 'Rewards', key: 'rewards_ready_to_disburse', meta: 'Ready to disburse', icon: Award },
-  { label: 'Revenue', key: 'revenue_this_month', meta: 'UTC month · includes evaluation fees', icon: IndianRupee },
+  { label: 'Revenue', key: 'revenue_this_month', meta: 'UTC month · excludes legacy evaluation fees', icon: IndianRupee },
 ]
 
 const inrFormatter = new Intl.NumberFormat('en-IN', {

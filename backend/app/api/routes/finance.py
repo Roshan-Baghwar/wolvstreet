@@ -59,13 +59,7 @@ def get_finance_summary(
         Payment.paid_at >= month_start,
         Payment.paid_at < next_month_start,
     )
-    retry_month = (
-        EvaluationRetryPayment.status == EvaluationRetryPaymentStatus.PAID,
-        EvaluationRetryPayment.paid_at >= month_start,
-        EvaluationRetryPayment.paid_at < next_month_start,
-    )
     payment_revenue = session.exec(select(func.sum(Payment.amount)).where(*payment_month)).one()
-    retry_revenue = session.exec(select(func.sum(EvaluationRetryPayment.amount)).where(*retry_month)).one()
     local_today = now.astimezone(BUSINESS_TIMEZONE).date()
     due_end = local_today + timedelta(days=30)
 
@@ -73,7 +67,7 @@ def get_finance_summary(
         return session.exec(select(func.count()).select_from(model).where(*conditions)).one()
 
     return FinanceSummaryResponse(
-        revenue_received_this_month=(Decimal(payment_revenue or 0) + Decimal(retry_revenue or 0)).quantize(Decimal("0.01")),
+        revenue_received_this_month=Decimal(payment_revenue or 0).quantize(Decimal("0.01")),
         paid_enrollment_payments_this_month=count(Payment, *payment_month),
         pending_payment_attempts=count(Payment, Payment.status == PaymentStatus.PENDING),
         failed_payment_attempts=count(Payment, Payment.status == PaymentStatus.FAILED),
@@ -86,12 +80,8 @@ def get_finance_summary(
             Subscription.next_billing_date >= local_today,
             Subscription.next_billing_date <= due_end,
         ),
-        rewards_ready_to_disburse=count(Reward, Reward.received_at.is_not(None), Reward.paid_to_student_at.is_(None)),
-        rewards_disbursed_this_month=count(
-            Reward,
-            Reward.paid_to_student_at >= month_start,
-            Reward.paid_to_student_at < next_month_start,
-        ),
+        rewards_ready_to_disburse=0,
+        rewards_disbursed_this_month=0,
     )
 
 
@@ -237,7 +227,7 @@ def _reward_state(reward: Reward) -> RewardState:
     return "awaiting_receipt"
 
 
-@router.get("/rewards", response_model=list[FinanceRewardRow])
+@router.get("/rewards", response_model=list[FinanceRewardRow], deprecated=True)
 def list_finance_rewards(
     search: Optional[str] = None,
     state: Optional[RewardState] = None,

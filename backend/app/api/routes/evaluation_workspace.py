@@ -10,7 +10,7 @@ from app.core.deps import get_current_admin, get_session
 from app.models import AdminUser, Cohort, Enrollment, EvaluationAttempt, EvaluationCycle, EvaluationRetryPayment, Product, Reward, Student
 from app.models.enums import EnrollmentStatus, EvaluationStatus, ProductType
 from app.schemas.evaluation_lifecycle import AcademyCompletionResponse, EvaluationRegistryResponse, EvaluationRegistryRow
-from app.services.evaluation_lifecycle import academy_today, build_lifecycle, evaluation_lifecycle
+from app.services.evaluation_lifecycle import academy_today, add_months, build_lifecycle, evaluation_lifecycle
 
 router = APIRouter(tags=["evaluations"])
 
@@ -21,23 +21,28 @@ def complete_academy(enrollment_id: UUID, session: Session = Depends(get_session
     enrollment = session.exec(select(Enrollment).where(Enrollment.id == enrollment_id).with_for_update()).first()
     if enrollment is None:
         raise HTTPException(404, "Enrollment not found.")
-    lifecycle = evaluation_lifecycle(session, enrollment_id)
-    if lifecycle.product.type != ProductType.ACADEMY:
+    product = session.get(Product, enrollment.product_id)
+    if product is None or product.type != ProductType.ACADEMY:
         raise HTTPException(400, "Completion through this action applies only to Academy enrollments.")
     if enrollment.status == EnrollmentStatus.COMPLETED:
         raise HTTPException(409, "Academy enrollment is already completed.")
     if enrollment.status != EnrollmentStatus.ACTIVE:
         raise HTTPException(409, "Only an Active Academy enrollment can be completed through this action.")
-    if not (lifecycle.early_completion_eligible or lifecycle.normal_completion_eligible):
-        raise HTTPException(409, "Enrollment is not yet eligible for early or normal Academy completion.")
-    mode = "normal" if lifecycle.normal_completion_eligible else "early"
+    cohort = session.get(Cohort, enrollment.cohort_id) if enrollment.cohort_id else None
+    end_date = cohort.end_date if cohort else None
+    if end_date is None and cohort is not None and product.duration_months and product.duration_months > 0:
+        end_date = add_months(cohort.start_date, product.duration_months)
+    if end_date is None:
+        raise HTTPException(409, "Academy course timing is unavailable; normal completion cannot be verified.")
+    if academy_today() < end_date:
+        raise HTTPException(409, "Academy enrollment is not yet eligible for normal course completion.")
     enrollment.status = EnrollmentStatus.COMPLETED
     session.add(enrollment)
     session.commit()
-    return AcademyCompletionResponse(mode=mode, lifecycle=evaluation_lifecycle(session, enrollment_id))
+    return AcademyCompletionResponse(mode="normal", lifecycle=evaluation_lifecycle(session, enrollment_id))
 
 
-@router.get("/admin/evaluations", response_model=EvaluationRegistryResponse)
+@router.get("/admin/evaluations", response_model=EvaluationRegistryResponse, deprecated=True)
 def evaluation_registry(
     search: str | None = None, enrollment_status: EnrollmentStatus | None = None,
     state: Literal["not_started", "in_progress", "passed", "failed", "reward_pending"] | None = None,

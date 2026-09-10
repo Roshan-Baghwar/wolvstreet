@@ -4,7 +4,7 @@ const links = [
   ['/admin/finance', 'Overview'],
   ['/admin/payments', 'Payments'],
   ['/admin/subscriptions', 'Subscriptions'],
-  ['/admin/rewards', 'Rewards'],
+  ['/admin/rewards', 'Legacy Rewards'],
 ]
 
 export default function FinanceNav() {

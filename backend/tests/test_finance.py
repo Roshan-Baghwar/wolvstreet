@@ -114,12 +114,12 @@ def test_finance_summary_semantics_and_decimal_accuracy(client, headers):
         ]); session.commit()
     data = client.get("/api/v1/admin/finance/summary", headers=headers).json()
     assert data == {
-        "revenue_received_this_month": "115.75",
+        "revenue_received_this_month": "100.25",
         "paid_enrollment_payments_this_month": 1,
         "pending_payment_attempts": 1, "failed_payment_attempts": 1, "refunded_payment_records": 1,
         "active_subscriptions": 1, "past_due_subscriptions": 1,
         "active_renewals_due_within_30_days": 1,
-        "rewards_ready_to_disburse": 1, "rewards_disbursed_this_month": 1,
+        "rewards_ready_to_disburse": 0, "rewards_disbursed_this_month": 0,
     }
 
 

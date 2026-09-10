@@ -9,8 +9,8 @@ from sqlmodel import Session, select
 
 from app.core.config import get_settings
 from app.core.deps import get_session
-from app.models import BillingOrder, Enrollment, Payment
-from app.models.enums import EnrollmentStatus, PaymentStatus, PaymentSource
+from app.models import BillingOrder, Enrollment, EvaluationRetryPayment, Payment
+from app.models.enums import EnrollmentStatus, EvaluationRetryPaymentStatus, PaymentStatus, PaymentSource
 from app.services.enrollment_guards import lock_enrollment, require_lab_finance_supported
 from app.services.course_payment import require_unpaid_course
 from app.services.enrollment_activation import activate_if_eligible, enrollment_readiness
@@ -167,7 +167,45 @@ async def razorpay_webhook(
 
     existing = session.get(Payment, payment_uuid)
     if existing is None:
-        raise HTTPException(404, "Referenced payment not found.")
+        # Narrow retirement exception: a valid provider callback may preserve
+        # financial truth for a link created before the legacy domain was
+        # frozen. It must never create a cycle, reward, or completion effect.
+        legacy_payment = session.exec(
+            select(EvaluationRetryPayment)
+            .where(EvaluationRetryPayment.id == payment_uuid)
+            .with_for_update().execution_options(populate_existing=True)
+        ).first()
+        if legacy_payment is None:
+            raise HTTPException(404, "Referenced payment not found.")
+        if legacy_payment.source != PaymentSource.GATEWAY_LINK:
+            raise HTTPException(409, "Webhook reference is not a gateway payment.")
+        if reference_billing_order_id:
+            raise HTTPException(409, "Legacy payment cannot reference a billing order.")
+        if not isinstance(gateway_payment_id, str) or not gateway_payment_id.startswith("pay_"):
+            raise HTTPException(400, "Missing or invalid gateway payment identifier.")
+        if legacy_payment.gateway_order_id and legacy_payment.gateway_order_id != gateway_order_id:
+            raise HTTPException(409, "Webhook link does not match legacy payment.")
+        if legacy_payment.gateway_payment_id and legacy_payment.gateway_payment_id != gateway_payment_id:
+            raise HTTPException(409, "Webhook payment identifier does not match legacy payment.")
+        if type(gateway_amount) is not int or gateway_amount != legacy_payment.amount * 100:
+            raise HTTPException(400, "Webhook payment amount does not match legacy payment.")
+        if not isinstance(gateway_currency, str) or gateway_currency.upper() != legacy_payment.currency.upper():
+            raise HTTPException(400, "Webhook payment currency does not match legacy payment.")
+        if legacy_payment.status == EvaluationRetryPaymentStatus.PAID:
+            return {"status": "already_processed", "payment_id": str(legacy_payment.id),
+                    "reason_code": "legacy_reconciliation_required", "legacy": True}
+        if legacy_payment.status != EvaluationRetryPaymentStatus.PENDING:
+            raise HTTPException(409, "Legacy payment is not pending settlement.")
+        legacy_payment.status = EvaluationRetryPaymentStatus.PAID
+        legacy_payment.paid_at = datetime.now(timezone.utc)
+        legacy_payment.gateway_payment_id = gateway_payment_id
+        if gateway_order_id and not legacy_payment.gateway_order_id:
+            legacy_payment.gateway_order_id = str(gateway_order_id)
+        session.add(legacy_payment)
+        session.commit()
+        return {"status": "processed", "payment_id": str(legacy_payment.id),
+                "reason_code": "legacy_reconciliation_required", "legacy": True,
+                "lifecycle_advanced": False}
     enrollment = lock_enrollment(session, existing.enrollment_id)
     if existing.billing_order_id is None:
         require_lab_finance_supported(session, enrollment)

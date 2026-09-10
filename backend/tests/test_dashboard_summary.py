@@ -334,7 +334,7 @@ def test_dashboard_summary_counts_only_intended_records(client, headers):
         "active_enrollments": 1,
         "payments_this_month": 1,
         "active_subscriptions": 1,
-        "open_evaluations": 2,
-        "rewards_ready_to_disburse": 1,
-        "revenue_this_month": "15100.75",
+        "open_evaluations": 0,
+        "rewards_ready_to_disburse": 0,
+        "revenue_this_month": "100.25",
     }
