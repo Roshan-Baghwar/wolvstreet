@@ -19,6 +19,7 @@ from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
 from app.models import (
+    AcademyEnrollmentTerm,
     AdminUser,
     BillingOrder,
     ConsentTemplateVersion,
@@ -31,6 +32,7 @@ from app.models import (
     Subscription,
 )
 from app.models.enums import (
+    AcademyTermSource,
     BillingCycle,
     BillingOrderPurpose,
     BillingOrderStatus,
@@ -51,6 +53,8 @@ from app.services.lab_membership import (
     reconcile_memberships,
     settle_billing_order,
 )
+from app.core.time import utc_now_naive
+from app.services.academy_lifecycle import add_calendar_months
 
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -97,6 +101,10 @@ def setup_lab(*, consent_status=ConsentStatus.VERIFIED):
         academy_enrollment = Enrollment(student_id=student.id, product_id=academy.id, status=EnrollmentStatus.ACTIVE, fee_amount=academy.price)
         lab_enrollment = Enrollment(student_id=student.id, product_id=lab.id, status=EnrollmentStatus.PENDING, fee_amount=lab.price)
         session.add(academy_enrollment); session.add(lab_enrollment); session.commit()
+        now = utc_now_naive()
+        session.add(AcademyEnrollmentTerm(enrollment_id=academy_enrollment.id, source=AcademyTermSource.ACTIVATION,
+            scheduled_start=now, scheduled_end=add_calendar_months(now, 3), activated_at=now))
+        session.commit()
         for index, document_type in enumerate((ConsentDocumentType.LAB_MEMBERSHIP_AGREEMENT, ConsentDocumentType.LAB_RISK_ACKNOWLEDGEMENT), 1):
             template = ConsentTemplateVersion(document_type=document_type, title=document_type.value, version=f"1.{index}", status=ConsentTemplateStatus.PUBLISHED)
             session.add(template); session.commit(); session.refresh(template)

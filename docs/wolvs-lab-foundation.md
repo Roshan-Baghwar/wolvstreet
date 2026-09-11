@@ -20,7 +20,7 @@ INR. There are no taxes, discounts, coupons, proration, or additional tiers.
 ## Eligibility and pending enrollment
 
 `GET /api/v1/students/{student_id}/lab-eligibility` is admin-authenticated and
-derives eligibility only from persisted Academy enrollments. `ACTIVE` produces
+derives eligibility only from persisted Academy enrollments and Academy terms. `ACTIVE` with a valid current term produces
 `eligible_active_academy`; `COMPLETED` produces
 `eligible_academy_graduate`. A pending Academy enrollment produces
 `academy_enrollment_pending`; no qualifying Academy enrollment (including

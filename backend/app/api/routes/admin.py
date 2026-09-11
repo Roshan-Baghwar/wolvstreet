@@ -9,6 +9,7 @@ from app.core.deps import get_current_admin, get_session
 from app.core.time import utc_now_naive
 from app.models import (
     AdminUser,
+    AcademyEnrollmentTerm,
     AcademySession,
     Attendance,
     Cohort,
@@ -30,9 +31,11 @@ from app.models.enums import (
     EvaluationStatus,
     LeadStatus,
     PaymentStatus,
+    ProductType,
     SubscriptionStatus,
 )
 from app.schemas.dashboard import (
+    AcademyLifecycleCounts,
     DashboardActivityItem,
     DashboardNotification,
     DashboardOperationsResponse,
@@ -221,6 +224,16 @@ def get_dashboard_summary(
         select(func.sum(Payment.amount)).where(*payment_month_conditions)
     ).one()
 
+    now = utc_now_naive()
+    academy_type = Product.type == ProductType.ACADEMY
+    academy_counts = AcademyLifecycleCounts(
+        pending_activation=session.exec(select(func.count()).select_from(Enrollment).join(Product).where(academy_type, Enrollment.status == EnrollmentStatus.PENDING)).one(),
+        active_within_term=session.exec(select(func.count()).select_from(Enrollment).join(Product).join(AcademyEnrollmentTerm, AcademyEnrollmentTerm.enrollment_id == Enrollment.id).where(academy_type, Enrollment.status == EnrollmentStatus.ACTIVE, AcademyEnrollmentTerm.scheduled_start <= now, AcademyEnrollmentTerm.scheduled_end > now)).one(),
+        completion_due=session.exec(select(func.count()).select_from(Enrollment).join(Product).join(AcademyEnrollmentTerm, AcademyEnrollmentTerm.enrollment_id == Enrollment.id).where(academy_type, Enrollment.status == EnrollmentStatus.ACTIVE, AcademyEnrollmentTerm.scheduled_end <= now)).one(),
+        completed=session.exec(select(func.count()).select_from(Enrollment).join(Product).where(academy_type, Enrollment.status == EnrollmentStatus.COMPLETED)).one(),
+        withdrawn=session.exec(select(func.count()).select_from(Enrollment).join(Product).where(academy_type, Enrollment.status == EnrollmentStatus.WITHDRAWN)).one(),
+        reconciliation_required=session.exec(select(func.count()).select_from(Enrollment).join(Product).outerjoin(AcademyEnrollmentTerm, AcademyEnrollmentTerm.enrollment_id == Enrollment.id).where(academy_type, Enrollment.status == EnrollmentStatus.ACTIVE, AcademyEnrollmentTerm.id.is_(None))).one(),
+    )
     return DashboardSummaryResponse(
         students=_count(session, Student),
         active_leads=_count(
@@ -252,6 +265,7 @@ def get_dashboard_summary(
         open_evaluations=0,
         rewards_ready_to_disburse=0,
         revenue_this_month=Decimal(payment_revenue or 0).quantize(Decimal("0.01")),
+        academy_lifecycle=academy_counts,
     )
 
 

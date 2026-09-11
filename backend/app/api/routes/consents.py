@@ -180,7 +180,7 @@ def verify_consent(consent_id: UUID, session: Session = Depends(get_session), ad
     consent = _transition(consent_id, ConsentStatus.VERIFIED, session, admin)
     # Verification/audit are durable before activation is evaluated. A later
     # activation failure must not erase the administrator's review decision.
-    activate_if_eligible(session, consent.enrollment_id)
+    activate_if_eligible(session, consent.enrollment_id, actor_admin_id=admin.id)
     session.commit()
     session.refresh(consent)
     return consent

@@ -1,4 +1,3 @@
-from datetime import datetime, timezone
 from typing import List
 from uuid import UUID
 
@@ -18,6 +17,7 @@ from app.services.course_payment import require_unpaid_course, pending_course_at
 from app.models.enums import PaymentSource
 from app.services.enrollment_activation import activate_if_eligible, enrollment_readiness
 from app.services.subscription import advance_subscription_if_recurring
+from app.core.time import utc_now_naive
 
 
 router = APIRouter(tags=["payments"])
@@ -186,13 +186,13 @@ def update_payment_status(
         )
 
     if payload.status == PaymentStatus.PAID:
-        payment.paid_at = datetime.now(timezone.utc)
+        payment.paid_at = utc_now_naive()
         readiness = enrollment_readiness(session, payment.enrollment_id)
         payment.consent_warning = not readiness.consent_complete
         payment.status = PaymentStatus.PAID
         session.add(payment)
         session.flush()
-        activate_if_eligible(session, payment.enrollment_id)
+        activate_if_eligible(session, payment.enrollment_id, actor_admin_id=_admin.id if _admin else None)
 
         advance_subscription_if_recurring(
             session,

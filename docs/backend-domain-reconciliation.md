@@ -568,6 +568,10 @@ Primary files inspected: application entry/config/dependencies/security/gateway;
 
 `EvaluationCycle`, `EvaluationAttempt`, `EvaluationRetryPayment`, and `Reward` are now legacy archive records. New writes return stable `410 Gone` retirement codes, and PostgreSQL revision `5c7d9e2a4b61` freezes `evaluationcycle` and `reward` against insert, update, and delete without altering historical rows or schema. Authenticated archive endpoints and the unified-admin Legacy Archive preserve historical visibility. Current revenue excludes legacy evaluation collections; those financial values remain separately visible for reconciliation. Legacy outcomes no longer affect Academy completion. Physical retention/export/deletion decisions are deferred to Batch 5B. See `docs/legacy-evaluation-reward-archive.md`.
 
+## Batch 6A reconciliation status
+
+Academy activation, course-end completion, withdrawal, and legacy timeline reconciliation now use a dedicated one-to-one `AcademyEnrollmentTerm` and append-only lifecycle events. Cohort schedules are snapshotted; cohortless terms begin at activation and use safe three-calendar-month arithmetic. Completion is controlled solely by the snapshotted term boundary, while withdrawal is a terminal audited action with no refund side effect. Report-first API/CLI reconciliation creates only deterministic terms and leaves ambiguous history unchanged. Active Academy-based Lab eligibility now requires a valid current Academy term; completed historical Academy enrollments remain graduate-eligible. Academy BillingOrder classification and consolidated Finance changes remain deferred to Batch 6B. See `docs/academy-enrollment-lifecycle.md`.
+
 Particularly important dependencies:
 
 - `backend/app/core/evaluation_policy.py`: hard-coded INR 15,000.

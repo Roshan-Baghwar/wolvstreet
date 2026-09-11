@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Check, Copy, ExternalLink, GraduationCap, Plus, RefreshCw } from 'lucide-react'
 import { getCohorts } from '../../api/cohorts'
 import { getConsentDocument, getConsentTemplateDocument, getEnrollmentConsents, getPublishedConsentTemplates, rejectConsent, uploadConsentDocument, verifyConsent } from '../../api/consents'
-import { createEnrollment, getEnrollmentReadiness, getStudentEnrollments } from '../../api/enrollments'
+import { completeAcademyEnrollment, createEnrollment, getAcademyLifecycle, getEnrollmentReadiness, getStudentEnrollments, reconcileAcademyLegacyTerm, reconcileAcademyLifecycle, withdrawAcademyEnrollment } from '../../api/enrollments'
 import { createManualPayment, createPaymentLink, getEnrollmentPayments, updatePaymentStatus } from '../../api/payments'
 import { getProducts } from '../../api/products'
 import { getLabEligibility } from '../../api/students'
@@ -35,6 +35,57 @@ const LAB_REQUIRED_CONSENTS = [
   { type: 'lab_membership_agreement', label: 'Lab Membership Agreement' },
   { type: 'lab_risk_acknowledgement', label: 'Lab Risk & Third-Party Provider Acknowledgement' },
 ]
+
+function AcademyTermPanel({ enrollment, onRefreshEnrollments }) {
+  const [detail, setDetail] = useState(null)
+  const [mutation, setMutation] = useState('')
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [withdrawalOpen, setWithdrawalOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [legacyDates, setLegacyDates] = useState({ start: '', end: '', reason: '' })
+
+  async function refresh() {
+    const next = await getAcademyLifecycle(enrollment.id)
+    setDetail(next)
+    await onRefreshEnrollments()
+    return next
+  }
+  useEffect(() => {
+    let current = true
+    getAcademyLifecycle(enrollment.id).then((next) => { if (current) setDetail(next) }).catch((requestError) => { if (current) setError(requestError.message || 'Unable to load Academy course term.') })
+    return () => { current = false }
+  }, [enrollment.id])
+  async function act(key, action, message) {
+    if (mutation) return
+    setMutation(key); setError(''); setSuccess('')
+    try { await action(); await refresh(); setSuccess(message); return true }
+    catch (requestError) { setError(requestError.message || 'Unable to update Academy course lifecycle.'); await getAcademyLifecycle(enrollment.id).then(setDetail).catch(() => {}); return false }
+    finally { setMutation('') }
+  }
+  if (!detail && !error) return <section className="workspace-course-term"><div className="workspace-loading" role="status">Loading Academy course term...</div></section>
+  const term = detail?.term
+  const mayWithdraw = ['pending', 'active'].includes(detail?.enrollment_status)
+  return <section className="workspace-course-term" aria-busy={Boolean(mutation)}>
+    <div className="workspace-section-heading"><div><span>ACADEMY COURSE</span><h4>Course term</h4></div><button type="button" className="workspace-refresh-button" onClick={() => act('refresh', refresh, 'Course term refreshed.')} disabled={Boolean(mutation)}><RefreshCw size={14} className={mutation === 'refresh' ? 'is-spinning' : ''} /> Refresh</button></div>
+    {error && <div className="workspace-alert error" role="alert">{error}</div>}
+    {success && <div className="workspace-alert success" role="status">{success}</div>}
+    {detail && <>
+      <dl><div><dt>Lifecycle</dt><dd>{formatLabel(detail.state)}</dd></div><div><dt>Activation readiness</dt><dd>{formatLabel(detail.activation_state)}</dd></div><div><dt>Term source</dt><dd>{term ? formatLabel(term.source) : 'Not established'}</dd></div><div><dt>Course start</dt><dd>{term ? formatDate(term.scheduled_start) : '--'}</dd></div><div><dt>Course end</dt><dd>{term ? formatDate(term.scheduled_end) : '--'}</dd></div><div><dt>Activated</dt><dd>{term ? formatDate(term.activated_at) : '--'}</dd></div><div><dt>Time remaining</dt><dd>{detail.remaining_seconds == null ? '--' : `${Math.ceil(detail.remaining_seconds / 86400)} days`}</dd></div><div><dt>Lab eligibility</dt><dd>{detail.lab_eligibility_satisfied ? 'Satisfied' : 'Not yet satisfied'}</dd></div><div><dt>Legacy reconciliation</dt><dd>{formatLabel(detail.legacy_reconciliation_state)}</dd></div></dl>
+      {detail.blockers.length > 0 && <p className="workspace-note warning">Blockers: {detail.blockers.map(formatLabel).join(', ')}</p>}
+      {term?.completed_at && <p className="workspace-note complete"><Check size={14} /> Administratively completed {formatDate(term.completed_at)} after the scheduled course term.</p>}
+      {term?.withdrawn_at && <p className="workspace-note warning">Withdrawn {formatDate(term.withdrawn_at)} · {term.withdrawal_reason}</p>}
+      <div className="workspace-payment-actions">
+        {detail.completion_due && <button type="button" onClick={() => act('complete', () => completeAcademyEnrollment(enrollment.id), 'Academy course marked completed.')} disabled={Boolean(mutation)}>{mutation === 'complete' ? 'Completing…' : 'Complete course'}</button>}
+        {mayWithdraw && <button type="button" onClick={() => { setWithdrawalOpen(true); setError('') }} disabled={Boolean(mutation)}>Withdraw enrollment</button>}
+        <button type="button" onClick={() => act('reconcile', () => reconcileAcademyLifecycle(enrollment.id, true), 'Academy lifecycle reconciliation completed.')} disabled={Boolean(mutation)}>Reconcile status</button>
+      </div>
+      {withdrawalOpen && <form className="workspace-withdraw-form" onSubmit={async (event) => { event.preventDefault(); if (await act('withdraw', () => withdrawAcademyEnrollment(enrollment.id, reason.trim()), 'Academy enrollment withdrawn.')) { setWithdrawalOpen(false); setReason('') } }}><label><span>Withdrawal reason</span><textarea autoFocus value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} required /></label><span>{reason.length}/500</span><div><button type="button" onClick={() => { setWithdrawalOpen(false); setReason('') }} disabled={Boolean(mutation)}>Cancel</button><button type="submit" disabled={Boolean(mutation) || !reason.trim()}>{mutation === 'withdraw' ? 'Withdrawing…' : 'Confirm withdrawal'}</button></div></form>}
+      {detail.legacy_reconciliation_state === 'required' && <form className="workspace-withdraw-form" onSubmit={(event) => { event.preventDefault(); act('legacy-term', () => reconcileAcademyLegacyTerm(enrollment.id, legacyDates.start, legacyDates.end, legacyDates.reason.trim()), 'Legacy Academy term reconciled.') }}><p className="workspace-note warning">Supply verified historical dates only. The end must be exactly three calendar months after the start.</p><label><span>Verified course start (UTC)</span><input type="datetime-local" value={legacyDates.start} onChange={(event) => setLegacyDates((value) => ({ ...value, start: event.target.value }))} required /></label><label><span>Verified course end (UTC)</span><input type="datetime-local" value={legacyDates.end} onChange={(event) => setLegacyDates((value) => ({ ...value, end: event.target.value }))} required /></label><label><span>Reconciliation reason</span><textarea value={legacyDates.reason} maxLength={1000} onChange={(event) => setLegacyDates((value) => ({ ...value, reason: event.target.value }))} required /></label><button type="submit" disabled={Boolean(mutation) || !legacyDates.start || !legacyDates.end || !legacyDates.reason.trim()}>{mutation === 'legacy-term' ? 'Saving…' : 'Save verified legacy term'}</button></form>}
+      <p className="workspace-note">Course completion records the administrative term end only. It does not infer certification, attendance compliance, trading performance, evaluation success, payout, or reward eligibility.</p>
+    </>}
+  </section>
+}
 
 function LabBillingPanel({ enrollment, onRefreshEnrollments }) {
   const [detail, setDetail] = useState(null)
@@ -264,6 +315,7 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
   return <div className="enrollment-operations">
     {error && <div className="workspace-alert error" role="alert">{error}</div>}
     {success && <div className="workspace-alert success" role="status">{success}</div>}
+    {!isLab && <AcademyTermPanel enrollment={enrollment} onRefreshEnrollments={onRefreshEnrollments} />}
     <div className="operations-grid">
       <section className="workspace-consents">
         <div className="workspace-section-heading"><div><span>REQUIREMENTS</span><h4>Legal Consents</h4></div><strong className={allConsentsComplete ? 'ready' : ''}>{allConsentsComplete ? 'Complete' : `${missingCount} missing`}</strong></div>

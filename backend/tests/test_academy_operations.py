@@ -244,9 +244,9 @@ def test_attendance_uniqueness_scope_and_correction(client, headers):
     assert rows[enrollment["id"]]["student_id"] == student["id"]
     assert rows[enrollment["id"]]["attendance"]["status"] == "present"
 
-    withdrawn = client.patch(
-        f"/api/v1/enrollments/{enrollment['id']}/status",
-        headers=headers, json={"status": "withdrawn"},
+    withdrawn = client.post(
+        f"/api/v1/enrollments/{enrollment['id']}/withdraw",
+        headers=headers, json={"reason": "Student withdrew from the course."},
     )
     assert withdrawn.status_code == 200
     historical_roster = client.get(
@@ -386,9 +386,9 @@ def test_student_attendance_remains_visible_for_inactive_enrollment(
             session.add(row); session.commit()
         response = client.get(f"/api/v1/enrollments/{enrollment['id']}", headers=headers)
     else:
-        response = client.patch(
-            f"/api/v1/enrollments/{enrollment['id']}/status",
-            headers=headers, json={"status": final_status},
+        response = client.post(
+            f"/api/v1/enrollments/{enrollment['id']}/withdraw",
+            headers=headers, json={"reason": "Student withdrew from the course."},
         )
     assert response.status_code == 200
 

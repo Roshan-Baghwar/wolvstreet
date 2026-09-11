@@ -38,7 +38,7 @@ Current Dashboard and Finance revenue uses current generic `Payment` records and
 
 ## Academy and operational isolation
 
-Legacy evaluation/reward history never grants Academy completion. The retained explicit Academy completion action now checks only the normal course end; historical completed enrollments are not recalculated and active enrollments are not migrated. Academy consent/payment activation and Lab eligibility/billing retain their existing status-based behavior.
+Legacy evaluation/reward history never grants Academy completion. The explicit Academy completion action now checks only the authoritative snapshotted course-term end; historical completed enrollments are not reopened or recalculated. Academy consent/payment activation creates the term when requirements are satisfied, and active-status Lab eligibility additionally requires a valid current Academy term. Completed Academy history remains graduate-eligible.
 
 Normal seed and bootstrap code creates no legacy activity. The frozen `bootstrap_e12a4b6c8d90.sql` snapshot remains unchanged; supported bootstrap applies later linear migrations through the current head.
 

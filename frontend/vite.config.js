@@ -17,6 +17,9 @@ export default defineConfig(({ command, mode }) => {
   server: {
     port: 5174,
     strictPort: true, // fail loudly instead of silently picking another port
+    proxy: {
+      '/api': 'http://127.0.0.1:8000',
+    },
   },
   }
 })

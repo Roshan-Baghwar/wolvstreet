@@ -3,7 +3,7 @@ import os
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["JWT_SECRET_KEY"] = "testsecret"
 
-from datetime import date, time
+from datetime import date, datetime, time
 from decimal import Decimal
 from uuid import UUID
 import pytest
@@ -13,9 +13,9 @@ from sqlmodel import SQLModel, Session, create_engine, select
 
 from app.main import app
 from app.core.deps import get_current_admin, get_session
-from app.models import (Student, Product, Cohort, Enrollment, Payment, LegalConsent,
+from app.models import (AcademyEnrollmentTerm, Student, Product, Cohort, Enrollment, Payment, LegalConsent,
                         AcademySession, EvaluationCycle, EvaluationAttempt, EvaluationRetryPayment, Reward)
-from app.models.enums import (ProductType, BillingCycle, EnrollmentStatus, PaymentStatus,
+from app.models.enums import (AcademyTermSource, ProductType, BillingCycle, EnrollmentStatus, PaymentStatus,
                               PaymentSource, ConsentDocumentType, EvaluationPhase, EvaluationStatus)
 
 
@@ -37,6 +37,10 @@ def repair(monkeypatch):
         enrollment = Enrollment(student_id=student.id, product_id=product.id, cohort_id=cohort.id, fee_amount=product.price, status=EnrollmentStatus.ACTIVE)
         academy_session = AcademySession(cohort_id=cohort.id, title="Session", session_date=date(2026, 2, 1), start_time=time(9), end_time=time(10))
         s.add_all([enrollment, academy_session]); s.commit()
+        s.add(AcademyEnrollmentTerm(enrollment_id=enrollment.id, source_cohort_id=cohort.id,
+            source=AcademyTermSource.LEGACY_COHORT, scheduled_start=datetime(2026, 1, 1),
+            scheduled_end=datetime(2026, 4, 1), activated_at=datetime(2026, 1, 1)))
+        s.commit()
         ids = dict(enrollment=str(enrollment.id), product=str(product.id), cohort=str(cohort.id), session=str(academy_session.id))
         for kind in (
             ConsentDocumentType.ENROLLMENT_AGREEMENT,
@@ -273,10 +277,10 @@ def test_history_preserved_and_timing_edits_guarded(repair):
     assert c.get('/api/v1/admin/evaluations').status_code==200
 
 
-def test_unused_duration_edit_allowed_and_legacy_readable(repair):
+def test_non_three_month_duration_edit_is_rejected_and_legacy_readable(repair):
     c,engine,ids=repair
     url=f"/api/v1/products/{ids['product']}"
-    assert c.patch(url,json={'duration_months':2}).status_code==200
+    assert c.patch(url,json={'duration_months':2}).status_code==409
     assert c.patch(url,json={'billing_cycle':'monthly'}).status_code==409
     assert c.patch(url,json={'duration_months':None}).status_code==409
     with Session(engine) as s:

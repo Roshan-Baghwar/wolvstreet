@@ -18,8 +18,10 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models import AdminUser, AdmissionAppointment, Cohort, Enrollment, EvaluationCycle, Lead, Payment, Product, Reward, Student, Subscription
-from app.models.enums import BillingCycle, EnrollmentStatus, PaymentSource, PaymentStatus, ProductType
+from app.models import AcademyEnrollmentTerm, AdminUser, AdmissionAppointment, Cohort, Enrollment, EvaluationCycle, Lead, Payment, Product, Reward, Student, Subscription
+from app.models.enums import AcademyTermSource, BillingCycle, EnrollmentStatus, PaymentSource, PaymentStatus, ProductType
+from app.core.time import utc_now_naive
+from app.services.academy_lifecycle import add_calendar_months
 
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -71,6 +73,11 @@ def add_academy_enrollment(student_id, enrollment_status=EnrollmentStatus.ACTIVE
         session.add(product); session.commit(); session.refresh(product)
         enrollment = Enrollment(student_id=UUID(student_id), product_id=product.id, status=enrollment_status, fee_amount=product.price)
         session.add(enrollment); session.commit(); session.refresh(enrollment)
+        if enrollment_status == EnrollmentStatus.ACTIVE:
+            now = utc_now_naive()
+            session.add(AcademyEnrollmentTerm(enrollment_id=enrollment.id, source=AcademyTermSource.ACTIVATION,
+                scheduled_start=now, scheduled_end=add_calendar_months(now, 3), activated_at=now))
+            session.commit()
         return str(enrollment.id)
 
 

@@ -155,7 +155,7 @@ def create_enrollment(
             detail="Product not found.",
         )
 
-    if product.type == ProductType.ACADEMY and (product.billing_cycle != BillingCycle.ONE_TIME or not product.duration_months):
+    if product.type == ProductType.ACADEMY and (product.billing_cycle != BillingCycle.ONE_TIME or product.duration_months != 3):
         raise HTTPException(409, "This legacy Academy configuration is unsupported for new enrollment.")
 
     if product.type == ProductType.LAB:
@@ -286,7 +286,7 @@ def update_enrollment_status(
     if product.type == ProductType.LAB:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=LAB_BILLING_UNAVAILABLE)
     if payload.status == EnrollmentStatus.ACTIVE:
-        readiness = activate_if_eligible(session, enrollment_id)
+        readiness = activate_if_eligible(session, enrollment_id, actor_admin_id=_admin.id if _admin else None)
         if readiness.enrollment_status != EnrollmentStatus.ACTIVE:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -300,10 +300,10 @@ def update_enrollment_status(
         enrollment = session.get(Enrollment, enrollment_id)
         return enrollment
     if product.type == ProductType.ACADEMY:
-        if payload.status == EnrollmentStatus.COMPLETED:
-            raise HTTPException(409, "Use the guarded Academy completion action.")
-        if enrollment.status == EnrollmentStatus.COMPLETED:
-            raise HTTPException(409, "Completed Academy enrollments cannot be reopened or changed.")
+        raise HTTPException(409, {
+            "reason_code": "academy_invalid_transition",
+            "message": "Use the guarded Academy completion or withdrawal action.",
+        })
     enrollment.status = payload.status
 
     session.add(enrollment)
