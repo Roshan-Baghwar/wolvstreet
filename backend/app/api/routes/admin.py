@@ -12,6 +12,7 @@ from app.models import (
     AcademyEnrollmentTerm,
     AcademySession,
     Attendance,
+    BillingOrder,
     Cohort,
     Enrollment,
     EvaluationAttempt,
@@ -26,6 +27,8 @@ from app.models import (
 )
 from app.models.enums import (
     AcademySessionStatus,
+    BillingOrderPurpose,
+    BillingOrderStatus,
     EnrollmentStatus,
     EvaluationRetryPaymentStatus,
     EvaluationStatus,
@@ -220,9 +223,11 @@ def get_dashboard_summary(
         Payment.paid_at >= month_start,
         Payment.paid_at < next_month_start,
     )
-    payment_revenue = session.exec(
-        select(func.sum(Payment.amount)).where(*payment_month_conditions)
-    ).one()
+    academy_collections = session.exec(select(func.sum(Payment.amount)).join(BillingOrder, BillingOrder.id == Payment.billing_order_id).where(
+        *payment_month_conditions, BillingOrder.purpose == BillingOrderPurpose.ACADEMY_COURSE_FEE)).one()
+    lab_collections = session.exec(select(func.sum(Payment.amount)).join(BillingOrder, BillingOrder.id == Payment.billing_order_id).where(
+        *payment_month_conditions, BillingOrder.purpose.in_((BillingOrderPurpose.LAB_INITIAL_MEMBERSHIP, BillingOrderPurpose.LAB_MEMBERSHIP_RENEWAL)))).one()
+    compatibility_total = session.exec(select(func.sum(Payment.amount)).where(*payment_month_conditions)).one()
 
     now = utc_now_naive()
     academy_type = Product.type == ProductType.ACADEMY
@@ -264,7 +269,11 @@ def get_dashboard_summary(
         ),
         open_evaluations=0,
         rewards_ready_to_disburse=0,
-        revenue_this_month=Decimal(payment_revenue or 0).quantize(Decimal("0.01")),
+        revenue_this_month=Decimal(compatibility_total or 0).quantize(Decimal("0.01")),
+        academy_gross_collections_this_month=Decimal(academy_collections or 0).quantize(Decimal("0.01")),
+        lab_gross_collections_this_month=Decimal(lab_collections or 0).quantize(Decimal("0.01")),
+        pending_billing_orders=_count(session, BillingOrder, BillingOrder.status == BillingOrderStatus.PENDING),
+        finance_review_required=_count(session, Payment, Payment.billing_order_id.is_(None)),
         academy_lifecycle=academy_counts,
     )
 

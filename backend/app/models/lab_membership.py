@@ -12,8 +12,16 @@ from app.models.enums import BillingOrderPurpose, BillingOrderStatus
 
 class BillingOrder(SQLModel, table=True):
     __table_args__ = (
-        CheckConstraint("amount = 4999.00", name="ck_billingorder_lab_amount"),
-        CheckConstraint("currency = 'INR'", name="ck_billingorder_lab_currency"),
+        CheckConstraint(
+            "purpose = 'ACADEMY_COURSE_FEE' OR amount = 4999.00",
+            name="ck_billingorder_purpose_amount",
+        ),
+        CheckConstraint("currency = 'INR'", name="ck_billingorder_currency_inr"),
+        CheckConstraint(
+            "purpose <> 'ACADEMY_COURSE_FEE' OR "
+            "(subscription_id IS NULL AND service_period_start IS NULL AND service_period_end IS NULL)",
+            name="ck_billingorder_academy_shape",
+        ),
         CheckConstraint(
             "(service_period_start IS NULL AND service_period_end IS NULL) OR "
             "(service_period_start IS NOT NULL AND service_period_end > service_period_start)",
@@ -34,6 +42,13 @@ class BillingOrder(SQLModel, table=True):
             postgresql_where=text("purpose = 'LAB_MEMBERSHIP_RENEWAL' AND status = 'PENDING'"),
             sqlite_where=text("purpose = 'LAB_MEMBERSHIP_RENEWAL' AND status = 'PENDING'"),
         ),
+        Index(
+            "uq_billingorder_academy_course_fee_current",
+            "enrollment_id",
+            unique=True,
+            postgresql_where=text("purpose = 'ACADEMY_COURSE_FEE' AND status IN ('PENDING','PAID')"),
+            sqlite_where=text("purpose = 'ACADEMY_COURSE_FEE' AND status IN ('PENDING','PAID')"),
+        ),
     )
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
@@ -41,7 +56,7 @@ class BillingOrder(SQLModel, table=True):
     subscription_id: Optional[uuid.UUID] = Field(default=None, foreign_key="subscription.id", index=True)
     purpose: BillingOrderPurpose = Field(index=True)
     status: BillingOrderStatus = Field(default=BillingOrderStatus.PENDING, index=True)
-    amount: Decimal = Field(default=Decimal("4999.00"), decimal_places=2)
+    amount: Decimal = Field(decimal_places=2)
     currency: str = Field(default="INR", max_length=3)
     service_period_start: Optional[datetime] = None
     service_period_end: Optional[datetime] = None
@@ -51,7 +66,7 @@ class BillingOrder(SQLModel, table=True):
     provider_link_id: Optional[str] = Field(default=None, unique=True)
     provider_link_url: Optional[str] = None
     reconciliation_reason: Optional[str] = None
-    created_by_admin_id: uuid.UUID = Field(foreign_key="adminuser.id")
+    created_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
     created_at: datetime = Field(default_factory=utc_now_naive)
     updated_at: datetime = Field(default_factory=utc_now_naive)
 

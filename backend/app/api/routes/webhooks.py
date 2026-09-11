@@ -10,7 +10,9 @@ from sqlmodel import Session, select
 from app.core.config import get_settings
 from app.core.deps import get_session
 from app.models import BillingOrder, Enrollment, EvaluationRetryPayment, Payment
-from app.models.enums import EnrollmentStatus, EvaluationRetryPaymentStatus, PaymentStatus, PaymentSource
+from app.models.enums import BillingOrderPurpose, EnrollmentStatus, EvaluationRetryPaymentStatus, PaymentStatus, PaymentSource
+from app.core.time import utc_now_naive
+from app.services.academy_billing import settle_academy_order
 from app.services.enrollment_guards import lock_enrollment, require_lab_finance_supported
 from app.services.course_payment import require_unpaid_course
 from app.services.enrollment_activation import activate_if_eligible, enrollment_readiness
@@ -197,7 +199,7 @@ async def razorpay_webhook(
         if legacy_payment.status != EvaluationRetryPaymentStatus.PENDING:
             raise HTTPException(409, "Legacy payment is not pending settlement.")
         legacy_payment.status = EvaluationRetryPaymentStatus.PAID
-        legacy_payment.paid_at = datetime.now(timezone.utc)
+        legacy_payment.paid_at = utc_now_naive()
         legacy_payment.gateway_payment_id = gateway_payment_id
         if gateway_order_id and not legacy_payment.gateway_order_id:
             legacy_payment.gateway_order_id = str(gateway_order_id)
@@ -257,15 +259,23 @@ async def razorpay_webhook(
         payment.gateway_payment_id = str(gateway_payment_id)
         if gateway_order_id and not payment.gateway_order_id:
             payment.gateway_order_id = str(gateway_order_id)
-        order, period, duplicate = settle_billing_order(
-            session, order.id, payment, duplicate_ok=True,
-        )
+        if order.purpose == BillingOrderPurpose.ACADEMY_COURSE_FEE:
+            order, activation_state, duplicate = settle_academy_order(
+                session, order.id, payment, duplicate_ok=True,
+            )
+            period = None
+        else:
+            order, period, duplicate = settle_billing_order(
+                session, order.id, payment, duplicate_ok=True,
+            )
+            activation_state = None
         session.commit()
         return {
             "status": "already_processed" if duplicate else "processed",
             "payment_id": str(payment.id),
             "billing_order_id": str(order.id),
             "membership_advanced": period is not None,
+            "activation_state": activation_state,
             "reconciliation_reason": order.reconciliation_reason,
         }
 
@@ -295,7 +305,7 @@ async def razorpay_webhook(
     readiness = enrollment_readiness(session, payment.enrollment_id)
 
     payment.status = PaymentStatus.PAID
-    payment.paid_at = datetime.now(timezone.utc)
+    payment.paid_at = utc_now_naive()
     payment.consent_warning = not readiness.consent_complete
 
     session.add(payment)

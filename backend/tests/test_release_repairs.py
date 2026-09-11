@@ -48,7 +48,7 @@ def repair(monkeypatch):
             ConsentDocumentType.PROGRAMME_POLICIES,
             ConsentDocumentType.EVALUATION_TERMS,
         ):
-            s.add(LegalConsent(enrollment_id=enrollment.id, document_type=kind, document_url="https://example.com/consent.pdf"))
+            s.add(LegalConsent(enrollment_id=enrollment.id, document_type=kind, document_url="https://example.com/consent.pdf", is_legacy_accepted=True))
         s.commit()
     with TestClient(app) as client:
         yield client, engine, ids

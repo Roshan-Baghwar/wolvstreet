@@ -17,6 +17,10 @@ export function getFinancePayments(params) {
   return apiRequest(`/admin/finance/payments${queryString(params)}`)
 }
 
+export function getFinanceCollections(params) {
+  return apiRequest(`/admin/finance/collections${queryString(params)}`)
+}
+
 export function getFinanceSubscriptions(params) {
   return apiRequest(`/admin/finance/subscriptions${queryString(params)}`)
 }

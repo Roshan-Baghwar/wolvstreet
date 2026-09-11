@@ -14,10 +14,11 @@ from app.models import (
     Product, Reward, Student, Subscription,
 )
 from app.models.enums import (
-    EvaluationRetryPaymentStatus, PaymentSource, PaymentStatus, SubscriptionStatus,
+    BillingOrderPurpose, BillingOrderStatus, EvaluationRetryPaymentStatus, PaymentSource, PaymentStatus,
+    ProductType, SubscriptionStatus,
 )
 from app.schemas.finance import (
-    FinanceEnrollment, FinancePaymentProduct, FinancePaymentRow,
+    FinanceCollectionRow, FinanceCollectionsResponse, FinanceEnrollment, FinancePaymentProduct, FinancePaymentRow,
     FinancePaymentsResponse, FinanceRewardProduct, FinanceRewardRow,
     FinanceStudent, FinanceSubscriptionProduct, FinanceSubscriptionRow,
     FinanceSummaryResponse, RewardState,
@@ -47,6 +48,12 @@ def _student(student: Student) -> FinanceStudent:
     return FinanceStudent(id=student.id, full_name=student.full_name, email=student.email, phone=student.phone)
 
 
+def _category(order: BillingOrder | None, product: Product) -> str:
+    if order is not None:
+        return order.purpose.value
+    return "legacy_unclassified" if product.type in (ProductType.ACADEMY, ProductType.LAB) else "other_unclassified"
+
+
 @router.get("/summary", response_model=FinanceSummaryResponse)
 def get_finance_summary(
     session: Session = Depends(get_session),
@@ -59,7 +66,26 @@ def get_finance_summary(
         Payment.paid_at >= month_start,
         Payment.paid_at < next_month_start,
     )
-    payment_revenue = session.exec(select(func.sum(Payment.amount)).where(*payment_month)).one()
+    paid_rows = session.exec(
+        select(Payment, BillingOrder, Product)
+        .join(Enrollment, Enrollment.id == Payment.enrollment_id)
+        .join(Product, Product.id == Enrollment.product_id)
+        .outerjoin(BillingOrder, BillingOrder.id == Payment.billing_order_id)
+        .where(*payment_month)
+    ).all()
+    legacy_evaluation = session.exec(select(func.sum(EvaluationRetryPayment.amount)).where(
+        EvaluationRetryPayment.status == EvaluationRetryPaymentStatus.PAID,
+        EvaluationRetryPayment.paid_at >= month_start,
+        EvaluationRetryPayment.paid_at < next_month_start,
+    )).one()
+    totals = {key: Decimal("0.00") for key in (
+        "academy_course_fee", "lab_initial_membership", "lab_membership_renewal",
+        "legacy_unclassified", "other_unclassified",
+    )}
+    for payment, order, product in paid_rows:
+        totals[_category(order, product)] += Decimal(payment.amount)
+    legacy_total = Decimal(legacy_evaluation or 0)
+    legacy_named_revenue = sum((Decimal(payment.amount) for payment, _order, _product in paid_rows), Decimal("0.00"))
     local_today = now.astimezone(BUSINESS_TIMEZONE).date()
     due_end = local_today + timedelta(days=30)
 
@@ -67,7 +93,16 @@ def get_finance_summary(
         return session.exec(select(func.count()).select_from(model).where(*conditions)).one()
 
     return FinanceSummaryResponse(
-        revenue_received_this_month=Decimal(payment_revenue or 0).quantize(Decimal("0.01")),
+        revenue_received_this_month=legacy_named_revenue.quantize(Decimal("0.01")),
+        gross_collections_this_month=(sum(totals.values(), legacy_total)).quantize(Decimal("0.01")),
+        academy_gross_collections_this_month=totals["academy_course_fee"].quantize(Decimal("0.01")),
+        lab_initial_gross_collections_this_month=totals["lab_initial_membership"].quantize(Decimal("0.01")),
+        lab_renewal_gross_collections_this_month=totals["lab_membership_renewal"].quantize(Decimal("0.01")),
+        legacy_evaluation_gross_collections_this_month=legacy_total.quantize(Decimal("0.01")),
+        legacy_unclassified_gross_collections_this_month=totals["legacy_unclassified"].quantize(Decimal("0.01")),
+        other_unclassified_gross_collections_this_month=totals["other_unclassified"].quantize(Decimal("0.01")),
+        pending_billing_orders=count(BillingOrder, BillingOrder.status == BillingOrderStatus.PENDING),
+        unclassified_payment_records=count(Payment, Payment.billing_order_id.is_(None)),
         paid_enrollment_payments_this_month=count(Payment, *payment_month),
         pending_payment_attempts=count(Payment, Payment.status == PaymentStatus.PENDING),
         failed_payment_attempts=count(Payment, Payment.status == PaymentStatus.FAILED),
@@ -141,13 +176,83 @@ def list_finance_payments(
             consent_warning=payment.consent_warning, paid_at=_utc(payment.paid_at),
             billing_order_id=payment.billing_order_id,
             billing_order_purpose=order.purpose if order else None,
-            financial_purpose=(order.purpose.value if order else "academy_course" if product.type.value == "academy" else "legacy_unclassified"),
+            financial_purpose=_category(order, product),
             enrollment=FinanceEnrollment(id=enrollment.id, status=enrollment.status, fee_amount=enrollment.fee_amount),
             student=_student(student),
             product=FinancePaymentProduct(id=product.id, name=product.name, type=product.type),
         ) for payment, enrollment, student, product, order in rows],
         total=int(total), limit=limit, offset=offset,
     )
+
+
+@router.get("/collections", response_model=FinanceCollectionsResponse)
+def list_finance_collections(
+    search: Optional[str] = None,
+    category: Optional[str] = None,
+    payment_status: Optional[str] = Query(default=None, alias="status"),
+    order_status: Optional[BillingOrderStatus] = None,
+    source: Optional[PaymentSource] = None,
+    product_id: Optional[UUID] = None,
+    enrollment_id: Optional[UUID] = None,
+    paid_from: Optional[date] = None,
+    paid_to: Optional[date] = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_session),
+    _admin: AdminUser = Depends(get_current_admin),
+) -> FinanceCollectionsResponse:
+    rows: list[FinanceCollectionRow] = []
+    payment_rows = session.exec(
+        select(Payment, Enrollment, Student, Product, BillingOrder)
+        .join(Enrollment, Enrollment.id == Payment.enrollment_id)
+        .join(Student, Student.id == Enrollment.student_id)
+        .join(Product, Product.id == Enrollment.product_id)
+        .outerjoin(BillingOrder, BillingOrder.id == Payment.billing_order_id)
+    ).all()
+    for payment, enrollment, student, product, order in payment_rows:
+        row_category = _category(order, product)
+        if search and search.strip().lower() not in f"{student.full_name} {student.email} {student.phone}".lower(): continue
+        if category and category != row_category: continue
+        if payment_status and payment.status.value != payment_status: continue
+        if order_status and (order is None or order.status != order_status): continue
+        if source and payment.source != source: continue
+        if product_id and product.id != product_id: continue
+        if enrollment_id and enrollment.id != enrollment_id: continue
+        if paid_from and (not payment.paid_at or payment.paid_at < _date_start(paid_from)): continue
+        if paid_to and (not payment.paid_at or payment.paid_at >= _date_start(paid_to + timedelta(days=1))): continue
+        rows.append(FinanceCollectionRow(
+            id=payment.id, record_kind="payment", financial_category=row_category,
+            amount=payment.amount, currency=payment.currency, status=payment.status.value,
+            source=payment.source, paid_at=_utc(payment.paid_at), billing_order_id=payment.billing_order_id,
+            enrollment_id=enrollment.id, student=_student(student),
+            product=FinancePaymentProduct(id=product.id, name=product.name, type=product.type),
+            requires_review=order is None,
+        ))
+    legacy_rows = session.exec(
+        select(EvaluationRetryPayment, Enrollment, Student, Product)
+        .join(EvaluationCycle, EvaluationCycle.id == EvaluationRetryPayment.retry_of_cycle_id)
+        .join(Enrollment, Enrollment.id == EvaluationCycle.enrollment_id)
+        .join(Student, Student.id == Enrollment.student_id)
+        .join(Product, Product.id == Enrollment.product_id)
+    ).all()
+    if not category or category == "legacy_evaluation":
+        for payment, enrollment, student, product in legacy_rows:
+            if order_status: continue
+            if search and search.strip().lower() not in f"{student.full_name} {student.email} {student.phone}".lower(): continue
+            if payment_status and payment.status.value != payment_status: continue
+            if source and payment.source != source: continue
+            if product_id and product.id != product_id: continue
+            if enrollment_id and enrollment.id != enrollment_id: continue
+            if paid_from and (not payment.paid_at or payment.paid_at < _date_start(paid_from)): continue
+            if paid_to and (not payment.paid_at or payment.paid_at >= _date_start(paid_to + timedelta(days=1))): continue
+            rows.append(FinanceCollectionRow(
+                id=payment.id, record_kind="legacy_evaluation_payment", financial_category="legacy_evaluation",
+                amount=payment.amount, currency=payment.currency, status=payment.status.value,
+                source=payment.source, paid_at=_utc(payment.paid_at), enrollment_id=enrollment.id,
+                student=_student(student), product=FinancePaymentProduct(id=product.id, name=product.name, type=product.type),
+            ))
+    rows.sort(key=lambda row: (row.paid_at is not None, row.paid_at or datetime.min.replace(tzinfo=timezone.utc), str(row.id)), reverse=True)
+    return FinanceCollectionsResponse(items=rows[offset:offset + limit], total=len(rows), limit=limit, offset=offset)
 
 
 @router.get("/subscriptions", response_model=list[FinanceSubscriptionRow])

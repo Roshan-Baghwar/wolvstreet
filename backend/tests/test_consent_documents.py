@@ -192,15 +192,16 @@ def test_uploaded_consents_preserve_manual_payment_gating(client, headers, enrol
     )
     assert direct.status_code == 409
     assert direct.json()["detail"]["activation_state"] == "awaiting_consent_and_payment"
-    payment = client.post(f"/api/v1/enrollments/{enrollment['id']}/payments", headers=headers, json={"amount": enrollment["fee_amount"], "gateway_ref": None}).json()
-    settled = client.patch(f"/api/v1/payments/{payment['id']}/status", headers=headers, json={"status": "paid"})
-    assert settled.status_code == 200 and settled.json()["consent_warning"] is True
-    with Session(engine) as session:
-        assert session.get(Enrollment, UUID(enrollment["id"])).status == EnrollmentStatus.PENDING
+    blocked = client.post(f"/api/v1/enrollments/{enrollment['id']}/payments", headers=headers, json={"amount": enrollment["fee_amount"], "gateway_ref": None})
+    assert blocked.status_code == 409
     for document_type in (ConsentDocumentType.ENROLLMENT_AGREEMENT, ConsentDocumentType.RISK_DISCLOSURE, ConsentDocumentType.PROGRAMME_POLICIES):
         consent = upload(client, headers, enrollment["id"], document_type.value)
         assert consent.status_code == 201
         assert client.post(f"/api/v1/consents/{consent.json()['id']}/verify", headers=headers).status_code == 200
+    order = client.post(f"/api/v1/enrollments/{enrollment['id']}/academy-billing-orders", headers=headers)
+    assert order.status_code == 201
+    settled = client.post(f"/api/v1/academy-billing-orders/{order.json()['id']}/manual-settlement", headers=headers, json={"external_reference": "UTR-001"})
+    assert settled.status_code == 200
     with Session(engine) as session:
         assert session.get(Enrollment, UUID(enrollment["id"])).status == EnrollmentStatus.ACTIVE
 

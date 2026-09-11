@@ -62,8 +62,6 @@ def create_payment(
 
     enrollment = lock_enrollment(session, enrollment_id)
     require_lab_finance_supported(session, enrollment)
-    require_unpaid_course(session, enrollment)
-
     if enrollment.status in {
         EnrollmentStatus.COMPLETED,
         EnrollmentStatus.WITHDRAWN,
@@ -75,6 +73,9 @@ def create_payment(
                 "or withdrawn enrollment."
             ),
         )
+    if is_academy(session, enrollment) and enrollment.status == EnrollmentStatus.PENDING:
+        raise HTTPException(409, {"reason_code": "academy_billing_order_required", "message": "Create an Academy course-fee billing order instead."})
+    require_unpaid_course(session, enrollment)
 
     if payload.amount != enrollment.fee_amount:
         raise HTTPException(
@@ -162,6 +163,8 @@ def update_payment_status(
     enrollment = lock_enrollment(session, payment.enrollment_id)
     require_lab_finance_supported(session, enrollment)
     session.refresh(payment)
+    if is_academy(session, enrollment) and payment.billing_order_id is not None:
+        raise HTTPException(409, {"reason_code": "academy_billing_order_required", "message": "Settle Academy payments through their trusted billing order."})
     if is_academy(session, enrollment):
         if enrollment.status in (EnrollmentStatus.COMPLETED, EnrollmentStatus.WITHDRAWN):
             raise HTTPException(409, "Historical Academy course payments are read-only.")

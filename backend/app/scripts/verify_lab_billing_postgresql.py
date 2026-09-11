@@ -43,12 +43,12 @@ def main() -> None:
                 "('consentdocumenttype','billingorderpurpose','billingorderstatus','subscriptionstatus') GROUP BY typname"
             )).all()
             enums = {name: labels for name, labels in enum_rows}
-            assert enums["billingorderpurpose"] == ["LAB_INITIAL_MEMBERSHIP", "LAB_MEMBERSHIP_RENEWAL"]
+            assert enums["billingorderpurpose"] == ["LAB_INITIAL_MEMBERSHIP", "LAB_MEMBERSHIP_RENEWAL", "ACADEMY_COURSE_FEE"]
             assert enums["billingorderstatus"] == ["PENDING", "PAID", "CANCELLED", "EXPIRED"]
             assert enums["consentdocumenttype"][-2:] == ["LAB_MEMBERSHIP_AGREEMENT", "LAB_RISK_ACKNOWLEDGEMENT"]
             assert enums["subscriptionstatus"] == ["ACTIVE", "PAST_DUE", "CANCELLED", "EXPIRED"]
             expected = {
-                "ck_billingorder_lab_amount", "ck_billingorder_lab_currency",
+                "ck_billingorder_purpose_amount", "ck_billingorder_currency_inr", "ck_billingorder_academy_shape",
                 "ck_billingorder_service_period", "ck_membershipperiod_positive_range",
                 "fk_billingorder_enrollment", "fk_billingorder_subscription",
                 "fk_membershipperiod_billing_order", "fk_membershipperiod_subscription",

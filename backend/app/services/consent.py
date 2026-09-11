@@ -47,7 +47,6 @@ def get_missing_consents(session: Session, enrollment_id: UUID) -> set[ConsentDo
         conditions.append(
             (LegalConsent.status == ConsentStatus.VERIFIED)
             | (LegalConsent.is_legacy_accepted.is_(True))
-            | (LegalConsent.template_version_id.is_(None))
         )
     signed = set(session.exec(select(LegalConsent.document_type).where(*conditions)))
     return required - signed
