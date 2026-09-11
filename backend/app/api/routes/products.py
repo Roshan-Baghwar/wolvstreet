@@ -109,8 +109,8 @@ def update_product(
         billing = changes.get("billing_cycle", product.billing_cycle)
         duration = changes.get("duration_months", product.duration_months)
         configuration_changed = billing != product.billing_cycle or duration != product.duration_months
-        if (configuration_changed or changes.get("is_active") is True) and (billing != BillingCycle.ONE_TIME or not duration):
-            raise HTTPException(409, "Academy V1 requires one-time billing and a positive duration. Legacy products may be retired or renamed without changing their configuration.")
+        if (configuration_changed or changes.get("is_active") is True) and (billing != BillingCycle.ONE_TIME or duration != 3):
+            raise HTTPException(409, "Academy requires one-time billing and a three-month duration. Legacy products may be retired or renamed without changing their configuration.")
         if duration != product.duration_months:
             for model in (EvaluationCycle, EvaluationRetryPayment):
                 highest = session.exec(select(func.max(model.opportunity_number)).join(Enrollment, Enrollment.id == model.enrollment_id).where(Enrollment.product_id == product_id)).one()

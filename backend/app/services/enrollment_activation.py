@@ -1,4 +1,6 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+
+from fastapi import HTTPException
 
 from sqlmodel import Session, select
 
@@ -90,12 +92,25 @@ def enrollment_readiness(session: Session, enrollment_id, *, lock: bool = False)
     return EnrollmentReadiness(enrollment_status=enrollment.status, required_types=list(REQUIRED_CONSENT_TYPES), verified_types=ordered(verified), pending_types=ordered(pending), rejected_types=ordered(rejected), superseded_types=ordered(superseded), compatible_legacy_types=ordered(legacy), missing_types=ordered(missing), consent_complete=complete, payment_paid=paid, payment_actions_allowed=complete and not paid and enrollment.status == EnrollmentStatus.PENDING, paid_awaiting_consent=paid and not complete and enrollment.status == EnrollmentStatus.PENDING, consent_complete_awaiting_payment=complete and not paid and enrollment.status == EnrollmentStatus.PENDING, activation_state=activation_state)
 
 
-def activate_if_eligible(session: Session, enrollment_id) -> EnrollmentReadiness:
+def activate_if_eligible(session: Session, enrollment_id, *, actor_admin_id=None) -> EnrollmentReadiness:
     readiness = enrollment_readiness(session, enrollment_id, lock=True)
     if readiness.activation_state == "eligible":
         enrollment = session.get(Enrollment, enrollment_id)
-        enrollment.status = EnrollmentStatus.ACTIVE
-        session.add(enrollment)
-        session.flush()
+        product = session.get(Product, enrollment.product_id)
+        if product is not None and product.type == ProductType.ACADEMY:
+            from app.services.academy_lifecycle import activate_academy
+            try:
+                _enrollment, _term, activation_state = activate_academy(
+                    session, enrollment_id, actor_admin_id=actor_admin_id,
+                )
+            except HTTPException as exc:
+                detail = exc.detail if isinstance(exc.detail, dict) else {}
+                return replace(readiness, activation_state=detail.get("reason_code", "academy_activation_blocked"))
+            if activation_state != "activated":
+                return replace(readiness, activation_state=activation_state)
+        else:
+            enrollment.status = EnrollmentStatus.ACTIVE
+            session.add(enrollment)
+            session.flush()
         return enrollment_readiness(session, enrollment_id)
     return readiness

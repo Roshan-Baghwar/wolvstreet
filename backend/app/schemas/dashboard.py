@@ -5,6 +5,15 @@ from typing import Literal
 from pydantic import BaseModel
 
 
+class AcademyLifecycleCounts(BaseModel):
+    pending_activation: int
+    active_within_term: int
+    completion_due: int
+    completed: int
+    withdrawn: int
+    reconciliation_required: int
+
+
 class DashboardSummaryResponse(BaseModel):
     students: int
     active_leads: int
@@ -14,6 +23,7 @@ class DashboardSummaryResponse(BaseModel):
     open_evaluations: int
     rewards_ready_to_disburse: int
     revenue_this_month: Decimal
+    academy_lifecycle: AcademyLifecycleCounts
 
 
 class DashboardNotification(BaseModel):

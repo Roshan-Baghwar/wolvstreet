@@ -1,6 +1,7 @@
 from sqlmodel import Session, select
 
-from app.models import Enrollment, Product, Student
+from app.models import AcademyEnrollmentTerm, Enrollment, Product, Student
+from app.core.time import utc_now_naive
 from app.models.enums import EnrollmentStatus, ProductType
 from app.schemas.lab import LabEligibilityEnrollment, LabEligibilityReason, LabEligibilityResponse
 
@@ -21,7 +22,18 @@ def evaluate_lab_eligibility(session: Session, student_id, *, lock_student: bool
             Enrollment.student_id == student_id, Product.type == ProductType.ACADEMY,
         ).order_by(Enrollment.enrolled_at.desc(), Enrollment.id)
     ))
-    qualifying = next((row for row in academy_rows if row.status == EnrollmentStatus.ACTIVE), next((row for row in academy_rows if row.status == EnrollmentStatus.COMPLETED), None))
+    active_ids = [row.id for row in academy_rows if row.status == EnrollmentStatus.ACTIVE]
+    now = utc_now_naive()
+    valid_active_ids = set(session.exec(
+        select(AcademyEnrollmentTerm.enrollment_id).where(
+            AcademyEnrollmentTerm.enrollment_id.in_(active_ids),
+            AcademyEnrollmentTerm.scheduled_start <= now,
+            AcademyEnrollmentTerm.scheduled_end > now,
+            AcademyEnrollmentTerm.withdrawn_at.is_(None),
+        )
+    )) if active_ids else set()
+    qualifying = next((row for row in academy_rows if row.status == EnrollmentStatus.ACTIVE and row.id in valid_active_ids),
+                      next((row for row in academy_rows if row.status == EnrollmentStatus.COMPLETED), None))
     current_lab = session.exec(
         select(Enrollment).join(Product, Product.id == Enrollment.product_id).where(
             Enrollment.student_id == student_id,
@@ -35,7 +47,10 @@ def evaluate_lab_eligibility(session: Session, student_id, *, lock_student: bool
     if qualifying is None:
         pending = any(row.status == EnrollmentStatus.PENDING for row in academy_rows)
         reason = LabEligibilityReason.ACADEMY_ENROLLMENT_PENDING if pending else LabEligibilityReason.ACADEMY_ENROLLMENT_REQUIRED
-        message = "A pending Academy enrollment does not yet qualify for WOLVS Lab." if pending else "An active or completed Academy enrollment is required for WOLVS Lab."
+        invalid_active = any(row.status == EnrollmentStatus.ACTIVE for row in academy_rows)
+        message = ("A pending Academy enrollment does not yet qualify for WOLVS Lab." if pending else
+                   "The active Academy enrollment requires a valid current course term before it can qualify for WOLVS Lab." if invalid_active else
+                   "An active or completed Academy enrollment is required for WOLVS Lab.")
         return LabEligibilityResponse(eligible=False, reason_code=reason, message=message, existing_lab_enrollment=existing_summary, may_create_enrollment=False, blocking_reason=reason)
 
     if current_lab is not None:

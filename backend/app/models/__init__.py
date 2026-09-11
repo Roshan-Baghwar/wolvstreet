@@ -7,6 +7,7 @@ from app.models.lead import Lead
 from app.models.academy_operations import AcademySession, Attendance
 from app.models.admission_appointment import AdmissionAppointment
 from app.models.lab_membership import BillingOrder, MembershipPeriod
+from app.models.academy_lifecycle import AcademyEnrollmentTerm, AcademyLifecycleEvent
 
 from app.models.academy_flow import (
     EvaluationAttempt,
@@ -42,6 +43,8 @@ from app.models.enums import (
     ConsentAuditEventType,
     BillingOrderPurpose,
     BillingOrderStatus,
+    AcademyTermSource,
+    AcademyLifecycleEventType,
 )
 
 __all__ = [
@@ -79,4 +82,5 @@ __all__ = [
     "ConsentTemplateStatus", "ConsentStatus", "ConsentCaptureMethod",
     "ConsentIntegrityStatus", "ConsentAuditEventType",
     "BillingOrder", "MembershipPeriod", "BillingOrderPurpose", "BillingOrderStatus",
+    "AcademyEnrollmentTerm", "AcademyLifecycleEvent", "AcademyTermSource", "AcademyLifecycleEventType",
 ]

@@ -9,8 +9,8 @@ from app.core.lab_policy import LAB_LAUNCH_PRICE
 
 
 def _validate_configuration(product_type, price, billing_cycle, duration_months):
-    if product_type == ProductType.ACADEMY and (billing_cycle != BillingCycle.ONE_TIME or not duration_months):
-        raise ValueError("Academy V1 requires one-time billing and a positive duration.")
+    if product_type == ProductType.ACADEMY and (billing_cycle != BillingCycle.ONE_TIME or duration_months != 3):
+        raise ValueError("Academy requires one-time billing and a three-month duration.")
     if product_type == ProductType.LAB:
         if billing_cycle != BillingCycle.MONTHLY:
             raise ValueError("WOLVS Lab requires monthly billing.")

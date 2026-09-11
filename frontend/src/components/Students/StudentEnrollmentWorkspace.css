@@ -50,6 +50,19 @@
 .workspace-enrollment-status,
 .workspace-payment-status { font-size: var(--font-micro); }
 
+.workspace-course-term { min-width: 0; margin-bottom: 20px; padding: 18px; border: 1px solid var(--border-light); border-radius: var(--radius-md); background: #fff; }
+.workspace-course-term > dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.workspace-course-term dt { color: var(--text-muted); font-size: var(--font-meta); font-weight: 700; text-transform: uppercase; }
+.workspace-course-term dd { margin: 4px 0 0; font-size: var(--font-body); font-weight: 600; }
+.workspace-withdraw-form { margin-top: 12px; padding: 13px; border: 1px solid #dfcfb1; border-radius: var(--radius-sm); background: var(--wolvs-gold-soft); }
+.workspace-withdraw-form label { display: flex; flex-direction: column; gap: 5px; font-size: var(--font-meta); font-weight: 650; }
+.workspace-withdraw-form textarea { min-height: 76px; resize: vertical; }
+.workspace-withdraw-form textarea, .workspace-withdraw-form input { width: 100%; padding: 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: #fff; color: var(--text-primary); font: inherit; }
+.workspace-withdraw-form > span { display: block; color: var(--text-secondary); font-size: var(--font-meta); text-align: right; }
+.workspace-withdraw-form > div { display: flex; justify-content: flex-end; gap: 8px; }
+.workspace-withdraw-form button { min-height: 34px; padding: 0 11px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: #fff; cursor: pointer; }
+.workspace-withdraw-form button:last-child { border-color: var(--wolvs-black); background: var(--wolvs-black); color: #fff; }
+
 .workspace-consent-actions { align-items: flex-end; }
 .workspace-refresh-button { min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: #fff; color: var(--text-secondary); cursor: pointer; font-size: var(--font-meta); font-weight: 650; white-space: nowrap; transition: border-color .16s ease, color .16s ease, background .16s ease; }
 .workspace-refresh-button:hover:not(:disabled) { border-color: #c9ae79; background: var(--wolvs-gold-soft); color: var(--wolvs-gold-dark); }
@@ -61,6 +74,7 @@
 .workspace-reject-form textarea { min-height: 68px; resize: vertical; padding: 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); font: inherit; }
 
 @media (max-width: 680px) {
+  .workspace-course-term > dl { grid-template-columns: 1fr 1fr; }
   .workspace-payments .workspace-section-heading { align-items: stretch; flex-direction: column; }
   .workspace-section-heading .workspace-refresh-button { width: 100%; }
   .workspace-consent-actions, .workspace-reject-form { grid-column: 2; grid-template-columns: 1fr; align-items: stretch; }

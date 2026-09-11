@@ -8,6 +8,22 @@ class EnrollmentStatus(str, Enum):
     WITHDRAWN = "withdrawn"      # dropped out
 
 
+class AcademyTermSource(str, Enum):
+    COHORT = "cohort"
+    ACTIVATION = "activation"
+    LEGACY_COHORT = "legacy_cohort"
+    LEGACY_PAYMENT = "legacy_payment"
+    LEGACY_ADMIN = "legacy_admin"
+
+
+class AcademyLifecycleEventType(str, Enum):
+    TERM_CREATED = "term_created"
+    ACTIVATED = "activated"
+    COMPLETED = "completed"
+    WITHDRAWN = "withdrawn"
+    LEGACY_TERM_RECONCILED = "legacy_term_reconciled"
+
+
 class AcademySessionStatus(str, Enum):
     SCHEDULED = "scheduled"
     COMPLETED = "completed"

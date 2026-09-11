@@ -111,6 +111,18 @@ function Dashboard() {
         })}
       </section>
 
+      <section className="academy-lifecycle-counts" aria-label="Academy lifecycle counts">
+        <h3>Academy course lifecycle</h3>
+        <div>{[
+          ['Pending activation', 'pending_activation'],
+          ['Active within term', 'active_within_term'],
+          ['Completion due', 'completion_due'],
+          ['Completed', 'completed'],
+          ['Withdrawn', 'withdrawn'],
+          ['Reconciliation required', 'reconciliation_required'],
+        ].map(([label, key]) => <article key={key}><span>{label}</span><strong aria-busy={isLoading}>{isLoading ? '--' : summary?.academy_lifecycle?.[key] ?? '--'}</strong></article>)}</div>
+      </section>
+
       <section className="dashboard-grid">
         <article className="dashboard-panel">
           <div className="panel-header">
