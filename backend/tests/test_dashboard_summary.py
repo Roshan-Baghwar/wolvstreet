@@ -108,6 +108,10 @@ def test_empty_dashboard_summary_returns_zeros(client, headers):
         "open_evaluations": 0,
         "rewards_ready_to_disburse": 0,
         "revenue_this_month": "0.00",
+        "academy_gross_collections_this_month": "0.00",
+        "lab_gross_collections_this_month": "0.00",
+        "pending_billing_orders": 0,
+        "finance_review_required": 0,
         "academy_lifecycle": {"pending_activation": 0, "active_within_term": 0, "completion_due": 0, "completed": 0, "withdrawn": 0, "reconciliation_required": 0},
     }
 
@@ -338,5 +342,9 @@ def test_dashboard_summary_counts_only_intended_records(client, headers):
         "open_evaluations": 0,
         "rewards_ready_to_disburse": 0,
         "revenue_this_month": "100.25",
+        "academy_gross_collections_this_month": "0.00",
+        "lab_gross_collections_this_month": "0.00",
+        "pending_billing_orders": 0,
+        "finance_review_required": 5,
         "academy_lifecycle": {"pending_activation": 0, "active_within_term": 0, "completion_due": 0, "completed": 0, "withdrawn": 0, "reconciliation_required": 0},
     }

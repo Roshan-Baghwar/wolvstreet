@@ -170,6 +170,7 @@ def add_required_consents(session, enrollment_id):
                 enrollment_id=as_uuid(enrollment_id),
                 document_type=document_type,
                 document_url=f"https://example.com/{document_type.value}",
+                is_legacy_accepted=True,
             )
         )
     session.commit()
@@ -360,24 +361,12 @@ def test_payment_requires_all_consents_then_activates_enrollment(
     client, headers, student, one_time_product,
 ):
     enrollment = create_enrollment(client, headers, student["id"], one_time_product["id"])
-    payment_response = client.post(
+    blocked = client.post(
         f"/api/v1/enrollments/{enrollment['id']}/payments",
         json={"amount": enrollment["fee_amount"], "gateway_ref": None},
         headers=headers,
     )
-    assert payment_response.status_code == 201
-    payment_id = payment_response.json()["id"]
-
-    settled = client.patch(
-        f"/api/v1/payments/{payment_id}/status",
-        json={"status": PaymentStatus.PAID.value, "gateway_ref": "UTR-001"},
-        headers=headers,
-    )
-    assert settled.status_code == 200
-    assert settled.json()["consent_warning"] is True
-    with Session(engine) as session:
-        assert session.get(Payment, as_uuid(payment_id)).status == PaymentStatus.PAID
-        assert session.get(Enrollment, as_uuid(enrollment["id"])).status == EnrollmentStatus.PENDING
+    assert blocked.status_code == 409
 
     for document_type in (
         ConsentDocumentType.ENROLLMENT_AGREEMENT,
@@ -385,6 +374,12 @@ def test_payment_requires_all_consents_then_activates_enrollment(
         ConsentDocumentType.PROGRAMME_POLICIES,
     ):
         assert record_consent(client, headers, enrollment["id"], document_type.value).status_code == 201
+
+    order = client.post(f"/api/v1/enrollments/{enrollment['id']}/academy-billing-orders", headers=headers)
+    assert order.status_code == 201
+    settled = client.post(f"/api/v1/academy-billing-orders/{order.json()['id']}/manual-settlement",
+                          json={"external_reference": "UTR-001"}, headers=headers)
+    assert settled.status_code == 200
 
     with Session(engine) as session:
         assert session.get(Enrollment, as_uuid(enrollment["id"])).status == EnrollmentStatus.ACTIVE
@@ -430,13 +425,12 @@ def test_failed_enrollment_payment_link_keeps_pending_audit_record(
     enrollment = create_enrollment(client, headers, student["id"], one_time_product["id"])
     with Session(engine) as session:
         add_required_consents(session, enrollment["id"])
-    with patch("app.api.routes.gateway.create_payment_link", side_effect=Exception("gateway unavailable")):
-        response = client.post(
-            f"/api/v1/enrollments/{enrollment['id']}/payments/link", headers=headers,
-        )
+    order = client.post(f"/api/v1/enrollments/{enrollment['id']}/academy-billing-orders", headers=headers).json()
+    with patch("app.api.routes.academy_billing.create_payment_link", side_effect=Exception("gateway unavailable")):
+        response = client.post(f"/api/v1/academy-billing-orders/{order['id']}/payment-link", headers=headers)
 
     assert response.status_code == 502
-    assert "Failed to create Razorpay payment link" in response.json()["detail"]
+    assert response.json()["detail"]["reason_code"] == "gateway_link_creation_failed"
     with Session(engine) as session:
         payments = session.exec(
             select(Payment).where(Payment.enrollment_id == as_uuid(enrollment["id"]))

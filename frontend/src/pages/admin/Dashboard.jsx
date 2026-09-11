@@ -17,7 +17,10 @@ const statDefinitions = [
   { label: 'Active Enrollments', key: 'active_enrollments', meta: 'Currently enrolled', icon: GraduationCap },
   { label: 'Enrollment Payments', key: 'payments_this_month', meta: 'Paid this UTC month · excludes evaluation fees', icon: CreditCard },
   { label: 'Subscriptions', key: 'active_subscriptions', meta: 'Active subscriptions', icon: CalendarDays },
-  { label: 'Revenue', key: 'revenue_this_month', meta: 'UTC month · excludes legacy evaluation fees', icon: IndianRupee },
+  { label: 'Academy Collections', key: 'academy_gross_collections_this_month', meta: 'Gross paid amount · UTC month', icon: IndianRupee },
+  { label: 'Lab Collections', key: 'lab_gross_collections_this_month', meta: 'Gross paid amount · UTC month', icon: IndianRupee },
+  { label: 'Pending Billing Orders', key: 'pending_billing_orders', meta: 'Not included in collections', icon: CreditCard },
+  { label: 'Finance Review', key: 'finance_review_required', meta: 'Unclassified historical records', icon: CreditCard },
 ]
 
 const inrFormatter = new Intl.NumberFormat('en-IN', {
@@ -33,7 +36,7 @@ function formatStatValue(stat, summary) {
     return '--'
   }
 
-  if (stat.key === 'revenue_this_month') {
+  if (stat.key.includes('gross_collections')) {
     return inrFormatter.format(Number(value))
   }
 

@@ -60,7 +60,7 @@ def enrollment_readiness(session: Session, enrollment_id, *, lock: bool = False)
     rows = list(session.exec(select(LegalConsent).where(LegalConsent.enrollment_id == enrollment_id)))
     verified, pending, rejected, superseded, legacy = set(), set(), set(), set(), set()
     for row in rows:
-        if row.is_legacy_accepted or row.template_version_id is None:
+        if row.is_legacy_accepted:
             legacy.add(row.document_type)
         elif row.status == ConsentStatus.VERIFIED:
             verified.add(row.document_type)

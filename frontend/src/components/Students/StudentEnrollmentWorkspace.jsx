@@ -7,6 +7,7 @@ import { createManualPayment, createPaymentLink, getEnrollmentPayments, updatePa
 import { getProducts } from '../../api/products'
 import { getLabEligibility } from '../../api/students'
 import { createInitialLabOrder, createLabPaymentLink, createLabRenewalOrder, getLabMembership, reconcileLabMemberships, recordLabManualSettlement, scheduleLabCancellation, undoLabCancellation } from '../../api/labMemberships'
+import { createAcademyBillingLink, createAcademyBillingOrder, getAcademyBilling, settleAcademyBillingManually } from '../../api/academyBilling'
 import './StudentEnrollmentWorkspace.css'
 
 function formatDate(value) {
@@ -140,6 +141,39 @@ function LabBillingPanel({ enrollment, onRefreshEnrollments }) {
         {detail.subscription && <button type="button" onClick={() => act('reconcile', () => reconcileLabMemberships(true), 'Expiry reconciliation completed.')} disabled={Boolean(mutation)}>Reconcile status</button>}
       </div>
       <p className="workspace-note">No automatic charge, proration, trial, discount, refund, tax invoice, or provider payout handling is performed.</p>
+    </>}
+  </section>
+}
+
+function AcademyBillingPanel({ enrollment, onRefreshEnrollments }) {
+  const [detail, setDetail] = useState(null)
+  const [mutation, setMutation] = useState('')
+  const [reference, setReference] = useState('')
+  const [paymentLink, setPaymentLink] = useState('')
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  async function refresh() { const next = await getAcademyBilling(enrollment.id); setDetail(next); await onRefreshEnrollments(); return next }
+  useEffect(() => { let current = true; getAcademyBilling(enrollment.id).then(value => { if (current) setDetail(value) }).catch(e => { if (current) setError(e.message || 'Unable to load Academy billing.') }); return () => { current = false } }, [enrollment.id])
+  async function act(key, action, message) {
+    if (mutation) return null
+    setMutation(key); setError(''); setSuccess(''); setPaymentLink('')
+    try { const result = await action(); await refresh(); setSuccess(message); return result }
+    catch (e) { setError(e.message || 'Unable to update Academy billing.'); await getAcademyBilling(enrollment.id).then(setDetail).catch(() => {}); return null }
+    finally { setMutation('') }
+  }
+  if (!detail && !error) return <section className="workspace-payments"><div className="workspace-loading" role="status">Loading Academy billing…</div></section>
+  const order = detail?.order
+  const pending = order?.status === 'pending'
+  return <section className="workspace-payments" aria-busy={Boolean(mutation)}>
+    <div className="workspace-section-heading"><div><span>FINANCE</span><h4>Academy Course Fee</h4></div><button type="button" className="workspace-refresh-button" onClick={() => act('refresh', () => getAcademyBilling(enrollment.id), 'Academy billing refreshed.')} disabled={Boolean(mutation)}><RefreshCw size={14} className={mutation === 'refresh' ? 'is-spinning' : ''} /> Refresh</button></div>
+    {error && <p className="workspace-note warning" role="alert">{error}</p>}{success && <p className="workspace-note complete" role="status">{success}</p>}
+    {detail && <><p><strong>{formatMoney(detail.course_fee)} INR</strong> · one-time full course fee</p><p>Enrollment: {formatLabel(detail.enrollment_status)} · Consent: {detail.consent_complete ? 'Complete' : 'Incomplete'} · Activation: {formatLabel(detail.lifecycle_activation_state)}</p>
+      {detail.blockers.length > 0 && <p className="workspace-note warning">Blockers: {detail.blockers.map(formatLabel).join(', ')}</p>}
+      <div className="workspace-payment-history">{!order ? <p>No Academy billing order recorded.</p> : <article><div><strong>{formatMoney(order.amount)} <small>{order.currency}</small></strong><span className={`workspace-payment-status ${order.status}`}>{formatLabel(order.status)}</span></div><p>{formatLabel(order.purpose)}</p>{order.payment && <p>{formatLabel(order.payment.source)} · {formatLabel(order.payment.status)}{order.payment.gateway_ref ? ` · ${order.payment.gateway_ref}` : ''}{order.payment.paid_at ? ` · Paid ${formatDate(order.payment.paid_at)}` : ''}</p>}{order.reconciliation_reason && <p className="workspace-note warning">Reconciliation: {formatLabel(order.reconciliation_reason)}</p>}</article>}</div>
+      {!order && detail.payment_ready && <button type="button" onClick={() => act('order', () => createAcademyBillingOrder(enrollment.id), 'Academy course-fee order created.')} disabled={Boolean(mutation)}>{mutation === 'order' ? 'Creating…' : 'Create course-fee order'}</button>}
+      {pending && <div className="workspace-mark-paid"><label>Verified payment reference<input value={reference} onChange={e => setReference(e.target.value)} minLength={3} maxLength={200} placeholder="Receipt / UTR / reference" disabled={Boolean(mutation)} /></label><button type="button" onClick={() => act('manual', () => settleAcademyBillingManually(order.id, reference.trim()), 'Academy payment settled and lifecycle refreshed.')} disabled={Boolean(mutation) || reference.trim().length < 3}>{mutation === 'manual' ? 'Recording…' : 'Record manual payment'}</button><button type="button" onClick={async () => { const link = await act('link', () => createAcademyBillingLink(order.id), 'Academy payment link created or retrieved.'); if (link) setPaymentLink(link.payment_link_url) }} disabled={Boolean(mutation)}>{mutation === 'link' ? 'Creating…' : order.provider_link_id ? 'Retrieve payment link' : 'Create payment link'}</button></div>}
+      {paymentLink && <div className="workspace-payment-link"><a href={paymentLink} target="_blank" rel="noreferrer">Open Academy Payment Link <ExternalLink size={13} /></a><button type="button" onClick={() => navigator.clipboard.writeText(paymentLink)}><Copy size={13} /> Copy Link</button></div>}
+      <p className="workspace-note">Billing orders classify the full course fee. They never create Lab service periods, evaluation records, rewards, invoices, or refunds.</p>
     </>}
   </section>
 }
@@ -352,7 +386,8 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
         </form>}
       </section>
 
-      {isLab ? <LabBillingPanel enrollment={enrollment} onRefreshEnrollments={onRefreshEnrollments} /> : <section className="workspace-payments">
+      {isLab ? <LabBillingPanel enrollment={enrollment} onRefreshEnrollments={onRefreshEnrollments} /> : productType === 'academy' ? <AcademyBillingPanel enrollment={enrollment} onRefreshEnrollments={onRefreshEnrollments} /> : null}
+      {!isLab && productType !== 'academy' && <section className="workspace-payments">
         <div className="workspace-section-heading"><div><span>FINANCE</span><h4>Academy Course Payment</h4></div><button type="button" className="workspace-refresh-button" onClick={handleRefreshPayments} disabled={Boolean(mutation)}><RefreshCw size={14} className={mutation === 'refresh' ? 'is-spinning' : ''} aria-hidden="true" />{mutation === 'refresh' ? 'Refreshing…' : 'Refresh Payments'}</button></div>
         {!canCollectPayment && !hasPaidPayment && !isReadOnly && <p className="workspace-note warning">{readiness?.paid_awaiting_consent ? 'Payment is paid; enrollment awaits verified consent.' : `Payment actions remain disabled until verified consent is complete${readiness?.missing_types?.length ? `: ${readiness.missing_types.map(formatLabel).join(', ')}` : '.'}`}</p>}
         {paymentLink && canCollectPayment && !mutation && <div className="workspace-payment-link"><a href={paymentLink} target="_blank" rel="noreferrer">Open Payment Link <ExternalLink size={13} /></a><button type="button" onClick={async () => { setError(''); setSuccess(''); try { await navigator.clipboard.writeText(paymentLink); setSuccess('Payment link copied') } catch { setError('Unable to copy the payment link. Use Open Payment Link, then copy its address.') } }}><Copy size={13} /> Copy Link</button></div>}

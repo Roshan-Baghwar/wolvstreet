@@ -41,13 +41,14 @@ def create_payment_link_for_enrollment(
 
     enrollment = lock_enrollment(session, enrollment_id)
     require_lab_finance_supported(session, enrollment)
-    require_unpaid_course(session, enrollment)
-
     if enrollment is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Enrollment not found.",
         )
+    if is_academy(session, enrollment) and enrollment.status == EnrollmentStatus.PENDING:
+        raise HTTPException(409, {"reason_code": "academy_billing_order_required", "message": "Create the Razorpay link from an Academy course-fee billing order."})
+    require_unpaid_course(session, enrollment)
 
     if enrollment.status in {
         EnrollmentStatus.COMPLETED,

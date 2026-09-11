@@ -66,7 +66,7 @@ class BillingOrderResponse(BaseModel):
     cancelled_at: datetime | None = None
     provider_link_id: str | None = None
     reconciliation_reason: str | None = None
-    created_by_admin_id: uuid.UUID
+    created_by_admin_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
     payment: BillingOrderPaymentResponse | None = None

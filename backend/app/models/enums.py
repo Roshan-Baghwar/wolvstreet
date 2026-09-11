@@ -130,6 +130,7 @@ class SubscriptionStatus(str, Enum):
 
 
 class BillingOrderPurpose(str, Enum):
+    ACADEMY_COURSE_FEE = "academy_course_fee"
     LAB_INITIAL_MEMBERSHIP = "lab_initial_membership"
     LAB_MEMBERSHIP_RENEWAL = "lab_membership_renewal"
 
