@@ -22,8 +22,10 @@ test('workspace renders lifecycle, review, resubmission, and safe legacy guidanc
 
 test('workspace handles missing templates and explicit accessible status text', () => {
   assert.ok(source.includes('No published template is available.'))
-  assert.ok(source.includes('No published consent templates are available.'))
-  assert.match(source, /!templateError && templates\.length === 0/)
+  assert.ok(source.includes('Missing published templates:'))
+  assert.match(source, /missingTemplateTypes\.length > 0/)
+  assert.match(source, /Manage consent templates/)
+  assert.match(source, /\/admin\/consent-templates\?returnTo=/)
   assert.match(source, /templateError && <p[^>]+role="alert"/)
   assert.match(source, /disabled=\{Boolean\(mutation\) \|\| !template\}/)
   assert.match(source, /role="alert"/)

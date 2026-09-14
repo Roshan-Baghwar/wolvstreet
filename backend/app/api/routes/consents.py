@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import case
+from sqlalchemy import case, text
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
@@ -31,22 +31,26 @@ def _audit(session, consent, event_type, actor=None, previous=None, new=None, me
 
 def _template(session, template_id):
     row = session.get(ConsentTemplateVersion, template_id)
-    if row is None: raise HTTPException(404, "Consent template version not found.")
+    if row is None: raise _template_error(404, "consent_template_not_found", "Consent template version not found.")
     return row
+
+
+def _template_error(status_code: int, reason_code: str, message: str) -> HTTPException:
+    return HTTPException(status_code, {"reason_code": reason_code, "message": message})
 
 
 @template_router.post("", response_model=ConsentTemplateResponse, status_code=201)
 def create_template_draft(document_type: ConsentDocumentType = Form(...), title: str = Form(...), version: str = Form(...), document: UploadFile = File(...), effective_date: datetime | None = Form(default=None), session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
-    if document_type == ConsentDocumentType.EVALUATION_TERMS: raise HTTPException(409, "Evaluation Terms is deprecated and cannot be used for new templates.")
-    if document.content_type != "application/pdf" or not title.strip() or not version.strip(): raise HTTPException(422, "Title, version, and PDF content are required.")
+    if document_type == ConsentDocumentType.EVALUATION_TERMS: raise _template_error(409, "historical_template_type", "Evaluation Terms is deprecated and cannot be used for new templates.")
+    if document.content_type != "application/pdf" or not title.strip() or not version.strip(): raise _template_error(422, "invalid_template_draft", "Title, version, and PDF content are required.")
     template_id = uuid.uuid4(); key = f"templates/{document_type.value}/{template_id}/template.pdf"
     try: stored = storage.save_pdf(key, document.file, get_settings().MAX_CONSENT_UPLOAD_BYTES)
-    except ConsentDocumentTooLarge as exc: raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, str(exc)) from exc
-    except InvalidConsentDocument as exc: raise HTTPException(415, str(exc)) from exc
+    except ConsentDocumentTooLarge as exc: raise _template_error(status.HTTP_413_CONTENT_TOO_LARGE, "template_file_too_large", str(exc)) from exc
+    except InvalidConsentDocument as exc: raise _template_error(415, "invalid_template_pdf", str(exc)) from exc
     row = ConsentTemplateVersion(id=template_id, document_type=document_type, title=title.strip(), version=version.strip(), effective_date=effective_date, storage_key=key, original_name=sanitize_filename(document.filename), content_type="application/pdf", size_bytes=stored.size_bytes, sha256=stored.sha256, created_by_admin_id=admin.id)
     session.add(row)
     try: session.commit()
-    except IntegrityError as exc: session.rollback(); storage.delete(key); raise HTTPException(409, "This template version already exists.") from exc
+    except IntegrityError as exc: session.rollback(); storage.delete(key); raise _template_error(409, "template_version_conflict", "This template version already exists.") from exc
     except Exception: session.rollback(); storage.delete(key); raise
     session.refresh(row); return row
 
@@ -64,35 +68,46 @@ def get_template(template_id: UUID, session: Session = Depends(get_session), _ad
 
 
 @template_router.post("/{template_id}/publish", response_model=ConsentTemplateResponse)
-def publish_template(template_id: UUID, session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin)):
+def publish_template(template_id: UUID, expected_published_id: str | None = Query(default=None), session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
     row = session.exec(select(ConsentTemplateVersion).where(ConsentTemplateVersion.id == template_id).with_for_update()).first()
-    if row is None: raise HTTPException(404, "Consent template version not found.")
-    if row.document_type == ConsentDocumentType.EVALUATION_TERMS: raise HTTPException(409, "Evaluation Terms is deprecated and cannot be published for new use.")
-    if row.status != ConsentTemplateStatus.DRAFT: raise HTTPException(409, "Only a draft template can be published.")
-    if not row.storage_key or not row.sha256: raise HTTPException(409, "Template content is not available.")
+    if row is None: raise _template_error(404, "consent_template_not_found", "Consent template version not found.")
+    if row.document_type == ConsentDocumentType.EVALUATION_TERMS: raise _template_error(409, "historical_template_type", "Evaluation Terms is deprecated and cannot be published for new use.")
+    if row.status != ConsentTemplateStatus.DRAFT: raise _template_error(409, "template_not_draft", "Only a draft template can be published.")
+    if not row.storage_key or not row.sha256: raise _template_error(409, "template_artifact_missing", "Template content is not available.")
+    try: actual = storage.checksum(row.storage_key)
+    except (FileNotFoundError, InvalidStorageKey) as exc: raise _template_error(409, "template_artifact_missing", "Stored template content is not available.") from exc
+    if actual != row.sha256: raise _template_error(409, "template_integrity_failed", "Stored template content failed its integrity check.")
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:document_type))"), {"document_type": f"consent-template:{row.document_type.value}"})
     current = session.exec(select(ConsentTemplateVersion).where(ConsentTemplateVersion.document_type == row.document_type, ConsentTemplateVersion.status == ConsentTemplateStatus.PUBLISHED).with_for_update()).first(); now = utc_now_naive()
+    if expected_published_id is not None:
+        try: expected = None if expected_published_id == "none" else UUID(expected_published_id)
+        except ValueError as exc: raise _template_error(422, "invalid_publication_precondition", "The expected published template reference is invalid.") from exc
+        if (current.id if current else None) != expected:
+            raise _template_error(409, "template_publication_conflict", "The published version changed. Refresh before publishing this draft.")
     if current: current.status = ConsentTemplateStatus.RETIRED; current.retired_by_admin_id = admin.id; current.retired_at = now; session.add(current); session.flush()
     row.status = ConsentTemplateStatus.PUBLISHED; row.published_by_admin_id = admin.id; row.published_at = now; session.add(row)
     try: session.commit()
-    except IntegrityError as exc: session.rollback(); raise HTTPException(409, "Another template is already published for this document type.") from exc
+    except IntegrityError as exc: session.rollback(); raise _template_error(409, "template_publication_conflict", "Another template is already published for this document type.") from exc
     session.refresh(row); return row
 
 
 @template_router.post("/{template_id}/retire", response_model=ConsentTemplateResponse)
 def retire_template(template_id: UUID, session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin)):
-    row = _template(session, template_id)
-    if row.status != ConsentTemplateStatus.PUBLISHED: raise HTTPException(409, "Only a published template can be retired.")
+    row = session.exec(select(ConsentTemplateVersion).where(ConsentTemplateVersion.id == template_id).with_for_update()).first()
+    if row is None: raise _template_error(404, "consent_template_not_found", "Consent template version not found.")
+    if row.status != ConsentTemplateStatus.PUBLISHED: raise _template_error(409, "template_not_published", "Only a published template can be retired.")
     row.status = ConsentTemplateStatus.RETIRED; row.retired_by_admin_id = admin.id; row.retired_at = utc_now_naive(); session.add(row); session.commit(); session.refresh(row); return row
 
 
 @template_router.get("/{template_id}/document")
 def get_template_document(template_id: UUID, session: Session = Depends(get_session), _admin: AdminUser = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
     row = _template(session, template_id)
-    if row.status == ConsentTemplateStatus.DRAFT or not row.storage_key: raise HTTPException(409, "Only published or retired template content is available.")
+    if not row.storage_key: raise _template_error(409, "template_artifact_missing", "Template content is not available.")
     try: actual = storage.checksum(row.storage_key)
-    except (FileNotFoundError, InvalidStorageKey) as exc: raise HTTPException(404, "Stored template document is not available.") from exc
-    if row.sha256 is None or actual != row.sha256: raise HTTPException(409, "Stored template document integrity could not be verified.")
-    return StreamingResponse(iter_file(storage.open(row.storage_key)), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{sanitize_filename(row.original_name)}"', "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
+    except (FileNotFoundError, InvalidStorageKey) as exc: raise _template_error(404, "template_artifact_missing", "Stored template document is not available.") from exc
+    if row.sha256 is None or actual != row.sha256: raise _template_error(409, "template_integrity_failed", "Stored template document integrity could not be verified.")
+    return StreamingResponse(iter_file(storage.open(row.storage_key)), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{sanitize_filename(row.original_name)}"', "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
 
 
 @router.post("/{enrollment_id}/consents", status_code=410, deprecated=True)
