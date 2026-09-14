@@ -6,6 +6,7 @@ import Leads from '../pages/admin/Leads'
 import Cohorts from '../pages/admin/Cohorts'
 import Products from '../pages/admin/Products'
 import Enrollments from '../pages/admin/Enrollments'
+import ConsentTemplates from '../pages/admin/ConsentTemplates'
 import OperationsOverview from '../pages/admin/OperationsOverview'
 import Sessions from '../pages/admin/Sessions'
 import SessionDetails from '../pages/admin/SessionDetails'
@@ -61,6 +62,7 @@ function AppRouter() {
           <Route path="cohorts" element={<Cohorts />} />
           <Route path="products" element={<Products />} />
           <Route path="enrollments" element={<Enrollments />} />
+          <Route path="consent-templates" element={<ConsentTemplates />} />
           <Route path="evaluations" element={<Evaluations />} />
           <Route path="enrollments/:enrollmentId/evaluation" element={<EvaluationLifecycle />} />
           <Route path="operations" element={<OperationsOverview />} />

@@ -50,6 +50,11 @@ const navigationGroups = [
         path: '/admin/enrollments',
         icon: FileCheck2,
       },
+      {
+        label: 'Consent Templates',
+        path: '/admin/consent-templates',
+        icon: FileCheck2,
+      },
     ],
   },
   {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, Copy, ExternalLink, GraduationCap, Plus, RefreshCw } from 'lucide-react'
+import { Link, useLocation } from 'react-router-dom'
 import { getCohorts } from '../../api/cohorts'
 import { getConsentDocument, getConsentTemplateDocument, getEnrollmentConsents, getPublishedConsentTemplates, rejectConsent, uploadConsentDocument, verifyConsent } from '../../api/consents'
 import { completeAcademyEnrollment, createEnrollment, getAcademyLifecycle, getEnrollmentReadiness, getStudentEnrollments, reconcileAcademyLegacyTerm, reconcileAcademyLifecycle, withdrawAcademyEnrollment } from '../../api/enrollments'
@@ -8,6 +9,7 @@ import { getProducts } from '../../api/products'
 import { getLabEligibility } from '../../api/students'
 import { createInitialLabOrder, createLabPaymentLink, createLabRenewalOrder, getLabMembership, reconcileLabMemberships, recordLabManualSettlement, scheduleLabCancellation, undoLabCancellation } from '../../api/labMemberships'
 import { createAcademyBillingLink, createAcademyBillingOrder, getAcademyBilling, settleAcademyBillingManually } from '../../api/academyBilling'
+import { downloadBlob } from '../../utils/download'
 import './StudentEnrollmentWorkspace.css'
 
 function formatDate(value) {
@@ -179,6 +181,7 @@ function AcademyBillingPanel({ enrollment, onRefreshEnrollments }) {
 }
 
 function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEnrollments }) {
+  const location = useLocation()
   const isLab = productType === 'lab'
   const isSupported = isLab || productType === 'academy'
   const requiredConsents = isLab ? LAB_REQUIRED_CONSENTS : REQUIRED_CONSENTS
@@ -215,6 +218,7 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
   }, [enrollment.id])
 
   const templateByType = new Map(templates.filter((template) => template.status === 'published').map((template) => [template.document_type, template]))
+  const missingTemplateTypes = requiredConsents.filter(({ type }) => !templateByType.has(type))
   const missingCount = readiness?.missing_types?.length ?? requiredConsents.length
   const allConsentsComplete = readiness?.consent_complete === true
   const isReadOnly = ['completed', 'withdrawn'].includes(enrollment.status)
@@ -249,9 +253,13 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
   }
 
   async function handleViewTemplate(template) {
-    const viewer = window.open('', '_blank'); if (viewer) viewer.opener = null
-    try { const blob = await getConsentTemplateDocument(template.id); const url = URL.createObjectURL(blob); if (viewer) viewer.location.href = url; else throw new Error('The browser blocked the template viewer.'); window.setTimeout(() => URL.revokeObjectURL(url), 60000) }
-    catch (requestError) { viewer?.close(); setError(requestError.message || 'Unable to open the consent template.') }
+    if (viewingConsentId) return
+    setViewingConsentId(`template:${template.id}`)
+    try {
+      const blob = await getConsentTemplateDocument(template.id)
+      downloadBlob(blob, template.original_name || `${template.document_type}-${template.version}.pdf`)
+    } catch (requestError) { setError(requestError.message || 'Unable to download the consent template.') }
+    finally { setViewingConsentId('') }
   }
 
   async function handleVerify(consent) {
@@ -288,7 +296,7 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
       <section className="workspace-consents">
         <div className="workspace-section-heading"><div><span>REQUIREMENTS</span><h4>Legal Consents</h4></div><strong className={allConsentsComplete ? 'ready' : ''}>{allConsentsComplete ? 'Complete' : `${missingCount} missing`}</strong></div>
         {templateError && <p className="workspace-note warning" role="alert">{templateError}</p>}
-        {!templateError && templates.length === 0 && <p className="workspace-note warning" role="status">No published consent templates are available. Legally approved templates must be published before signed PDF uploads can begin.</p>}
+        {!templateError && missingTemplateTypes.length > 0 && <p className="workspace-note warning" role="status">Missing published templates: {missingTemplateTypes.map(({ label }) => label).join(', ')}. Signed PDF uploads remain blocked. <Link to={`/admin/consent-templates?returnTo=${encodeURIComponent(location.pathname + location.search)}`}>Manage consent templates</Link>.</p>}
         {readiness?.paid_awaiting_consent && <p className="workspace-note warning">Payment is recorded as paid. Enrollment is awaiting verified consent.</p>}
         {readiness?.consent_complete_awaiting_payment && <p className="workspace-note complete"><Check size={14} /> Consent is complete. Enrollment is awaiting payment.</p>}
         <div className="workspace-consent-list">{requiredConsents.map(({ type, label }) => {
@@ -303,7 +311,7 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
             <span className={complete ? 'consent-check signed' : 'consent-check'}>{complete ? <Check size={14} /> : '!'}</span>
             <div><strong>{label}</strong><span>{state}{consent ? ` · ${formatDate(consent.signed_at)}${consent.document_original_name ? ` · ${consent.document_original_name}` : ''}` : ''}</span><span>{template ? `${template.title} · Version ${template.version}` : 'No published template is available.'}</span>{consent?.rejection_reason && <span role="alert">Reason: {consent.rejection_reason}</span>}{compatibleLegacy && !consent?.has_stored_document && <span>Legacy evidence requires migration or review; no external link is opened.</span>}{history.length > 0 && <span>History: {history.map((item) => formatLabel(item.status)).join(', ')}</span>}</div>
             <div className="workspace-consent-actions">
-              {template && <button type="button" onClick={() => handleViewTemplate(template)} disabled={Boolean(mutation)}>View template <ExternalLink size={12} /></button>}
+              {template && <button type="button" onClick={() => handleViewTemplate(template)} disabled={Boolean(mutation) || Boolean(viewingConsentId)}>{viewingConsentId === `template:${template.id}` ? 'Downloading…' : 'Download template'} <ExternalLink size={12} /></button>}
               {consent?.has_stored_document && <button type="button" onClick={() => handleViewDocument(consent)} disabled={Boolean(viewingConsentId)}>{viewingConsentId === consent.id ? 'Opening...' : compatibleLegacy ? 'View reconciled evidence' : 'View signed PDF'} <ExternalLink size={12} /></button>}
               {consent?.status === 'pending_verification' && <><button type="button" onClick={() => handleVerify(consent)} disabled={Boolean(mutation)}>Verify</button><button type="button" onClick={() => { setRejectingConsentId(consent.id); setRejectionReason(''); setError('') }} disabled={Boolean(mutation)}>Reject</button></>}
               {!isReadOnly && (!consent || ['rejected', 'superseded'].includes(consent.status)) && <button type="button" onClick={() => { setRecordingType(type); setDocumentFile(null); setError('') }} disabled={Boolean(mutation) || !template}>{consent ? 'Upload correction' : 'Upload signed PDF'}</button>}

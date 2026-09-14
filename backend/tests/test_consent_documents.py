@@ -17,7 +17,7 @@ from app.api.routes.consents import get_consent_document_storage
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models import AdminUser, ConsentArtifact, LegalConsent, Enrollment
+from app.models import AdminUser, ConsentArtifact, ConsentTemplateVersion, LegalConsent, Enrollment
 from app.models.enums import ConsentDocumentType, ConsentIntegrityStatus, EnrollmentStatus
 from app.services.consent_reconciliation import reconcile_consent_storage
 from app.services.consent_storage import InvalidStorageKey, LocalConsentDocumentStorage
@@ -220,6 +220,86 @@ def test_template_lifecycle_is_versioned_and_published_content_is_immutable(clie
     assert client.get(f"/api/v1/consent-templates/{first.json()['id']}/document", headers=headers).content == PDF_BYTES
 
 
+@pytest.mark.parametrize("document_type", [
+    "enrollment_agreement", "risk_disclosure", "programme_policies",
+    "lab_membership_agreement", "lab_risk_acknowledgement",
+])
+def test_every_current_template_type_can_be_created_as_a_draft(client, headers, document_type):
+    response = client.post(
+        "/api/v1/consent-templates", headers=headers,
+        data={"document_type": document_type, "title": f"Synthetic {document_type}", "version": "draft-1"},
+        files={"document": ("synthetic-template.pdf", PDF_BYTES, "application/pdf")},
+    )
+    assert response.status_code == 201
+    assert response.json()["document_type"] == document_type
+    assert response.json()["status"] == "draft"
+    assert "storage_key" not in response.json()
+
+
+def test_template_download_is_authenticated_attachment_and_available_for_legal_review(client, headers):
+    draft = client.post(
+        "/api/v1/consent-templates", headers=headers,
+        data={"document_type": "risk_disclosure", "title": "Synthetic risk", "version": "review-1"},
+        files={"document": ("../../risk review.pdf", PDF_BYTES, "application/pdf")},
+    ).json()
+    response = client.get(f"/api/v1/consent-templates/{draft['id']}/document", headers=headers)
+    assert response.status_code == 200 and response.content == PDF_BYTES
+    assert response.headers["content-disposition"] == 'attachment; filename="risk review.pdf"'
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert client.get(f"/api/v1/consent-templates/{draft['id']}/document").status_code == 401
+
+
+def test_publication_precondition_rejects_stale_admin_state(client, headers):
+    def create(version):
+        return client.post(
+            "/api/v1/consent-templates", headers=headers,
+            data={"document_type": "risk_disclosure", "title": "Synthetic risk", "version": version},
+            files={"document": ("risk.pdf", PDF_BYTES, "application/pdf")},
+        ).json()
+
+    first, second = create("precondition-1"), create("precondition-2")
+    published = client.post(f"/api/v1/consent-templates/{first['id']}/publish?expected_published_id=none", headers=headers)
+    assert published.status_code == 200
+    stale = client.post(f"/api/v1/consent-templates/{second['id']}/publish?expected_published_id=none", headers=headers)
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["reason_code"] == "template_publication_conflict"
+    replacement = client.post(f"/api/v1/consent-templates/{second['id']}/publish?expected_published_id={first['id']}", headers=headers)
+    assert replacement.status_code == 200
+    assert client.get(f"/api/v1/consent-templates/{first['id']}", headers=headers).json()["status"] == "retired"
+
+
+def test_template_missing_and_tampered_artifacts_block_download_and_publication(client, headers, database):
+    def create(version):
+        return client.post(
+            "/api/v1/consent-templates", headers=headers,
+            data={"document_type": "risk_disclosure", "title": "Synthetic risk", "version": version},
+            files={"document": ("risk.pdf", PDF_BYTES, "application/pdf")},
+        ).json()
+
+    missing = create("missing-1")
+    with Session(engine) as session:
+        row = session.get(ConsentTemplateVersion, UUID(missing["id"]))
+        database.delete(row.storage_key)
+    download = client.get(f"/api/v1/consent-templates/{missing['id']}/document", headers=headers)
+    publish = client.post(f"/api/v1/consent-templates/{missing['id']}/publish", headers=headers)
+    assert download.status_code == 404
+    assert download.json()["detail"]["reason_code"] == "template_artifact_missing"
+    assert publish.status_code == 409
+    assert publish.json()["detail"]["reason_code"] == "template_artifact_missing"
+
+    tampered = create("tampered-1")
+    with Session(engine) as session:
+        row = session.get(ConsentTemplateVersion, UUID(tampered["id"]))
+        database._resolve(row.storage_key).write_bytes(PDF_BYTES + b"tampered")
+    download = client.get(f"/api/v1/consent-templates/{tampered['id']}/document", headers=headers)
+    publish = client.post(f"/api/v1/consent-templates/{tampered['id']}/publish", headers=headers)
+    assert download.status_code == 409
+    assert download.json()["detail"]["reason_code"] == "template_integrity_failed"
+    assert publish.status_code == 409
+    assert publish.json()["detail"]["reason_code"] == "template_integrity_failed"
+
+
 def test_programme_policies_replaces_evaluation_terms_for_new_operations(client, headers, enrollment):
     draft = client.post("/api/v1/consent-templates", headers=headers, data={"document_type": "programme_policies", "title": "Programme Policies & Code of Conduct", "version": "2026.1"}, files={"document": ("policies.pdf", PDF_BYTES, "application/pdf")})
     assert draft.status_code == 201
@@ -230,6 +310,7 @@ def test_programme_policies_replaces_evaluation_terms_for_new_operations(client,
 
     obsolete = client.post("/api/v1/consent-templates", headers=headers, data={"document_type": "evaluation_terms", "title": "Evaluation Terms", "version": "new"}, files={"document": ("terms.pdf", PDF_BYTES, "application/pdf")})
     assert obsolete.status_code == 409
+    assert obsolete.json()["detail"]["reason_code"] == "historical_template_type"
     rejected_upload = client.post(f"/api/v1/enrollments/{enrollment['id']}/consents/upload", headers=headers, data={"document_type": "evaluation_terms", "template_version_id": published.json()["id"]}, files={"document": ("terms.pdf", PDF_BYTES, "application/pdf")})
     assert rejected_upload.status_code == 409
 
