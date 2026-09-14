@@ -13,7 +13,8 @@ from app.models.enums import ConsentStatus, EnrollmentStatus, PaymentStatus
 from app.services.enrollment_guards import lock_enrollment
 from app.models.enums import ProductType, BillingCycle
 from app.services.lab_eligibility import evaluate_lab_eligibility
-from app.core.lab_policy import LAB_LAUNCH_PRICE, LAB_BILLING_UNAVAILABLE
+from app.core.lab_policy import LAB_LAUNCH_PRICE
+from app.core.product_operations import ProductOperation, require_operation
 from app.services.consent import REQUIRED_CONSENT_TYPES
 from app.services.consent import LAB_REQUIRED_CONSENT_TYPES
 from app.schemas.enrollment import (
@@ -28,7 +29,7 @@ from app.schemas.enrollment import (
     EnrollmentReadinessResponse,
     EnrollmentStatusUpdateRequest,
 )
-from app.services.enrollment_activation import activate_if_eligible, enrollment_readiness
+from app.services.enrollment_activation import enrollment_readiness
 
 router = APIRouter(prefix="/enrollments", tags=["enrollments"])
 
@@ -154,6 +155,8 @@ def create_enrollment(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Product not found.",
         )
+
+    require_operation(product.type, ProductOperation.ENROLLMENT)
 
     if product.type == ProductType.ACADEMY and (product.billing_cycle != BillingCycle.ONE_TIME or product.duration_months != 3):
         raise HTTPException(409, "This legacy Academy configuration is unsupported for new enrollment.")
@@ -283,31 +286,10 @@ def update_enrollment_status(
 
     enrollment = lock_enrollment(session, enrollment_id)
     product = session.get(Product, enrollment.product_id)
-    if product.type == ProductType.LAB:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=LAB_BILLING_UNAVAILABLE)
-    if payload.status == EnrollmentStatus.ACTIVE:
-        readiness = activate_if_eligible(session, enrollment_id, actor_admin_id=_admin.id if _admin else None)
-        if readiness.enrollment_status != EnrollmentStatus.ACTIVE:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "message": "Enrollment cannot be activated until payment and consent requirements are complete.",
-                    "activation_state": readiness.activation_state,
-                    "missing_consent_types": [item.value for item in readiness.missing_types],
-                },
-            )
-        session.commit()
-        enrollment = session.get(Enrollment, enrollment_id)
-        return enrollment
-    if product.type == ProductType.ACADEMY:
+    if product is None:
         raise HTTPException(409, {
-            "reason_code": "academy_invalid_transition",
-            "message": "Use the guarded Academy completion or withdrawal action.",
+            "reason_code": "unsupported_product_operation",
+            "message": "The enrollment product is unavailable.",
         })
-    enrollment.status = payload.status
-
-    session.add(enrollment)
-    session.commit()
-    session.refresh(enrollment)
-
-    return enrollment
+    require_operation(product.type, ProductOperation.GENERIC_ENROLLMENT_STATUS)
+    raise AssertionError("Every current product uses an authoritative lifecycle service.")

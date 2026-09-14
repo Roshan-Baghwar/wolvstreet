@@ -3,7 +3,7 @@ import { Check, Copy, ExternalLink, GraduationCap, Plus, RefreshCw } from 'lucid
 import { getCohorts } from '../../api/cohorts'
 import { getConsentDocument, getConsentTemplateDocument, getEnrollmentConsents, getPublishedConsentTemplates, rejectConsent, uploadConsentDocument, verifyConsent } from '../../api/consents'
 import { completeAcademyEnrollment, createEnrollment, getAcademyLifecycle, getEnrollmentReadiness, getStudentEnrollments, reconcileAcademyLegacyTerm, reconcileAcademyLifecycle, withdrawAcademyEnrollment } from '../../api/enrollments'
-import { createManualPayment, createPaymentLink, getEnrollmentPayments, updatePaymentStatus } from '../../api/payments'
+import { getEnrollmentPayments } from '../../api/payments'
 import { getProducts } from '../../api/products'
 import { getLabEligibility } from '../../api/students'
 import { createInitialLabOrder, createLabPaymentLink, createLabRenewalOrder, getLabMembership, reconcileLabMemberships, recordLabManualSettlement, scheduleLabCancellation, undoLabCancellation } from '../../api/labMemberships'
@@ -180,6 +180,7 @@ function AcademyBillingPanel({ enrollment, onRefreshEnrollments }) {
 
 function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEnrollments }) {
   const isLab = productType === 'lab'
+  const isSupported = isLab || productType === 'academy'
   const requiredConsents = isLab ? LAB_REQUIRED_CONSENTS : REQUIRED_CONSENTS
   const [consents, setConsents] = useState([])
   const [payments, setPayments] = useState([])
@@ -190,10 +191,6 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
   const [documentFile, setDocumentFile] = useState(null)
   const [viewingConsentId, setViewingConsentId] = useState('')
   const [mutation, setMutation] = useState('')
-  const [payingPaymentId, setPayingPaymentId] = useState('')
-  const [paymentReference, setPaymentReference] = useState('')
-  const [paymentLink, setPaymentLink] = useState('')
-  const [paymentStateKnown, setPaymentStateKnown] = useState(false)
   const [templates, setTemplates] = useState([])
   const [readiness, setReadiness] = useState(null)
   const [templateError, setTemplateError] = useState('')
@@ -208,22 +205,10 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
     return readinessData
   }
 
-  async function refreshPayments() {
-    setPaymentLink(''); setPaymentStateKnown(false)
-    const [rows, readinessData] = await Promise.all([getEnrollmentPayments(enrollment.id), getEnrollmentReadiness(enrollment.id), onRefreshEnrollments()])
-    setPayments(rows); setReadiness(readinessData); setPaymentStateKnown(true)
-  }
-  async function handleRefreshPayments() {
-    if (mutation) return
-    setMutation('refresh'); setError(''); setSuccess('')
-    try { await refreshPayments() } catch (e) { setError(e.message || 'Unable to refresh payments.') }
-    finally { setMutation('') }
-  }
-
   useEffect(() => {
     let current = true
     Promise.all([getEnrollmentConsents(enrollment.id), getEnrollmentPayments(enrollment.id), getPublishedConsentTemplates(), getEnrollmentReadiness(enrollment.id)])
-      .then(([consentData, paymentData, templateData, readinessData]) => { if (current) { setConsents(consentData); setPayments(paymentData); setTemplates(templateData); setReadiness(readinessData); setPaymentStateKnown(true) } })
+      .then(([consentData, paymentData, templateData, readinessData]) => { if (current) { setConsents(consentData); setPayments(paymentData); setTemplates(templateData); setReadiness(readinessData) } })
       .catch((requestError) => { if (current) { setError(requestError.message || 'Unable to load consent and payment details.'); setTemplateError('Published templates could not be loaded.') } })
       .finally(() => { if (current) setIsLoading(false) })
     return () => { current = false }
@@ -232,11 +217,7 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
   const templateByType = new Map(templates.filter((template) => template.status === 'published').map((template) => [template.document_type, template]))
   const missingCount = readiness?.missing_types?.length ?? requiredConsents.length
   const allConsentsComplete = readiness?.consent_complete === true
-  const hasPaidPayment = payments.some((payment) => payment.status === 'paid')
   const isReadOnly = ['completed', 'withdrawn'].includes(enrollment.status)
-  const canCollectPayment = paymentStateKnown && readiness?.payment_actions_allowed === true && !hasPaidPayment && !isReadOnly
-  const pendingManual = payments.some(p => p.status === 'pending' && p.source === 'manual')
-  const pendingGateway = payments.some(p => p.status === 'pending' && p.source === 'gateway_link')
 
   async function handleRecordConsent(event) {
     event.preventDefault()
@@ -292,64 +273,17 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
     finally { setMutation('') }
   }
 
-  async function handleCreateManualPayment() {
-    if (mutation || !canCollectPayment) return
-    setError(''); setSuccess(''); setMutation('manual')
-    try {
-      await createManualPayment(enrollment.id, { amount: enrollment.fee_amount, gateway_ref: null })
-      await refreshPayments()
-      setSuccess('Manual payment created. Status: Pending.')
-    } catch (requestError) { setPaymentLink(''); try { await refreshPayments() } catch { setPaymentStateKnown(false) }; setError(requestError.message || 'Unable to create payment.') }
-    finally { setMutation('') }
-  }
-
-  async function handleMarkPaid(paymentId) {
-    if (mutation) return
-    setError(''); setSuccess(''); setMutation(`paid:${paymentId}`)
-    try {
-      await updatePaymentStatus(paymentId, { status: 'paid', gateway_ref: paymentReference.trim() || null })
-      await refreshPayments()
-      setPayingPaymentId(''); setPaymentReference('')
-      setSuccess('Payment marked as paid. Enrollment status refreshed.')
-    } catch (requestError) { setPaymentLink(''); try { await refreshPayments() } catch { setPaymentStateKnown(false) }; setError(requestError.message || 'Unable to mark payment as paid.') }
-    finally { setMutation('') }
-  }
-
-  async function handleMarkFailed(paymentId) {
-    if (mutation || !window.confirm('Mark this manual attempt Failed only if no payment was collected. This allows a new collection attempt.')) return
-    setError(''); setSuccess(''); setMutation(`failed:${paymentId}`)
-    try {
-      await updatePaymentStatus(paymentId, { status: 'failed' })
-      await refreshPayments()
-      setPayingPaymentId(''); setPaymentReference('')
-      setSuccess('Manual attempt marked Failed. You can create a new payment attempt.')
-    } catch (requestError) {
-      setPaymentLink('')
-      try { await refreshPayments() } catch { setPaymentStateKnown(false) }
-      setError(requestError.message || 'Unable to update payment.')
-    } finally { setMutation('') }
-  }
-
-  async function handleCreateLink() {
-    if (mutation || !canCollectPayment) return
-    setError(''); setSuccess(''); setMutation('link')
-    try {
-      const link = await createPaymentLink(enrollment.id)
-      await refreshPayments()
-      const rows = await getEnrollmentPayments(enrollment.id)
-      setPayments(rows)
-      if (!rows.some(p => p.status === 'paid')) setPaymentLink(link.payment_link_url)
-      setSuccess(rows.some(p => p.status === 'paid') ? 'Course payment received. Payment state refreshed.' : 'Existing payment link retrieved or created. Payment remains Pending.')
-    } catch (requestError) { setPaymentLink(''); try { await refreshPayments() } catch { setPaymentStateKnown(false) }; setError(requestError.message || 'Unable to create payment link.') }
-    finally { setMutation('') }
-  }
-
   if (isLoading) return <div className="workspace-loading" role="status">Loading consent and payment details...</div>
+  if (!isSupported) return <section className="workspace-payments" aria-label="Unsupported product history">
+    <div className="workspace-section-heading"><div><span>PLANNED PRODUCT</span><h4>{productType === 'wolvs_floor' ? 'WOLVS Floor is lead-only' : 'Unsupported product'}</h4></div></div>
+    <p className="workspace-note warning">Enrollment, billing, payment mutation, activation, and subscription actions are unavailable. Existing historical records remain visible and unchanged.</p>
+    <div className="workspace-payment-history">{payments.length === 0 ? <p>No historical payments recorded.</p> : payments.map((payment) => <article key={payment.id}><div><strong>{formatMoney(payment.amount)} <small>{payment.currency}</small></strong><span className={`workspace-payment-status ${payment.status}`}>{formatLabel(payment.status)}</span></div><p>{formatLabel(payment.source)} · read-only history</p></article>)}</div>
+  </section>
 
   return <div className="enrollment-operations">
     {error && <div className="workspace-alert error" role="alert">{error}</div>}
     {success && <div className="workspace-alert success" role="status">{success}</div>}
-    {!isLab && <AcademyTermPanel enrollment={enrollment} onRefreshEnrollments={onRefreshEnrollments} />}
+    {productType === 'academy' && <AcademyTermPanel enrollment={enrollment} onRefreshEnrollments={onRefreshEnrollments} />}
     <div className="operations-grid">
       <section className="workspace-consents">
         <div className="workspace-section-heading"><div><span>REQUIREMENTS</span><h4>Legal Consents</h4></div><strong className={allConsentsComplete ? 'ready' : ''}>{allConsentsComplete ? 'Complete' : `${missingCount} missing`}</strong></div>
@@ -386,24 +320,7 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
         </form>}
       </section>
 
-      {isLab ? <LabBillingPanel enrollment={enrollment} onRefreshEnrollments={onRefreshEnrollments} /> : productType === 'academy' ? <AcademyBillingPanel enrollment={enrollment} onRefreshEnrollments={onRefreshEnrollments} /> : null}
-      {!isLab && productType !== 'academy' && <section className="workspace-payments">
-        <div className="workspace-section-heading"><div><span>FINANCE</span><h4>Academy Course Payment</h4></div><button type="button" className="workspace-refresh-button" onClick={handleRefreshPayments} disabled={Boolean(mutation)}><RefreshCw size={14} className={mutation === 'refresh' ? 'is-spinning' : ''} aria-hidden="true" />{mutation === 'refresh' ? 'Refreshing…' : 'Refresh Payments'}</button></div>
-        {!canCollectPayment && !hasPaidPayment && !isReadOnly && <p className="workspace-note warning">{readiness?.paid_awaiting_consent ? 'Payment is paid; enrollment awaits verified consent.' : `Payment actions remain disabled until verified consent is complete${readiness?.missing_types?.length ? `: ${readiness.missing_types.map(formatLabel).join(', ')}` : '.'}`}</p>}
-        {paymentLink && canCollectPayment && !mutation && <div className="workspace-payment-link"><a href={paymentLink} target="_blank" rel="noreferrer">Open Payment Link <ExternalLink size={13} /></a><button type="button" onClick={async () => { setError(''); setSuccess(''); try { await navigator.clipboard.writeText(paymentLink); setSuccess('Payment link copied') } catch { setError('Unable to copy the payment link. Use Open Payment Link, then copy its address.') } }}><Copy size={13} /> Copy Link</button></div>}
-        <div className="workspace-payment-history">{payments.length === 0 ? <p>No payments recorded.</p> : payments.map((payment) => <article key={payment.id}>
-          <div><strong>{formatMoney(payment.amount)} <small>{payment.currency}</small></strong><span className={`workspace-payment-status ${payment.status}`}>{formatLabel(payment.status)}</span></div>
-          <p>{formatLabel(payment.source)}{payment.gateway_ref ? ` · Ref: ${payment.gateway_ref}` : ''}{payment.gateway_order_id ? ` · Order: ${payment.gateway_order_id}` : ''}</p>
-          {payment.source === 'gateway_link' && payment.status === 'pending' && !payment.gateway_order_id && <p className="workspace-note warning">Gateway outcome unknown. Reconcile payment reference {payment.id} before retrying.</p>}
-          {payment.consent_warning && <p className="workspace-note warning">Payment received before required consents were complete.</p>}
-            {payment.paid_at && <p>Paid {formatDate(payment.paid_at)}</p>}
-            {payment.status === 'pending' && payment.source === 'manual' && !isReadOnly && !hasPaidPayment && paymentStateKnown && <button type="button" onClick={() => handleMarkFailed(payment.id)} disabled={Boolean(mutation)}>Mark Failed</button>}
-          {payment.status === 'pending' && payment.source === 'manual' && allConsentsComplete && !hasPaidPayment && !isReadOnly && paymentStateKnown && !pendingGateway && (payingPaymentId === payment.id ? <div className="workspace-mark-paid"><label>Payment reference<input value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} placeholder="Optional receipt / UTR / reference" disabled={Boolean(mutation)} /></label><button type="button" onClick={() => handleMarkPaid(payment.id)} disabled={Boolean(mutation)}>{mutation === `paid:${payment.id}` ? 'Marking Paid...' : 'Confirm Paid'}</button><button type="button" onClick={() => { setPayingPaymentId(''); setPaymentReference('') }} disabled={Boolean(mutation)}>Cancel</button></div> : <button type="button" className="workspace-mark-button" onClick={() => setPayingPaymentId(payment.id)} disabled={Boolean(mutation)}>Mark as Paid</button>)}
-        </article>)}</div>
-        {canCollectPayment && <div className="workspace-payment-actions">{!pendingManual && !pendingGateway && <button type="button" onClick={handleCreateManualPayment} disabled={Boolean(mutation)}>{mutation === 'manual' ? 'Creating Payment...' : 'Create Manual Payment'}</button>}{!pendingManual && <button type="button" onClick={handleCreateLink} disabled={Boolean(mutation)}>{mutation === 'link' ? 'Creating Link...' : pendingGateway ? 'Retrieve Existing Link' : 'Create Payment Link'}</button>}</div>}
-        {hasPaidPayment && <p className="workspace-note complete"><Check size={14} /> Enrollment payment completed</p>}
-        {isReadOnly && <p className="workspace-note warning">This enrollment is read-only.</p>}
-      </section>}
+      {isLab ? <LabBillingPanel enrollment={enrollment} onRefreshEnrollments={onRefreshEnrollments} /> : <AcademyBillingPanel enrollment={enrollment} onRefreshEnrollments={onRefreshEnrollments} />}
     </div>
   </div>
 }

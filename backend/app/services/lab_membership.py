@@ -30,6 +30,7 @@ from app.models.enums import (
 from app.services.consent import LAB_REQUIRED_CONSENT_TYPES, get_missing_consents
 from app.services.enrollment_guards import lock_enrollment
 from app.services.lab_eligibility import evaluate_lab_eligibility
+from app.core.product_operations import require_billing_purpose
 
 
 def add_calendar_month(value: datetime) -> datetime:
@@ -104,6 +105,7 @@ def active_period(periods: list[MembershipPeriod], now: datetime) -> MembershipP
 
 def create_initial_order(session: Session, enrollment_id: UUID, admin_id: UUID) -> BillingOrder:
     enrollment, product = require_lab_enrollment(session, enrollment_id)
+    require_billing_purpose(product.type, BillingOrderPurpose.LAB_INITIAL_MEMBERSHIP)
     if enrollment.status in (EnrollmentStatus.COMPLETED, EnrollmentStatus.WITHDRAWN):
         raise HTTPException(409, "Historical or withdrawn Lab enrollment cannot start billing.")
     if not product.is_active:
@@ -144,7 +146,8 @@ def create_initial_order(session: Session, enrollment_id: UUID, admin_id: UUID) 
 
 def create_renewal_order(session: Session, enrollment_id: UUID, admin_id: UUID, now: datetime | None = None) -> BillingOrder:
     now = now or utc_now_naive()
-    enrollment, _product = require_lab_enrollment(session, enrollment_id)
+    enrollment, product = require_lab_enrollment(session, enrollment_id)
+    require_billing_purpose(product.type, BillingOrderPurpose.LAB_MEMBERSHIP_RENEWAL)
     if enrollment.status == EnrollmentStatus.WITHDRAWN:
         raise HTTPException(409, "Cancelled Lab membership cannot be renewed.")
     eligibility = evaluate_lab_eligibility(session, enrollment.student_id)
@@ -196,7 +199,8 @@ def _advance_membership_for_paid_order(session: Session, order: BillingOrder, se
     if existing_period:
         order.reconciliation_reason = None
         return existing_period
-    enrollment, _product = require_lab_enrollment(session, order.enrollment_id)
+    enrollment, product = require_lab_enrollment(session, order.enrollment_id)
+    require_billing_purpose(product.type, order.purpose)
     eligibility = evaluate_lab_eligibility(session, enrollment.student_id)
     missing = get_missing_consents(session, enrollment.id)
     if missing or not eligibility.eligible:
@@ -264,7 +268,8 @@ def settle_billing_order(
 ) -> tuple[BillingOrder, MembershipPeriod | None, bool]:
     settled_at = settled_at or utc_now_naive()
     order = lock_billing_order(session, order_id)
-    require_lab_enrollment(session, order.enrollment_id)
+    _enrollment, product = require_lab_enrollment(session, order.enrollment_id)
+    require_billing_purpose(product.type, order.purpose)
     if payment.billing_order_id != order.id or payment.enrollment_id != order.enrollment_id:
         raise HTTPException(409, "Payment does not belong to this billing order.")
     if payment.amount != order.amount or payment.currency.upper() != order.currency:

@@ -29,11 +29,15 @@ async function apiRequest(path, options = {}) {
 
   if (!response.ok) {
     let detail = 'Something went wrong.'
+    let reasonCode = ''
 
     try {
       const data = await response.json()
       if (typeof data.detail === 'string') detail = data.detail
-      else if (data.detail && typeof data.detail.message === 'string') detail = data.detail.message
+      else if (data.detail && typeof data.detail.message === 'string') {
+        detail = data.detail.message
+        reasonCode = typeof data.detail.reason_code === 'string' ? data.detail.reason_code : ''
+      }
       else if (Array.isArray(data.detail)) detail = data.detail.map(item => item.msg || 'Invalid input').join('; ')
     } catch {
       // Response wasn't JSON.
@@ -41,6 +45,7 @@ async function apiRequest(path, options = {}) {
 
     const error = new Error(detail)
     error.status = response.status
+    error.reasonCode = reasonCode
     throw error
   }
 

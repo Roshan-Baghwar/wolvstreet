@@ -72,131 +72,23 @@ def cycle_records(engine, ids, number=1, passed=False):
         return str(cycle.id), str(pre.id), str(fee.id)
 
 
-def test_manual_pending_reused_and_paid_obligation_closed(repair):
+def test_generic_academy_finance_is_closed_and_history_remains_readable(repair):
     c, engine, ids = repair
-    first = ordinary(c, ids); assert first.status_code == 201
-    assert ordinary(c, ids).json()['id'] == first.json()['id']
-    with Session(engine) as s:
-        second = Payment(enrollment_id=UUID(ids['enrollment']), amount=Decimal('100'))
-        s.add(second); s.commit(); second_id = str(second.id)
-    url = f"/api/v1/payments/{first.json()['id']}/status"
-    assert c.patch(url, json={'status': 'paid'}).status_code == 200
-    assert c.patch(url, json={'status': 'paid'}).status_code == 409
-    assert ordinary(c, ids).status_code == 409
-    assert c.post(f"/api/v1/enrollments/{ids['enrollment']}/payments/link").status_code == 409
-    assert c.patch(f'/api/v1/payments/{second_id}/status', json={'status':'paid'}).status_code == 409
-    assert c.post(f"/api/v1/enrollments/{ids['enrollment']}/evaluation-opportunities/1/payment").status_code == 410
-
-
-@pytest.mark.parametrize('historical', ['failed', 'refunded'])
-def test_failed_payment_history_allows_new_attempt(repair, historical):
-    c, engine, ids = repair
-    with Session(engine) as s:
-        s.add(Payment(enrollment_id=UUID(ids['enrollment']), amount=Decimal('100'), status=PaymentStatus(historical)));s.commit()
-    assert ordinary(c, ids).status_code == 201
-    assert len(c.get(f"/api/v1/enrollments/{ids['enrollment']}/payments").json()) == 2
-
-
-def test_gateway_reuse_and_manual_interlock(repair, monkeypatch):
-    c, engine, ids = repair
-    calls=[]
-    monkeypatch.setattr('app.api.routes.gateway.create_payment_link', lambda **kw: calls.append(kw) or {'id':'plink_test','short_url':'https://rzp.io/test'})
-    monkeypatch.setattr('app.api.routes.gateway.fetch_payment_link', lambda link_id: {'id':link_id,'status':'created','short_url':'https://rzp.io/test'})
-    url=f"/api/v1/enrollments/{ids['enrollment']}/payments/link"
-    first=c.post(url); assert first.status_code == 201
-    assert c.post(url).json()['payment_id'] == first.json()['payment_id']
-    assert len(calls)==1
-    assert ordinary(c, ids).status_code==409
-    with Session(engine) as s:
-        manual=Payment(enrollment_id=UUID(ids['enrollment']),amount=Decimal('100'));s.add(manual);s.commit();mid=str(manual.id)
-    assert c.patch(f'/api/v1/payments/{mid}/status',json={'status':'paid'}).status_code==409
-
-
-def test_incomplete_gateway_response_keeps_recoverable_id(repair, monkeypatch):
-    c, _, ids = repair
-    monkeypatch.setattr('app.api.routes.gateway.create_payment_link', lambda **kw: {'id':'plink_recover'})
-    monkeypatch.setattr('app.api.routes.gateway.fetch_payment_link', lambda link_id: {'id':link_id, 'status':'created', 'short_url':'https://rzp.io/recover'})
-    url = f"/api/v1/enrollments/{ids['enrollment']}/payments/link"
-    assert c.post(url).status_code == 502
-    recovered = c.post(url)
-    assert recovered.status_code == 201
-    assert recovered.json()['gateway_order_id'] == 'plink_recover'
-    assert len(c.get(f"/api/v1/enrollments/{ids['enrollment']}/payments").json()) == 1
-
-
-def test_manual_pending_blocks_gateway_until_failed(repair, monkeypatch):
-    c, _, ids=repair
-    manual=ordinary(c,ids).json()
-    url=f"/api/v1/enrollments/{ids['enrollment']}/payments/link"
-    assert c.post(url).status_code==409
-    assert c.patch(f"/api/v1/payments/{manual['id']}/status",json={'status':'failed'}).status_code==200
-    monkeypatch.setattr('app.api.routes.gateway.create_payment_link',lambda **kw:{'id':'plink_test','short_url':'https://rzp.io/test'})
-    assert c.post(url).status_code==201
-
-
-def test_unknown_gateway_outcome_blocks_retry(repair, monkeypatch):
-    c, _, ids=repair
-    def failure(**kw): raise TimeoutError()
-    monkeypatch.setattr('app.api.routes.gateway.create_payment_link',failure)
-    url=f"/api/v1/enrollments/{ids['enrollment']}/payments/link"
-    assert c.post(url).status_code==502
-    assert c.post(url).status_code==409
-    assert ordinary(c,ids).status_code==409
-
-
-def test_local_gateway_configuration_failure_allows_recovery(repair, monkeypatch):
-    from app.core.razorpay_client import GatewayConfigurationError
-    c, _, ids = repair
-    def unavailable(**kw):
-        raise GatewayConfigurationError('Local credentials are not configured.')
-    monkeypatch.setattr('app.api.routes.gateway.create_payment_link', unavailable)
-    assert c.post(f"/api/v1/enrollments/{ids['enrollment']}/payments/link").status_code == 502
-    assert c.get(f"/api/v1/enrollments/{ids['enrollment']}/payments").json()[0]['status'] == 'failed'
-    assert ordinary(c, ids).status_code == 201
-
-
-@pytest.mark.parametrize('gateway_state', ['expired', 'cancelled'])
-def test_confirmed_unusable_gateway_allows_recovery(repair, monkeypatch, gateway_state):
-    c, _, ids = repair
-    monkeypatch.setattr('app.api.routes.gateway.create_payment_link', lambda **kw: {'id':'plink_old', 'short_url':'https://rzp.io/old'})
-    monkeypatch.setattr('app.api.routes.gateway.fetch_payment_link', lambda link_id: {'id':link_id, 'status':gateway_state})
-    url = f"/api/v1/enrollments/{ids['enrollment']}/payments/link"
-    first = c.post(url).json()
-    assert c.patch(f"/api/v1/payments/{first['payment_id']}/status", json={'status':'failed'}).status_code == 409
-    assert c.post(url).status_code == 409
-    assert c.get(f"/api/v1/enrollments/{ids['enrollment']}/payments").json()[0]['status'] == 'failed'
-    assert ordinary(c, ids).status_code == 201
-
-
-def signed_webhook(client, payment_id, monkeypatch):
-    import json, hmac, hashlib
-    from app.core.config import get_settings
-    monkeypatch.setattr(get_settings(), 'RAZORPAY_WEBHOOK_SECRET', 'repair-webhook-secret')
-    body = json.dumps({'event':'payment_link.paid', 'payload':{'payment_link':{'entity':{'id':'plink_legacy', 'notes':{'payment_id':payment_id}, 'amount':10000, 'currency':'INR'}}, 'payment':{'entity':{'id':'pay_test', 'amount':10000, 'currency':'INR'}}}}).encode()
-    signature = hmac.new(b'repair-webhook-secret', body, hashlib.sha256).hexdigest()
-    return client.post('/api/v1/webhooks/razorpay', content=body, headers={'Content-Type':'application/json', 'X-Razorpay-Signature':signature})
-
-
-def test_gateway_paid_blocks_second_payment_and_preserves_warning(repair, monkeypatch):
-    c, engine, ids = repair
-    manual = ordinary(c, ids).json()
-    with Session(engine) as s:
-        gateway = Payment(enrollment_id=UUID(ids['enrollment']), amount=Decimal('100'), source=PaymentSource.GATEWAY_LINK)
-        s.add(gateway)
-        for consent in s.exec(select(LegalConsent)).all(): s.delete(consent)
-        s.get(Enrollment, UUID(ids['enrollment'])).status = EnrollmentStatus.PENDING
-        s.commit(); gid = str(gateway.id)
-    first = signed_webhook(c, gid, monkeypatch)
-    assert first.status_code == 200
-    assert first.json()['activation_state'] == 'paid_awaiting_consent'
-    assert signed_webhook(c, gid, monkeypatch).json()['status'] == 'already_processed'
-    assert c.patch(f"/api/v1/payments/{manual['id']}/status", json={'status':'paid'}).status_code == 409
+    with Session(engine) as session:
+        historical = Payment(
+            enrollment_id=UUID(ids['enrollment']), amount=Decimal('100'),
+            status=PaymentStatus.FAILED,
+        )
+        session.add(historical); session.commit(); payment_id = historical.id
+    direct = ordinary(c, ids)
+    link = c.post(f"/api/v1/enrollments/{ids['enrollment']}/payments/link")
+    mutation = c.patch(f"/api/v1/payments/{payment_id}/status", json={'status': 'paid'})
+    for response in (direct, link, mutation):
+        assert response.status_code == 409
+        assert response.json()['detail']['reason_code'] == 'academy_billing_order_required'
     rows = c.get(f"/api/v1/enrollments/{ids['enrollment']}/payments").json()
-    assert next(p for p in rows if p['id'] == gid)['consent_warning'] is True
-    with Session(engine) as s:
-        assert s.get(Enrollment, UUID(ids['enrollment'])).status == EnrollmentStatus.PENDING
-    assert signed_webhook(c, manual['id'], monkeypatch).status_code == 409
-    assert ordinary(c, ids).status_code == 409
+    assert len(rows) == 1 and rows[0]['id'] == str(payment_id) and rows[0]['status'] == 'failed'
+    assert c.post(f"/api/v1/enrollments/{ids['enrollment']}/evaluation-opportunities/1/payment").status_code == 410
 
 
 def test_lead_conversion_owned_by_convert(repair):

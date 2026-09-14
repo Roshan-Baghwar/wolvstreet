@@ -66,9 +66,10 @@ function ProductForm({ product, onSaved, onCancel }) {
         <label><span>Price</span><input type="number" name="price" min="0" step="0.01" value={form.price} onChange={updateField} disabled={isSaving} required /></label>
         <label><span>Billing Cycle</span><select name="billing_cycle" value={form.billing_cycle} onChange={updateField} disabled={isSaving}>{(form.type === 'academy' ? CYCLES.filter(([value]) => value === 'one_time') : form.type === 'lab' ? CYCLES.filter(([value]) => value === 'monthly') : CYCLES).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
         <label><span>Duration Months {form.type !== 'academy' && <small>{form.type === 'lab' ? 'Not applicable' : 'Optional'}</small>}</span><input type="number" name="duration_months" required={form.type === 'academy'} min="1" step="1" value={form.duration_months} onChange={updateField} disabled={isSaving || form.type === 'lab'} placeholder={form.type === 'academy' ? 'Required' : 'Open-ended'} /></label>
-        {form.type === 'lab' && <p className="form-wide">Launch policy: INR 4,999 per month. Billing and activation remain unavailable until Batch 4B.</p>}
+        {form.type === 'lab' && <p className="form-wide">Launch policy: INR 4,999 per month through the dedicated Lab membership lifecycle.</p>}
+        {form.type === 'wolvs_floor' && <p className="form-wide" role="note">WOLVS Floor is lead-only. Catalog visibility does not enable enrollment, billing, payments, or subscriptions.</p>}
         {isEditing && form.type === 'academy' && <p className="form-wide">Duration changes affect unused future milestones. Existing paid or used milestones cannot be removed. Legacy Academy configurations must be corrected before saving this form.</p>}
-        <label className="product-active-control"><input type="checkbox" name="is_active" checked={form.is_active} onChange={updateField} disabled={isSaving} /><span>Active and available for enrollment</span></label>
+        <label className="product-active-control"><input type="checkbox" name="is_active" checked={form.is_active} onChange={updateField} disabled={isSaving} /><span>{form.type === 'wolvs_floor' ? 'Visible in the planned product catalog' : 'Active and available under product enrollment rules'}</span></label>
         <div className="product-form-actions form-wide"><button type="button" className="secondary-button" onClick={onCancel} disabled={isSaving}>Cancel</button><button type="submit" className="primary-button" disabled={isSaving}>{isSaving ? (isEditing ? 'Saving...' : 'Creating...') : (isEditing ? 'Save Changes' : 'Create Product')}</button></div>
       </form>
     </section>
@@ -136,7 +137,7 @@ export default function Products() {
       const summary = summaries[product.id] || { total_enrollment_count: 0, active_enrollment_count: 0 }
       return <article className={`product-card ${product.is_active ? '' : 'retired'}`} key={product.id}>
         <div className="product-card-top"><span className="product-icon"><Package size={18} /></span><span className={`product-status ${product.is_active ? 'active' : 'inactive'}`}>{product.is_active ? 'Active' : 'Inactive'}</span></div>
-        <h3>{product.name}</h3>{product.type === 'academy' && (product.billing_cycle !== 'one_time' || !product.duration_months) && <p role="note">Legacy unsupported Academy configuration · unavailable for new enrollment</p>}<p className="product-type">{labelFor(TYPES, product.type)}</p>
+        <h3>{product.name}</h3>{product.type === 'academy' && (product.billing_cycle !== 'one_time' || !product.duration_months) && <p role="note">Legacy unsupported Academy configuration · unavailable for new enrollment</p>}{product.type === 'wolvs_floor' && <p role="note">Planned · lead capture only · enrollment and billing unavailable</p>}<p className="product-type">{labelFor(TYPES, product.type)}</p>
         <strong className="product-price">{formatMoney(product.price)}</strong>
         <p className="product-terms">{labelFor(CYCLES, product.billing_cycle)}{product.duration_months ? ` · ${product.duration_months} months` : ' · Open-ended'}</p>
         <p className="product-usage">{summary.total_enrollment_count} {summary.total_enrollment_count === 1 ? 'enrollment' : 'enrollments'} · {summary.active_enrollment_count} active</p>
