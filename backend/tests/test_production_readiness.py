@@ -65,6 +65,13 @@ def test_signed_malformed_webhook_is_400(repair, payload):
     assert send(client, payload).status_code == 400
 
 
+def test_signed_unknown_webhook_event_is_ignored(repair):
+    client, _, _ = repair
+    response = send(client, {'event': 'order.paid', 'payload': {}})
+    assert response.status_code == 200
+    assert response.json() == {'status': 'ignored', 'event': 'order.paid'}
+
+
 @pytest.mark.parametrize('change', ['amount', 'currency', 'link', 'manual', 'float', 'payment'])
 def test_webhook_rejects_mismatches_without_mutation(repair, change):
     client, engine, ids = repair
