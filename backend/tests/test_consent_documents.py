@@ -191,7 +191,7 @@ def test_uploaded_consents_preserve_manual_payment_gating(client, headers, enrol
         json={"status": "active"},
     )
     assert direct.status_code == 409
-    assert direct.json()["detail"]["activation_state"] == "awaiting_consent_and_payment"
+    assert direct.json()["detail"]["reason_code"] == "academy_lifecycle_action_required"
     blocked = client.post(f"/api/v1/enrollments/{enrollment['id']}/payments", headers=headers, json={"amount": enrollment["fee_amount"], "gateway_ref": None})
     assert blocked.status_code == 409
     for document_type in (ConsentDocumentType.ENROLLMENT_AGREEMENT, ConsentDocumentType.RISK_DISCLOSURE, ConsentDocumentType.PROGRAMME_POLICIES):

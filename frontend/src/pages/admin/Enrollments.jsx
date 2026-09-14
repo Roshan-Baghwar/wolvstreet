@@ -81,7 +81,7 @@ export default function Enrollments() {
   function clearFilters() { setFilters({ search: '', status: '', product_id: '', cohort_id: '' }) }
 
   return <div className="enrollments-page">
-    <header className="enrollments-page-header"><div><span className="page-kicker">ENROLLMENT MANAGEMENT</span><h2>Enrollments</h2><p>Monitor Academy, Lab, and Floor enrollment status.</p></div></header>
+    <header className="enrollments-page-header"><div><span className="page-kicker">ENROLLMENT MANAGEMENT</span><h2>Enrollments</h2><p>Manage Academy and Lab enrollment; preserved Floor history is read-only.</p></div></header>
     <section className="enrollment-summary" aria-label="Enrollment counts"><div><span>Total</span><strong>{enrollments.length}</strong></div>{['pending', 'active', 'completed', 'withdrawn'].map((status) => <div key={status}><span>{STATUS_LABELS[status]}</span><strong>{counts[status]}</strong></div>)}</section>
     {error && <div className="registry-alert" role="alert"><span>{error}</span><button type="button" onClick={loadRegistry}><RotateCw size={14} /> Retry</button></div>}
     <section className="enrollment-registry" aria-busy={isLoading}>

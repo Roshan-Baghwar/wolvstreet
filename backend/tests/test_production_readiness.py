@@ -132,6 +132,7 @@ def test_captured_order_event_waits_for_canonical_link_event(repair):
     response = send(client, {'event': 'payment.captured', 'payload': {'payment': {'entity': {
         'id': 'pay_expected', 'order_id': 'order_different_namespace', 'amount': 10000,
         'currency': 'INR', 'notes': {'payment_id': str(payment_id)}}}}})
-    assert response.json()['status'] == 'ignored'
+    assert response.status_code == 409
+    assert response.json()['detail']['reason_code'] == 'academy_billing_order_required'
     with Session(engine) as session:
         assert session.get(Payment, payment_id).status == PaymentStatus.PENDING

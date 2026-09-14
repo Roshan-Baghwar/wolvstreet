@@ -4,10 +4,10 @@ import test from 'node:test'
 
 const source = readFileSync(new URL('../src/components/Students/StudentEnrollmentWorkspace.jsx', import.meta.url), 'utf8')
 
-test('workspace uses backend readiness and published template IDs instead of consent row counts', () => {
+test('workspace uses backend consent and purpose-aware billing readiness instead of row counts', () => {
   assert.match(source, /getEnrollmentReadiness/)
   assert.match(source, /readiness\?\.consent_complete === true/)
-  assert.match(source, /readiness\?\.payment_actions_allowed === true/)
+  assert.match(source, /detail\.payment_ready/)
   assert.match(source, /uploadConsentDocument\(enrollment\.id, recordingType, template\.id, documentFile\)/)
   assert.doesNotMatch(source, /new Set\(consents\.map/)
 })

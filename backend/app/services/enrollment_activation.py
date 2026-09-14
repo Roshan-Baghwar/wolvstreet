@@ -8,6 +8,7 @@ from app.models import Enrollment, LegalConsent, Payment, Product
 from app.models.enums import ConsentDocumentType, ConsentStatus, EnrollmentStatus, PaymentStatus, ProductType
 from app.services.consent import LAB_REQUIRED_CONSENT_TYPES, REQUIRED_CONSENT_TYPES
 from app.services.enrollment_guards import lock_enrollment
+from app.core.product_operations import policy_for
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,23 @@ def enrollment_readiness(session: Session, enrollment_id, *, lock: bool = False)
     if enrollment is None:
         raise LookupError("Enrollment not found.")
     product = session.get(Product, enrollment.product_id)
+    if product is None:
+        return EnrollmentReadiness(
+            enrollment_status=enrollment.status, required_types=[], verified_types=[], pending_types=[],
+            rejected_types=[], superseded_types=[], compatible_legacy_types=[], missing_types=[],
+            consent_complete=False, payment_paid=False, payment_actions_allowed=False,
+            paid_awaiting_consent=False, consent_complete_awaiting_payment=False,
+            activation_state="unsupported_product_operation",
+        )
+    operation_policy = policy_for(product.type)
+    if operation_policy.activation_owner is None:
+        return EnrollmentReadiness(
+            enrollment_status=enrollment.status, required_types=[], verified_types=[], pending_types=[],
+            rejected_types=[], superseded_types=[], compatible_legacy_types=[], missing_types=[],
+            consent_complete=False, payment_paid=False, payment_actions_allowed=False,
+            paid_awaiting_consent=False, consent_complete_awaiting_payment=False,
+            activation_state="floor_activation_not_available",
+        )
     if product is not None and product.type == ProductType.LAB:
         rows = list(session.exec(select(LegalConsent).where(LegalConsent.enrollment_id == enrollment_id)))
         verified = {
@@ -108,9 +126,11 @@ def activate_if_eligible(session: Session, enrollment_id, *, actor_admin_id=None
                 return replace(readiness, activation_state=detail.get("reason_code", "academy_activation_blocked"))
             if activation_state != "activated":
                 return replace(readiness, activation_state=activation_state)
-        else:
+        elif product is not None and product.type == ProductType.LAB:
             enrollment.status = EnrollmentStatus.ACTIVE
             session.add(enrollment)
             session.flush()
+        else:
+            return replace(readiness, activation_state="unsupported_product_operation")
         return enrollment_readiness(session, enrollment_id)
     return readiness

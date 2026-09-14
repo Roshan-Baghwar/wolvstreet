@@ -28,7 +28,10 @@ def advance_subscription_if_recurring(session: Session, enrollment_id) -> None:
         return
 
     product = session.get(Product, enrollment.product_id)
-    if product is None or product.type == ProductType.LAB or product.billing_cycle != BillingCycle.MONTHLY:
+    # The only current monthly products are Lab (whose periods are advanced by
+    # the purpose-aware Lab service) and planned Floor (lead-only). This legacy
+    # helper must therefore never advance a current product subscription.
+    if product is None or product.type in (ProductType.LAB, ProductType.WOLVS_FLOOR) or product.billing_cycle != BillingCycle.MONTHLY:
         return
 
     subscription = session.exec(

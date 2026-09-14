@@ -1,7 +1,6 @@
 import hashlib
 import hmac
 import json
-from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -9,15 +8,13 @@ from sqlmodel import Session, select
 
 from app.core.config import get_settings
 from app.core.deps import get_session
-from app.models import BillingOrder, Enrollment, EvaluationRetryPayment, Payment
-from app.models.enums import BillingOrderPurpose, EnrollmentStatus, EvaluationRetryPaymentStatus, PaymentStatus, PaymentSource
+from app.models import BillingOrder, Enrollment, EvaluationRetryPayment, Payment, Product
+from app.models.enums import BillingOrderPurpose, EvaluationRetryPaymentStatus, PaymentSource
 from app.core.time import utc_now_naive
 from app.services.academy_billing import settle_academy_order
-from app.services.enrollment_guards import lock_enrollment, require_lab_finance_supported
-from app.services.course_payment import require_unpaid_course
-from app.services.enrollment_activation import activate_if_eligible, enrollment_readiness
-from app.services.subscription import advance_subscription_if_recurring
+from app.services.enrollment_guards import lock_enrollment
 from app.services.lab_membership import settle_billing_order
+from app.core.product_operations import ProductOperation, require_billing_purpose, require_operation
 
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
@@ -209,8 +206,11 @@ async def razorpay_webhook(
                 "reason_code": "legacy_reconciliation_required", "legacy": True,
                 "lifecycle_advanced": False}
     enrollment = lock_enrollment(session, existing.enrollment_id)
+    product = session.get(Product, enrollment.product_id)
+    if product is None:
+        raise HTTPException(409, {"reason_code": "unsupported_product_operation", "message": "The enrollment product is unavailable."})
     if existing.billing_order_id is None:
-        require_lab_finance_supported(session, enrollment)
+        require_operation(product.type, ProductOperation.GENERIC_PAYMENT)
 
     # Lock the payment row so concurrent duplicate webhooks cannot
     # both process the same payment.
@@ -254,6 +254,7 @@ async def razorpay_webhook(
         order = session.get(BillingOrder, payment.billing_order_id)
         if order is None:
             raise HTTPException(409, "Payment billing order is not available.")
+        require_billing_purpose(product.type, order.purpose)
         if order.provider_link_id and order.provider_link_id != gateway_order_id:
             raise HTTPException(409, "Webhook link does not match the billing order.")
         payment.gateway_payment_id = str(gateway_payment_id)
@@ -279,50 +280,4 @@ async def razorpay_webhook(
             "reconciliation_reason": order.reconciliation_reason,
         }
 
-    # Idempotency:
-    # Razorpay may retry the same webhook. Once our payment is PAID,
-    # do not execute the payment side effects again.
-    if payment.status == PaymentStatus.PAID:
-        return {
-            "status": "already_processed",
-            "payment_id": str(payment.id),
-        }
-
-    require_unpaid_course(session, enrollment, payment.id)
-
-    # If this is a gateway payment, retain the identifiers Razorpay
-    # supplied to us for reconciliation and audit.
-    if gateway_payment_id:
-        payment.gateway_payment_id = str(gateway_payment_id)
-
-    if gateway_order_id and not payment.gateway_order_id:
-        payment.gateway_order_id = str(gateway_order_id)
-
-    # A verified webhook means Razorpay has confirmed that money moved.
-    # Therefore the payment itself becomes PAID even if legal consents
-    # are missing. The consent_warning field records that exception so
-    # it is visible to administrators and can be handled separately.
-    readiness = enrollment_readiness(session, payment.enrollment_id)
-
-    payment.status = PaymentStatus.PAID
-    payment.paid_at = utc_now_naive()
-    payment.consent_warning = not readiness.consent_complete
-
-    session.add(payment)
-
-    session.flush()
-    activation = activate_if_eligible(session, payment.enrollment_id)
-
-    advance_subscription_if_recurring(
-        session,
-        payment.enrollment_id,
-    )
-
-    session.commit()
-
-    return {
-        "status": "processed",
-        "payment_id": str(payment.id),
-        "consent_warning": payment.consent_warning,
-        "activation_state": activation.activation_state,
-    }
+    raise AssertionError("Unlinked current-product payments are rejected before settlement.")

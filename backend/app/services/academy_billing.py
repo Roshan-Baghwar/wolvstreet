@@ -19,6 +19,7 @@ from app.models.enums import (
 )
 from app.services.enrollment_activation import activate_if_eligible, enrollment_readiness
 from app.services.enrollment_guards import lock_enrollment
+from app.core.product_operations import require_billing_purpose
 
 
 ACADEMY_PURPOSE = BillingOrderPurpose.ACADEMY_COURSE_FEE
@@ -52,6 +53,7 @@ def _current_order(session: Session, enrollment_id: UUID) -> BillingOrder | None
 
 def create_academy_order(session: Session, enrollment_id: UUID, admin_id: UUID) -> BillingOrder:
     enrollment, product = require_academy_enrollment(session, enrollment_id)
+    require_billing_purpose(product.type, ACADEMY_PURPOSE)
     if enrollment.status != EnrollmentStatus.PENDING:
         raise HTTPException(409, {"reason_code": "academy_billing_invalid_enrollment_state", "message": "Only a pending Academy enrollment can start course-fee billing."})
     if not product.is_active or product.billing_cycle != BillingCycle.ONE_TIME or product.duration_months != 3:
@@ -87,7 +89,8 @@ def settle_academy_order(session: Session, order_id: UUID, payment: Payment, *,
     order = lock_billing_order(session, order_id)
     if order.purpose != ACADEMY_PURPOSE:
         raise HTTPException(409, {"reason_code": "billing_order_purpose_mismatch", "message": "This is not an Academy course-fee order."})
-    enrollment, _product = require_academy_enrollment(session, order.enrollment_id)
+    enrollment, product = require_academy_enrollment(session, order.enrollment_id)
+    require_billing_purpose(product.type, order.purpose)
     session.refresh(payment)
     if payment.billing_order_id != order.id or payment.enrollment_id != enrollment.id:
         raise HTTPException(409, {"reason_code": "payment_order_mismatch", "message": "Payment does not belong to this billing order."})

@@ -11,6 +11,7 @@ from unittest.mock import patch
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from datetime import date
 from decimal import Decimal
 
 from alembic.autogenerate import compare_metadata
@@ -36,17 +37,47 @@ def alembic(url, *args):
     subprocess.run([sys.executable, '-m', 'alembic', *args], cwd=BACKEND, env=env, check=True)
 
 
-def verify_payment_locks(engine):
+def _expect_policy_error(call, reason_code: str) -> None:
     from fastapi import HTTPException
-    from app.api.routes.payments import create_payment, update_payment_status
-    from app.schemas.payment import PaymentCreateRequest, PaymentStatusUpdateRequest
-    from app.models.enums import ProductType, BillingCycle, ConsentDocumentType, ConsentStatus, ConsentTemplateStatus, PaymentStatus
+
+    try:
+        call()
+    except HTTPException as exc:
+        assert exc.status_code == 409 and exc.detail["reason_code"] == reason_code
+    else:
+        raise AssertionError(f"Expected product-policy rejection: {reason_code}")
+
+
+def verify_payment_locks(engine):
+    from app.api.routes.enrollments import update_enrollment_status
+    from app.api.routes.payments import create_payment
+    from app.api.routes.subscriptions import create_subscription
+    from app.api.routes.academy_billing import record_manual_academy_settlement
+    from app.schemas.enrollment import EnrollmentStatusUpdateRequest
+    from app.schemas.payment import PaymentCreateRequest
+    from app.schemas.academy_billing import ManualAcademySettlementRequest
+    from app.services.academy_billing import create_academy_order
+    from app.services.enrollment_activation import activate_if_eligible
+    from app.core.product_operations import require_billing_purpose
+    from app.models.enums import (
+        BillingCycle,
+        BillingOrderPurpose,
+        ConsentDocumentType,
+        ConsentStatus,
+        ConsentTemplateStatus,
+        EnrollmentStatus,
+        PaymentSource,
+        PaymentStatus,
+        ProductType,
+        SubscriptionStatus,
+    )
     with Session(engine) as session:
+        admin = models.AdminUser(email='concurrency-admin@example.com', hashed_password='x', full_name='Concurrency Admin')
         student = models.Student(full_name='Concurrency Test', email='concurrency@example.com', phone='1')
-        product = models.Product(name='Concurrency Academy', type=ProductType.ACADEMY, billing_cycle=BillingCycle.ONE_TIME, duration_months=1, price=Decimal('100'))
-        session.add_all([student, product]); session.commit()
+        product = models.Product(name='Concurrency Academy', type=ProductType.ACADEMY, billing_cycle=BillingCycle.ONE_TIME, duration_months=3, price=Decimal('100'))
+        session.add_all([admin, student, product]); session.commit()
         enrollment = models.Enrollment(student_id=student.id, product_id=product.id, fee_amount=product.price)
-        session.add(enrollment); session.commit(); eid = enrollment.id
+        session.add(enrollment); session.commit(); eid, admin_id = enrollment.id, admin.id
         for kind in (
             ConsentDocumentType.ENROLLMENT_AGREEMENT,
             ConsentDocumentType.RISK_DISCLOSURE,
@@ -57,31 +88,97 @@ def verify_payment_locks(engine):
             session.add(models.LegalConsent(enrollment_id=eid, document_type=kind, template_version_id=template.id, status=ConsentStatus.VERIFIED))
         session.commit()
     barrier = Barrier(2)
-    def create(_):
+    def create_order(_):
         with Session(engine) as session:
             barrier.wait(timeout=10)
-            return create_payment(eid, PaymentCreateRequest(amount=Decimal('100')), session, None).id
+            order = create_academy_order(session, eid, admin_id)
+            session.commit()
+            return order.id
     with ThreadPoolExecutor(max_workers=2) as executor:
-        ids = list(executor.map(create, range(2)))
-    assert ids[0] == ids[1], 'Concurrent creation produced duplicate pending rows.'
-    with Session(engine) as session:
-        second = models.Payment(enrollment_id=eid, amount=Decimal('100'))
-        session.add(second); session.commit(); second_id = second.id
+        order_ids = list(executor.map(create_order, range(2)))
+    assert order_ids[0] == order_ids[1], 'Concurrent creation produced duplicate Academy orders.'
     barrier = Barrier(2)
-    def pay(pid):
+    def settle(reference):
         with Session(engine) as session:
             barrier.wait(timeout=10)
-            try:
-                update_payment_status(pid, PaymentStatusUpdateRequest(status=PaymentStatus.PAID), session, None)
-                return 200
-            except HTTPException as exc:
-                return exc.status_code
+            admin = session.get(models.AdminUser, admin_id)
+            result = record_manual_academy_settlement(
+                order_ids[0], ManualAcademySettlementRequest(external_reference=reference), session, admin,
+            )
+            return result.id
     with ThreadPoolExecutor(max_workers=2) as executor:
-        outcomes = list(executor.map(pay, [ids[0], second_id]))
-    assert sorted(outcomes) == [200, 409], outcomes
+        settled_ids = list(executor.map(settle, ['UTR-CONCURRENT-A', 'UTR-CONCURRENT-B']))
+    assert settled_ids[0] == settled_ids[1] == order_ids[0]
     with Session(engine) as session:
-        assert len(session.exec(select(models.Payment).where(models.Payment.enrollment_id == eid, models.Payment.status == PaymentStatus.PAID)).all()) == 1
-    print('PostgreSQL concurrent creation reused one pending row; concurrent Paid mutations returned 200/409 with exactly one Paid row.', flush=True)
+        paid = session.exec(select(models.Payment).where(models.Payment.enrollment_id == eid, models.Payment.status == PaymentStatus.PAID)).all()
+        assert len(paid) == 1 and paid[0].billing_order_id == order_ids[0]
+        assert session.get(models.Enrollment, eid).status.value == 'active'
+        _expect_policy_error(
+            lambda: create_payment(eid, PaymentCreateRequest(amount=Decimal('100')), session, None),
+            'academy_billing_order_required',
+        )
+
+        # Representative historical Floor data is inserted directly only to
+        # prove preservation/readability and rejection by every current write
+        # path. It is not a supported provisioning path.
+        floor_student = models.Student(full_name='Historical Floor', email='historical-floor@example.invalid', phone='2')
+        floor_product = models.Product(
+            name='Historical Floor', type=ProductType.WOLVS_FLOOR,
+            billing_cycle=BillingCycle.MONTHLY, price=Decimal('1'),
+        )
+        session.add_all([floor_student, floor_product]); session.commit()
+        floor_enrollment = models.Enrollment(
+            student_id=floor_student.id, product_id=floor_product.id,
+            fee_amount=floor_product.price, status=EnrollmentStatus.PENDING,
+        )
+        session.add(floor_enrollment); session.commit()
+        floor_payment = models.Payment(
+            enrollment_id=floor_enrollment.id, amount=Decimal('1'),
+            source=PaymentSource.MANUAL, status=PaymentStatus.PENDING,
+        )
+        floor_subscription = models.Subscription(
+            enrollment_id=floor_enrollment.id, status=SubscriptionStatus.ACTIVE,
+            next_billing_date=date(2026, 10, 31),
+        )
+        session.add_all([floor_payment, floor_subscription]); session.commit()
+
+        _expect_policy_error(
+            lambda: create_payment(
+                floor_enrollment.id, PaymentCreateRequest(amount=Decimal('1')), session, admin,
+            ),
+            'floor_billing_not_available',
+        )
+        _expect_policy_error(
+            lambda: create_subscription(floor_enrollment.id, session, admin),
+            'floor_subscription_not_available',
+        )
+        _expect_policy_error(
+            lambda: update_enrollment_status(
+                floor_enrollment.id,
+                EnrollmentStatusUpdateRequest(status=EnrollmentStatus.ACTIVE),
+                session,
+                admin,
+            ),
+            'floor_enrollment_not_available',
+        )
+        _expect_policy_error(
+            lambda: require_billing_purpose(
+                ProductType.WOLVS_FLOOR, BillingOrderPurpose.ACADEMY_COURSE_FEE,
+            ),
+            'floor_billing_not_available',
+        )
+        activation = activate_if_eligible(session, floor_enrollment.id)
+        assert activation.activation_state == 'floor_activation_not_available'
+        session.rollback()
+        assert session.get(models.Enrollment, floor_enrollment.id).status == EnrollmentStatus.PENDING
+        assert session.get(models.Payment, floor_payment.id).status == PaymentStatus.PENDING
+        assert session.get(models.Subscription, floor_subscription.id).status == SubscriptionStatus.ACTIVE
+    print(
+        'PostgreSQL product lockdown verified: concurrent Academy order/settlement produced one paid Payment, '
+        'active generic Academy billing was rejected, and historical Floor rows stayed unchanged while all '
+        'commercial writes were rejected.',
+        flush=True,
+    )
 
 
 def main():
