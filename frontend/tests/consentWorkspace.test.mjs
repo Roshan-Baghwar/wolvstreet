@@ -12,16 +12,20 @@ test('workspace uses backend consent and purpose-aware billing readiness instead
   assert.doesNotMatch(source, /new Set\(consents\.map/)
 })
 
-test('workspace renders lifecycle, review, resubmission, and safe legacy guidance', () => {
-  for (const text of ['Compatible legacy', 'Upload correction', 'Confirm rejection', 'awaiting verified consent', 'must be reconciled']) assert.ok(source.includes(text), text)
+test('workspace renders lifecycle, security gating, resubmission, and safe legacy guidance', () => {
+  for (const text of ['Compatible legacy', 'Upload correction', 'Confirm rejection', 'awaiting verified consent', 'Legacy unscanned', 'Security cleared', 'Scanner error']) assert.ok(source.includes(text), text)
   assert.match(source, /formatLabel\(consent\.status\)/)
   assert.match(source, /handleVerify/)
   assert.match(source, /handleReject/)
+  assert.match(source, /artifact_security_status === 'clean'/)
+  assert.match(source, /Download signed PDF/)
+  assert.match(source, /downloadBlob\(blob, consent\.document_original_name/)
+  assert.doesNotMatch(source, /window\.open\(/)
   assert.doesNotMatch(source, /href=\{consent\.document_url\}/)
 })
 
 test('workspace handles missing templates and explicit accessible status text', () => {
-  assert.ok(source.includes('No published template is available.'))
+  assert.ok(source.includes('No security-cleared published template is available.'))
   assert.ok(source.includes('Missing published templates:'))
   assert.match(source, /missingTemplateTypes\.length > 0/)
   assert.match(source, /Manage consent templates/)

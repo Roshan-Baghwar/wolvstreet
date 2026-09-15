@@ -1,7 +1,7 @@
 """Opt-in Academy billing concurrency verification for an isolated academy6b* PostgreSQL database."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from threading import Barrier
 from uuid import uuid4
@@ -13,8 +13,8 @@ from sqlalchemy.engine import make_url
 from sqlmodel import Session, SQLModel, select
 
 from app.core.config import get_settings
-from app.models import AdminUser, BillingOrder, Cohort, ConsentTemplateVersion, Enrollment, LegalConsent, MembershipPeriod, Payment, Product, Student
-from app.models.enums import BillingCycle, ConsentDocumentType, ConsentStatus, ConsentTemplateStatus, PaymentSource, ProductType
+from app.models import AdminUser, BillingOrder, Cohort, ConsentArtifact, ConsentTemplateVersion, Enrollment, LegalConsent, MembershipPeriod, Payment, Product, Student
+from app.models.enums import BillingCycle, ConsentArtifactSecurityStatus, ConsentDocumentType, ConsentStatus, ConsentTemplateStatus, PaymentSource, ProductType
 from app.services.academy_billing import create_academy_order, settle_academy_order
 
 
@@ -36,7 +36,9 @@ def main() -> None:
         for kind in (ConsentDocumentType.ENROLLMENT_AGREEMENT, ConsentDocumentType.RISK_DISCLOSURE, ConsentDocumentType.PROGRAMME_POLICIES):
             template = ConsentTemplateVersion(document_type=kind, title=kind.value, version=uuid4().hex, status=ConsentTemplateStatus.PUBLISHED)
             session.add(template); session.commit()
-            session.add(LegalConsent(enrollment_id=enrollment.id, document_type=kind, template_version_id=template.id, status=ConsentStatus.VERIFIED)); session.commit()
+            consent = LegalConsent(enrollment_id=enrollment.id, document_type=kind, template_version_id=template.id, status=ConsentStatus.VERIFIED)
+            session.add(consent); session.flush()
+            session.add(ConsentArtifact(consent_id=consent.id, storage_key=f"verifier/{consent.id}.pdf", original_name="synthetic.pdf", size_bytes=1, sha256="0" * 64, security_status=ConsentArtifactSecurityStatus.CLEAN, security_checked_at=datetime(2026, 9, 1))); session.commit()
         enrollment_id, admin_id = enrollment.id, admin.id
 
     gate = Barrier(2)

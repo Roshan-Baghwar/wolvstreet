@@ -8,8 +8,8 @@ from sqlalchemy import case, func, or_
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
-from app.models import AdminUser, Cohort, Enrollment, LegalConsent, Payment, Product, Student
-from app.models.enums import ConsentStatus, EnrollmentStatus, PaymentStatus
+from app.models import AdminUser, Cohort, ConsentArtifact, Enrollment, LegalConsent, Payment, Product, Student
+from app.models.enums import ConsentArtifactSecurityStatus, ConsentStatus, EnrollmentStatus, PaymentStatus
 from app.services.enrollment_guards import lock_enrollment
 from app.models.enums import ProductType, BillingCycle
 from app.services.lab_eligibility import evaluate_lab_eligibility
@@ -72,19 +72,20 @@ def list_enrollment_management(
         select(LegalConsent.enrollment_id, func.count(LegalConsent.id))
         .join(Enrollment, Enrollment.id == LegalConsent.enrollment_id)
         .join(Product, Product.id == Enrollment.product_id)
+        .join(ConsentArtifact, ConsentArtifact.consent_id == LegalConsent.id, isouter=True)
         .where(
             LegalConsent.enrollment_id.in_(enrollment_ids),
             (
                 (Product.type == ProductType.LAB)
                 & LegalConsent.document_type.in_(LAB_REQUIRED_CONSENT_TYPES)
                 & (LegalConsent.status == ConsentStatus.VERIFIED)
+                & (ConsentArtifact.security_status == ConsentArtifactSecurityStatus.CLEAN)
             ) | (
                 (Product.type == ProductType.ACADEMY)
                 & LegalConsent.document_type.in_(REQUIRED_CONSENT_TYPES)
                 & (
-                    (LegalConsent.status == ConsentStatus.VERIFIED)
-                    | (LegalConsent.is_legacy_accepted.is_(True))
-                    | (LegalConsent.template_version_id.is_(None))
+                    ((LegalConsent.status == ConsentStatus.VERIFIED) & (ConsentArtifact.security_status == ConsentArtifactSecurityStatus.CLEAN))
+                    | (LegalConsent.is_legacy_accepted.is_(True) & LegalConsent.document_storage_key.is_(None))
                 )
             ),
         )

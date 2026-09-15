@@ -35,6 +35,16 @@ test('page covers loading, empty, errors, validation and guarded lifecycle refre
   assert.match(page, /Historical verified consents remain linked to their original version/)
 })
 
+test('security state is visible and gates publication and download without a mark-clean action', () => {
+  for (const text of ['Scanning / quarantined', 'Security cleared', 'Rejected', 'Scanner error', 'Legacy unscanned', 'Checksum mismatch']) assert.ok(page.includes(text), text)
+  assert.match(page, /template\.security_status !== 'clean'/)
+  assert.match(page, /security_reason/)
+  assert.match(page, /security_checked_at/)
+  assert.match(page, /mandatory malware screening/)
+  assert.doesNotMatch(page, /mark clean/i)
+  assert.doesNotMatch(page, /storage_key|scanner_signature_version/)
+})
+
 test('download stays authenticated, attachment-oriented and cleans object URLs', () => {
   assert.match(page, /getConsentTemplateDocument\(template\.id\)/)
   assert.match(page, /downloadBlob\(blob, template\.original_name/)

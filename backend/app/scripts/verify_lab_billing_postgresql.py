@@ -15,11 +15,11 @@ from sqlmodel import Session, SQLModel, select
 
 from app.core.config import get_settings
 from app.models import (
-    AdminUser, BillingOrder, ConsentTemplateVersion, Enrollment, LegalConsent,
+    AdminUser, BillingOrder, ConsentArtifact, ConsentTemplateVersion, Enrollment, LegalConsent,
     MembershipPeriod, Payment, Product, Student, Subscription,
 )
 from app.models.enums import (
-    BillingCycle, BillingOrderPurpose, BillingOrderStatus, ConsentDocumentType,
+    BillingCycle, BillingOrderPurpose, BillingOrderStatus, ConsentArtifactSecurityStatus, ConsentDocumentType,
     ConsentStatus, ConsentTemplateStatus, EnrollmentStatus, PaymentSource,
     ProductType, SubscriptionStatus,
 )
@@ -72,7 +72,9 @@ def main() -> None:
                 for document_type in (ConsentDocumentType.LAB_MEMBERSHIP_AGREEMENT, ConsentDocumentType.LAB_RISK_ACKNOWLEDGEMENT):
                     template = ConsentTemplateVersion(document_type=document_type, title=document_type.value, version=uuid4().hex, status=ConsentTemplateStatus.PUBLISHED)
                     session.add(template); session.commit()
-                    session.add(LegalConsent(enrollment_id=lab_enrollment.id, document_type=document_type, template_version_id=template.id, status=ConsentStatus.VERIFIED)); session.commit()
+                    consent = LegalConsent(enrollment_id=lab_enrollment.id, document_type=document_type, template_version_id=template.id, status=ConsentStatus.VERIFIED)
+                    session.add(consent); session.flush()
+                    session.add(ConsentArtifact(consent_id=consent.id, storage_key=f"verifier/{consent.id}.pdf", original_name="synthetic.pdf", size_bytes=1, sha256="0" * 64, security_status=ConsentArtifactSecurityStatus.CLEAN, security_checked_at=datetime(2026, 9, 1))); session.commit()
                     template.status = ConsentTemplateStatus.RETIRED; session.add(template); session.commit()
             admin_id = admin.id
 

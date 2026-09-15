@@ -78,6 +78,30 @@ class ConsentIntegrityStatus(str, Enum):
     MISMATCH = "mismatch"
 
 
+class ConsentArtifactSecurityStatus(str, Enum):
+    QUARANTINED = "quarantined"
+    CLEAN = "clean"
+    REJECTED = "rejected"
+    SCAN_ERROR = "scan_error"
+    LEGACY_UNSCANNED = "legacy_unscanned"
+    STRUCTURAL_ONLY = "structural_only"
+    CHECKSUM_MISMATCH = "checksum_mismatch"
+
+
+class ConsentArtifactKind(str, Enum):
+    TEMPLATE = "template"
+    SIGNED_CONSENT = "signed_consent"
+
+
+class ConsentSecurityEventType(str, Enum):
+    QUARANTINED = "quarantined"
+    CHECK_COMPLETED = "check_completed"
+    PROMOTED = "promoted"
+    DOWNLOAD_ALLOWED = "download_allowed"
+    DOWNLOAD_DENIED = "download_denied"
+    CHECKSUM_FAILED = "checksum_failed"
+
+
 class ConsentAuditEventType(str, Enum):
     CONSENT_CREATED = "consent_created"
     ARTIFACT_UPLOADED = "artifact_uploaded"

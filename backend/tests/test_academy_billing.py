@@ -8,11 +8,11 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.models import (
-    AdminUser, BillingOrder, Cohort, ConsentTemplateVersion, Enrollment, LegalConsent,
+    AdminUser, BillingOrder, Cohort, ConsentArtifact, ConsentTemplateVersion, Enrollment, LegalConsent,
     MembershipPeriod, Payment, Product, Student,
 )
 from app.models.enums import (
-    BillingCycle, BillingOrderPurpose, BillingOrderStatus, ConsentDocumentType, ConsentStatus,
+    BillingCycle, BillingOrderPurpose, BillingOrderStatus, ConsentArtifactSecurityStatus, ConsentDocumentType, ConsentStatus,
     ConsentTemplateStatus, EnrollmentStatus, PaymentSource, PaymentStatus, ProductType,
 )
 from app.services.academy_billing import create_academy_order, reconcile_academy_billing, settle_academy_order
@@ -40,7 +40,9 @@ def academy(*, consents=True, fee=Decimal("50000.00")):
             for kind in (ConsentDocumentType.ENROLLMENT_AGREEMENT, ConsentDocumentType.RISK_DISCLOSURE, ConsentDocumentType.PROGRAMME_POLICIES):
                 template = ConsentTemplateVersion(document_type=kind, title=kind.value, version="1", status=ConsentTemplateStatus.PUBLISHED)
                 session.add(template); session.commit()
-                session.add(LegalConsent(enrollment_id=enrollment.id, document_type=kind, template_version_id=template.id, status=ConsentStatus.VERIFIED))
+                consent = LegalConsent(enrollment_id=enrollment.id, document_type=kind, template_version_id=template.id, status=ConsentStatus.VERIFIED)
+                session.add(consent); session.flush()
+                session.add(ConsentArtifact(consent_id=consent.id, storage_key=f"tests/{consent.id}.pdf", original_name="synthetic.pdf", size_bytes=1, sha256="0" * 64, security_status=ConsentArtifactSecurityStatus.CLEAN, security_checked_at=datetime(2026, 9, 1)))
             session.commit()
         return enrollment.id, admin.id
 

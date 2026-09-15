@@ -4,8 +4,8 @@ from fastapi import HTTPException
 
 from sqlmodel import Session, select
 
-from app.models import Enrollment, LegalConsent, Payment, Product
-from app.models.enums import ConsentDocumentType, ConsentStatus, EnrollmentStatus, PaymentStatus, ProductType
+from app.models import ConsentArtifact, Enrollment, LegalConsent, Payment, Product
+from app.models.enums import ConsentArtifactSecurityStatus, ConsentDocumentType, ConsentStatus, EnrollmentStatus, PaymentStatus, ProductType
 from app.services.consent import LAB_REQUIRED_CONSENT_TYPES, REQUIRED_CONSENT_TYPES
 from app.services.enrollment_guards import lock_enrollment
 from app.core.product_operations import policy_for
@@ -51,11 +51,16 @@ def enrollment_readiness(session: Session, enrollment_id, *, lock: bool = False)
             paid_awaiting_consent=False, consent_complete_awaiting_payment=False,
             activation_state="floor_activation_not_available",
         )
+    artifact_statuses = {
+        consent_id: security_status
+        for consent_id, security_status in session.exec(select(ConsentArtifact.consent_id, ConsentArtifact.security_status)).all()
+    }
     if product is not None and product.type == ProductType.LAB:
         rows = list(session.exec(select(LegalConsent).where(LegalConsent.enrollment_id == enrollment_id)))
         verified = {
             row.document_type for row in rows
             if row.status == ConsentStatus.VERIFIED and row.template_version_id is not None
+            and artifact_statuses.get(row.id) == ConsentArtifactSecurityStatus.CLEAN
         }
         pending = {row.document_type for row in rows if row.status == ConsentStatus.PENDING_VERIFICATION}
         rejected = {row.document_type for row in rows if row.status == ConsentStatus.REJECTED}
@@ -78,9 +83,9 @@ def enrollment_readiness(session: Session, enrollment_id, *, lock: bool = False)
     rows = list(session.exec(select(LegalConsent).where(LegalConsent.enrollment_id == enrollment_id)))
     verified, pending, rejected, superseded, legacy = set(), set(), set(), set(), set()
     for row in rows:
-        if row.is_legacy_accepted:
+        if row.is_legacy_accepted and row.document_storage_key is None:
             legacy.add(row.document_type)
-        elif row.status == ConsentStatus.VERIFIED:
+        elif row.status == ConsentStatus.VERIFIED and artifact_statuses.get(row.id) == ConsentArtifactSecurityStatus.CLEAN:
             verified.add(row.document_type)
         elif row.status == ConsentStatus.PENDING_VERIFICATION:
             pending.add(row.document_type)

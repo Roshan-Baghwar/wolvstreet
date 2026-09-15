@@ -2,8 +2,8 @@ from uuid import UUID
 
 from sqlmodel import Session, select
 
-from app.models import Enrollment, LegalConsent, Product
-from app.models.enums import ConsentDocumentType, ConsentStatus, ProductType
+from app.models import ConsentArtifact, Enrollment, LegalConsent, Product
+from app.models.enums import ConsentArtifactSecurityStatus, ConsentDocumentType, ConsentStatus, ProductType
 
 REQUIRED_CONSENT_TYPES = (
     ConsentDocumentType.ENROLLMENT_AGREEMENT,
@@ -40,13 +40,17 @@ def get_missing_consents(session: Session, enrollment_id: UUID) -> set[ConsentDo
         LegalConsent.enrollment_id == enrollment_id,
         LegalConsent.document_type.in_(required),
     ]
+    query = select(LegalConsent.document_type).join(ConsentArtifact, ConsentArtifact.consent_id == LegalConsent.id, isouter=True).where(*conditions)
+    clean_uploaded = (
+        (LegalConsent.status == ConsentStatus.VERIFIED)
+        & (ConsentArtifact.security_status == ConsentArtifactSecurityStatus.CLEAN)
+    )
     if product_type == ProductType.LAB:
-        conditions.append(LegalConsent.status == ConsentStatus.VERIFIED)
-        conditions.append(LegalConsent.template_version_id.is_not(None))
+        query = query.where(clean_uploaded, LegalConsent.template_version_id.is_not(None))
     else:
-        conditions.append(
-            (LegalConsent.status == ConsentStatus.VERIFIED)
-            | (LegalConsent.is_legacy_accepted.is_(True))
-        )
-    signed = set(session.exec(select(LegalConsent.document_type).where(*conditions)))
+        # Explicit historical URL-only acceptance is retained. It is visibly
+        # legacy provenance, not a claim that an uploaded artifact was scanned.
+        legacy_url = LegalConsent.is_legacy_accepted.is_(True) & LegalConsent.document_storage_key.is_(None)
+        query = query.where(clean_uploaded | legacy_url)
+    signed = set(session.exec(query))
     return required - signed

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, Copy, ExternalLink, GraduationCap, Plus, RefreshCw } from 'lucide-react'
+import { Check, Copy, Download, ExternalLink, GraduationCap, Plus, RefreshCw } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { getCohorts } from '../../api/cohorts'
 import { getConsentDocument, getConsentTemplateDocument, getEnrollmentConsents, getPublishedConsentTemplates, rejectConsent, uploadConsentDocument, verifyConsent } from '../../api/consents'
@@ -26,6 +26,12 @@ function formatMoney(value) {
 
 function formatLabel(value) {
   return value ? value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()) : '--'
+}
+
+const SECURITY_LABELS = {
+  quarantined: 'Scanning / quarantined', clean: 'Security cleared', rejected: 'Security rejected',
+  scan_error: 'Scanner error', legacy_unscanned: 'Legacy unscanned', structural_only: 'Structural checks only',
+  checksum_mismatch: 'Checksum mismatch',
 }
 
 const REQUIRED_CONSENTS = [
@@ -217,7 +223,7 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
     return () => { current = false }
   }, [enrollment.id])
 
-  const templateByType = new Map(templates.filter((template) => template.status === 'published').map((template) => [template.document_type, template]))
+  const templateByType = new Map(templates.filter((template) => template.status === 'published' && template.security_status === 'clean').map((template) => [template.document_type, template]))
   const missingTemplateTypes = requiredConsents.filter(({ type }) => !templateByType.has(type))
   const missingCount = readiness?.missing_types?.length ?? requiredConsents.length
   const allConsentsComplete = readiness?.consent_complete === true
@@ -229,9 +235,9 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
     if (mutation || isReadOnly || !recordingType || !documentFile || !template) return
     setError(''); setSuccess(''); setMutation(`consent:${recordingType}`)
     try {
-      await uploadConsentDocument(enrollment.id, recordingType, template.id, documentFile)
+      const uploaded = await uploadConsentDocument(enrollment.id, recordingType, template.id, documentFile)
       await refreshConsentState()
-      setSuccess(`${requiredConsents.find(({ type }) => type === recordingType)?.label} uploaded and pending verification.`)
+      setSuccess(uploaded.artifact_security_status === 'clean' ? `${requiredConsents.find(({ type }) => type === recordingType)?.label} uploaded, security cleared, and pending verification.` : `Upload preserved with security status: ${SECURITY_LABELS[uploaded.artifact_security_status] || uploaded.artifact_security_status}. It cannot be verified or downloaded.`)
       setRecordingType(''); setDocumentFile(null)
     } catch (requestError) { setError(({ 409: 'A current submission already exists. Refresh and review it.', 410: 'This consent workflow is retired. Refresh and use a published template.', 413: 'The PDF exceeds the upload limit.', 422: 'The PDF or template selection is invalid.' })[requestError.status] || requestError.message || 'Unable to record consent.') }
     finally { setMutation('') }
@@ -239,16 +245,11 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
 
   async function handleViewDocument(consent) {
     if (viewingConsentId) return
-    const viewer = window.open('', '_blank')
-    if (viewer) viewer.opener = null
     setError(''); setViewingConsentId(consent.id)
     try {
       const blob = await getConsentDocument(consent.id)
-      const objectUrl = URL.createObjectURL(blob)
-      if (viewer) viewer.location.href = objectUrl
-      else setError('The browser blocked the document viewer. Allow pop-ups and try again.')
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000)
-    } catch (requestError) { viewer?.close(); setError(requestError.status === 409 ? 'This legacy document must be reconciled before it can be opened.' : requestError.message || 'Unable to open the signed document.') }
+      downloadBlob(blob, consent.document_original_name || `signed-consent-${consent.id}.pdf`)
+    } catch (requestError) { setError(requestError.reasonCode ? `${requestError.message} (${requestError.reasonCode})` : requestError.message || 'Unable to download the signed document.') }
     finally { setViewingConsentId('') }
   }
 
@@ -307,14 +308,16 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
           const compatibleLegacy = readiness?.compatible_legacy_types?.includes(type)
           const complete = readiness?.verified_types?.includes(type) || compatibleLegacy
           const state = compatibleLegacy ? 'Compatible legacy' : consent ? formatLabel(consent.status) : 'Missing'
+          const securityClean = consent?.artifact_security_status === 'clean'
+          const securityCorrectionAllowed = ['rejected', 'scan_error', 'structural_only', 'checksum_mismatch'].includes(consent?.artifact_security_status)
           return <div className="workspace-consent-row" key={type}>
             <span className={complete ? 'consent-check signed' : 'consent-check'}>{complete ? <Check size={14} /> : '!'}</span>
-            <div><strong>{label}</strong><span>{state}{consent ? ` · ${formatDate(consent.signed_at)}${consent.document_original_name ? ` · ${consent.document_original_name}` : ''}` : ''}</span><span>{template ? `${template.title} · Version ${template.version}` : 'No published template is available.'}</span>{consent?.rejection_reason && <span role="alert">Reason: {consent.rejection_reason}</span>}{compatibleLegacy && !consent?.has_stored_document && <span>Legacy evidence requires migration or review; no external link is opened.</span>}{history.length > 0 && <span>History: {history.map((item) => formatLabel(item.status)).join(', ')}</span>}</div>
+            <div><strong>{label}</strong><span>{state}{consent ? ` · ${formatDate(consent.signed_at)}${consent.document_original_name ? ` · ${consent.document_original_name}` : ''}` : ''}</span><span>{template ? `${template.title} · Version ${template.version}` : 'No security-cleared published template is available.'}</span>{consent && <span className={`consent-security ${consent.artifact_security_status || 'legacy_unscanned'}`}>{SECURITY_LABELS[consent.artifact_security_status] || 'No scanned artifact'}{consent.artifact_security_checked_at ? ` · ${formatDate(consent.artifact_security_checked_at)}` : ''}</span>}{consent?.artifact_security_reason && <span role="alert">Security: {consent.artifact_security_reason}</span>}{consent?.rejection_reason && <span role="alert">Reason: {consent.rejection_reason}</span>}{compatibleLegacy && !consent?.has_stored_document && <span>Legacy URL-only evidence retains explicit historical provenance; it is not represented as scanned.</span>}{history.length > 0 && <span>History: {history.map((item) => formatLabel(item.status)).join(', ')}</span>}</div>
             <div className="workspace-consent-actions">
               {template && <button type="button" onClick={() => handleViewTemplate(template)} disabled={Boolean(mutation) || Boolean(viewingConsentId)}>{viewingConsentId === `template:${template.id}` ? 'Downloading…' : 'Download template'} <ExternalLink size={12} /></button>}
-              {consent?.has_stored_document && <button type="button" onClick={() => handleViewDocument(consent)} disabled={Boolean(viewingConsentId)}>{viewingConsentId === consent.id ? 'Opening...' : compatibleLegacy ? 'View reconciled evidence' : 'View signed PDF'} <ExternalLink size={12} /></button>}
-              {consent?.status === 'pending_verification' && <><button type="button" onClick={() => handleVerify(consent)} disabled={Boolean(mutation)}>Verify</button><button type="button" onClick={() => { setRejectingConsentId(consent.id); setRejectionReason(''); setError('') }} disabled={Boolean(mutation)}>Reject</button></>}
-              {!isReadOnly && (!consent || ['rejected', 'superseded'].includes(consent.status)) && <button type="button" onClick={() => { setRecordingType(type); setDocumentFile(null); setError('') }} disabled={Boolean(mutation) || !template}>{consent ? 'Upload correction' : 'Upload signed PDF'}</button>}
+              {consent?.has_stored_document && <button type="button" onClick={() => handleViewDocument(consent)} disabled={Boolean(viewingConsentId) || !securityClean} title={securityClean ? undefined : 'Download is available only after security clearance.'}>{viewingConsentId === consent.id ? 'Downloading...' : 'Download signed PDF'} <Download size={12} /></button>}
+              {consent?.status === 'pending_verification' && <><button type="button" onClick={() => handleVerify(consent)} disabled={Boolean(mutation) || !securityClean} title={securityClean ? undefined : 'Verify is available only after security clearance.'}>Verify</button><button type="button" onClick={() => { setRejectingConsentId(consent.id); setRejectionReason(''); setError('') }} disabled={Boolean(mutation)}>Reject</button></>}
+              {!isReadOnly && (!consent || ['rejected', 'superseded'].includes(consent.status) || securityCorrectionAllowed) && <button type="button" onClick={() => { setRecordingType(type); setDocumentFile(null); setError('') }} disabled={Boolean(mutation) || !template}>{consent ? 'Upload correction' : 'Upload signed PDF'}</button>}
             </div>
             {rejectingConsentId === consent?.id && <div className="workspace-reject-form"><label><span>Rejection reason</span><textarea value={rejectionReason} maxLength={1000} onChange={(event) => setRejectionReason(event.target.value)} required /></label><span>{rejectionReason.length}/1000</span><button type="button" onClick={() => handleReject(consent)} disabled={Boolean(mutation) || !rejectionReason.trim()}>Confirm rejection</button><button type="button" onClick={() => { setRejectingConsentId(''); setRejectionReason('') }} disabled={Boolean(mutation)}>Cancel</button></div>}
           </div>
@@ -324,7 +327,7 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
           <span>Template: {templateByType.get(recordingType)?.title} · Version {templateByType.get(recordingType)?.version}</span>
           <label><span>Select signed PDF</span><input type="file" accept="application/pdf,.pdf" onChange={(event) => setDocumentFile(event.target.files?.[0] || null)} disabled={Boolean(mutation)} required /><small>PDF only · Maximum 10 MiB</small></label>
           {documentFile && <span className="selected-consent-file">Selected: {documentFile.name}</span>}
-          <div><button type="button" onClick={() => { setRecordingType(''); setDocumentFile(null) }} disabled={Boolean(mutation)}>Cancel</button><button type="submit" disabled={Boolean(mutation) || !documentFile}>{mutation.startsWith('consent:') ? 'Uploading...' : 'Upload / Record Consent'}</button></div>
+          <div><button type="button" onClick={() => { setRecordingType(''); setDocumentFile(null) }} disabled={Boolean(mutation)}>Cancel</button><button type="submit" disabled={Boolean(mutation) || !documentFile}>{mutation.startsWith('consent:') ? 'Uploading and scanning...' : 'Upload / Record Consent'}</button></div>
         </form>}
       </section>
 

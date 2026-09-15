@@ -1,27 +1,36 @@
 # Post-reconciliation release audit
 
-**Audit window:** 2026-09-11, resumed and finalized 2026-09-13
+**Audit window:** 2026-09-11, resumed and finalized 2026-09-13; remediation status updated 2026-09-15
 **Branch:** `audit/backend-release-stabilization`
 **Starting `origin/dev`:** `3e058c23615a2b15795eea4fba65e10cff775f9d`
 **Starting subject:** `Merge pull request #29 from Roshan-Baghwar/feat/backend-academy-finance`
-**Scope:** report-first, documentation-only audit of the latest reconciled `dev`; no application, test, configuration, dependency, or migration correction is included.
+**Scope:** the original report-first audit plus factual Batch 7A, 7B, and 7C remediation status. Remediation code remains in its independently reviewable feature branches.
 
 ## Executive decision
 
-**Recommendation: Not ready for `dev -> main` due to four P1 findings.**
+**Recommendation: no P0 or P1 release blocker remains from this audit after Batches 7A–7C.**
 
-No P0 was found. The Academy and Lab authoritative services, purpose-aware settlement, concurrency constraints, lifecycle arithmetic, legacy retirement guards, public lead-only flows, and supported PostgreSQL provisioning all performed correctly in their focused verification. Batch 7B has remediated the unified-admin consent-template dead end; the remaining findings retain their independently documented status. In particular, uploaded PDFs still receive only a five-byte signature check before storage, so REL-P1-004 remains open even though template delivery is now attachment-only.
+No P0 was found. Batch 7A closed unsupported-product lifecycle writes and the Academy generic-payment bypass (REL-P1-001/002). Batch 7B closed the unified-admin consent-template dead end (REL-P1-003). Batch 7C adds structural PDF validation, mandatory production ClamAV scanning, quarantine-first storage, explicit security states, clearance guards, and attachment-only delivery, closing REL-P1-004. Remaining P2/P3 findings and operational/legal prerequisites still require deliberate follow-up before production release.
 
 Finding counts:
 
 | Class | Count |
 |---|---:|
 | P0 | 0 |
-| P1 | 4 |
+| P1 open | 0 |
+| P1 remediated | 4 |
 | P2 | 7 |
 | P3 | 3 |
-| Accepted limitation | 6 |
+| Accepted limitation | 5 |
 | False positive closed | 5 |
+
+### Batch 7C remediation evidence
+
+- Branch start: `93b26317a1bc9cd7d6d54237566ec7d956c98ded` (the Batch 7B merge); migration head `9c4e7a1b3d62`, parent `7b2d4f6a8c03`.
+- Full backend suite with warnings as errors: **383 passed**, zero warnings. Focused consent/PDF suite: **56 passed**. Frontend lint passed; **45 tests passed**; the non-live production build completed with 1,897 modules and only the existing large-chunk advisory.
+- Disposable PostgreSQL 16 provisioning, no-drift comparison, empty downgrade/re-upgrade, populated downgrade refusal, real ClamAV clean/EICAR/error behavior, concurrent template clearance, signed-artifact promotion, immutable-checksum enforcement, and checksum-failure blocking passed.
+- Authenticated browser checks covered clean template clearance/publication, clean signed-consent clearance/verification, active-content rejection, scanner-unavailable failure, disabled non-clean actions, authenticated attachment retrieval, desktop rendering, explicit 390×844 rendering without horizontal overflow, visible keyboard focus, and an empty warning/error console.
+- Existing rows migrate to `LEGACY_UNSCANNED`; the operator command is report-first and refuses to infer cleanliness. Three frozen-bootstrap placeholders without files remained blocked as `artifact_missing` in the disposable dry run.
 
 ## Verified baseline
 
@@ -56,7 +65,7 @@ The focused test list uses `test_release_repairs.py` for shared payment/webhook 
 
 The authoritative path is consistent with a three-month educational programme. `academy_billing.py` creates a single `ACADEMY_COURSE_FEE` order only for a pending, supported, consent-complete enrollment. `academy_billing.settle_academy_order` validates the trusted order/payment relationship, preserves financial truth, and invokes the Batch 6A activation service. `academy_lifecycle.py` snapshots cohort dates or computes exactly three calendar months for cohortless activation, completes only at/after the half-open term end, and records terminal withdrawal without refund. Academy settlement creates no `MembershipPeriod`; PostgreSQL verification asserted that invariant. No authoritative Academy service depends on evaluation, Reward, payout, or early-completion state.
 
-The exception is REL-P1-002: shared legacy Payment routes remain writable for already-active Academy rows.
+Batch 7A removed the former REL-P1-002 exception: generic Payment/link/subscription write paths now reject Academy enrollments in every lifecycle state; purpose-aware BillingOrders remain authoritative.
 
 ### Lab
 
@@ -70,7 +79,7 @@ All discovered write routes call `retired(...)` before reaching constructors or 
 
 ### Floor and Desk
 
-No Desk model, public deposit, fund custody, allocation, trader compensation, or payout-sharing backend was found. Desk copy identifies a planned internal pathway. Floor public Apply is lead capture. However, REL-P1-001 proves the generic admin APIs can create a Floor product, enrollment, Payment, and Subscription, and can directly mutate that enrollment/subscription state. This violates the planned-only boundary.
+No Desk model, public deposit, fund custody, allocation, trader compensation, or payout-sharing backend was found. Desk copy identifies a planned internal pathway. Floor public Apply remains lead capture. Batch 7A closed REL-P1-001 by denying unsupported enrollment, Payment, gateway-link, Subscription, and status writes while preserving historical reads and the public lead path.
 
 ## Complete mutation-path inventory
 
@@ -83,7 +92,7 @@ All normal admin mutations below depend on `get_current_admin` (active AdminUser
 | Student | `POST /students`; `POST /leads/{id}/convert`; development `seed_academy_demo` | Unique email/phone behavior per schema; conversion requires unconverted Lead | One commit; database uniqueness | Admin identity is not stored on Student; duplicate failure is controlled by routes/tests |
 | Product | `POST /products`; `PATCH /products/{id}`; demo seed | Academy and Lab update guards enforce supported shapes; type immutable on update | Commit; Academy enrollment rows locked before material term changes | Admin-authenticated but no creator/change audit; Floor creation remains possible (REL-P1-001) |
 | Enrollment | `POST /enrollments`; `PATCH /enrollments/{id}/status`; Lead conversion does **not** enroll; Academy activation/lifecycle and Lab settlement/reconciliation mutate status | Academy new shape one-time/3 months; Lab 4,999/month and eligibility; generic non-Lab path accepts Floor; Academy active uses guarded activation; Lab generic status blocked | Enrollment row locks in financial/lifecycle services; uniqueness for duplicate relationships; commits per authoritative operation | Academy lifecycle events capture authoritative actor/system transitions; generic Floor status has no audit and permits bypass (REL-P1-001) |
-| ConsentTemplateVersion | `POST /consent-templates`; `POST /{id}/publish`; `POST /{id}/retire` | PDF, non-Evaluation type; only Draft publishes; checksum verified before publish; one Published/type; only Published retires | File saved before DB commit with cleanup on DB failure; per-type PostgreSQL advisory lock, row locks, optimistic publication precondition, and partial unique index | Created/published/retired admin IDs and timestamps; conflicts rollback; unified admin added by Batch 7B; weak PDF validation remains REL-P1-004 |
+| ConsentTemplateVersion | `POST /consent-templates`; `POST /{id}/publish`; `POST /{id}/retire` | Non-Evaluation PDF enters quarantine; only structurally valid and malware-scanned `CLEAN` Draft publishes; checksum is rechecked; one Published/type | Quarantine truth commits before scanning; clean promotion is atomic/recoverable; per-type PostgreSQL advisory lock, row locks, optimistic publication precondition, and partial unique index | Created/published/retired admin IDs and timestamps; append-only security events; unified admin from Batch 7B and Batch 7C clearance/download gating |
 | LegalConsent / ConsentArtifact / ConsentAuditEvent | `POST /enrollments/{id}/consents/upload`; `POST /consents/{id}/verify`; `POST /consents/{id}/reject`; integrity check/download append audit events; consent reconciliation may fill legacy checksum | Enrollment-product document set enforced; current Published template required; upload -> pending; only pending -> verified/rejected; rejected resubmission supersedes; URL route returns 410 | Current-consent row lock, partial unique index, parent flush before artifact/audit children; failed DB write removes just-created file; verification durable before activation check | Submitted/reviewer/download identities recorded; event table append-only trigger verified in PostgreSQL; caller-supplied IP is untrusted (REL-P2-003) |
 | Payment | Generic `POST /enrollments/{id}/payments`; `PATCH /payments/{id}/status`; generic gateway link; Academy/Lab manual/link handlers; Razorpay webhook; reconciliation links legacy Academy payments | Amount from enrollment/order; Lab generic finance blocked; pending Academy generic creation blocked but active Academy not blocked; order paths validate purpose/amount/currency | Order/enrollment/payment locks and unique order relation in reconciled flows; generic path locks enrollment/payment; financial truth may commit with reconciliation reason | Server settlement time/admin identity on order flows; duplicate webhooks return success without effects; generic bypass REL-P1-002 |
 | BillingOrder | Academy create/manual/link/reconcile; Lab initial/renewal/manual/link; webhook settlement; Lab cancellation cancels safe pending renewal | Trusted server purpose; exact INR price; pending-only settlement; purpose/amount constraints; cancelled/expired ordinary settlement rejected | Row locks; partial unique current order/period indexes; payment/order uniqueness; transactionally advances authoritative entitlement | Creator/admin or documented system reconciliation; duplicate settlement controlled; provider failure leaves recoverable state |
@@ -103,7 +112,7 @@ No background timer, Celery worker, cron, or hidden scheduler mutates these enti
 - Passwords use Passlib bcrypt. Login returns the same generic error for absent, inactive, or incorrect credentials. There is no public signup.
 - Staging/production startup validates psycopg PostgreSQL, strong JWT entropy, explicit HTTPS CORS origins, absolute persistent consent storage, coherent Razorpay credentials, and non-wildcard trusted hosts.
 - Safe error middleware returns a generic 500 and logs exception type/frames without request bodies, SQL parameters, auth headers, or exception messages.
-- Consent/template files and internal notes are behind admin auth. Downloads verify SHA-256 first and use `nosniff` plus `private, no-store`; Batch 7B template downloads use attachment disposition, while signed-consent artifacts still use inline disposition. Deep PDF structural validation and quarantine remain open (REL-P1-004).
+- Consent/template files and internal notes are behind admin auth. Batch 7C requires `CLEAN` security state and a fresh SHA-256 match, then serves both template and signed evidence as `application/pdf` attachments with server-generated names, `nosniff`, `private, no-store, max-age=0`, and `Pragma: no-cache`. No inline preview remains.
 - Payment provider references are exposed only to authenticated admin responses; webhook secrets and credentials are not serialized or logged.
 - Public Lead creation necessarily accepts PII. Admin lead/student/appointment APIs expose that PII to every active admin because there is no RBAC. This is acceptable only for a tightly controlled initial administrator population; see REL-P3-001.
 - The frontend stores the 12-hour bearer in `localStorage`, clears it on logout/401, and has no refresh, revocation list, or server-side session (REL-P2-007).
@@ -114,7 +123,9 @@ No background timer, Celery worker, cron, or hidden scheduler mutates these enti
 - Lab requires its separate Membership Agreement and Risk & Third-Party Provider Acknowledgement, verified against the Lab enrollment. Cross-product template use is rejected.
 - Only verified Lab consent counts. Academy preserves explicit legacy-acceptance compatibility while pending/rejected/superseded states do not satisfy new readiness.
 - One current consent per enrollment/type and one Published template/type are enforced by partial unique indexes on both PostgreSQL and SQLite.
-- Uploads stream to an atomic temporary file, enforce size, compute SHA-256, fsync, hard-link without overwrite, sanitize names, reject traversal keys, and clean request-created objects when DB persistence fails.
+- Uploads stream first to a private quarantine root under server-generated keys, enforce size, compute SHA-256, fsync, prevent overwrite, reject traversal/symlink escapes, and never become publishable/verifiable/downloadable before parser and malware clearance.
+- Strict `pypdf` parsing rejects malformed/truncated/prefixed/appended polyglots, encryption, zero pages, excessive pages/object graphs/depth, JavaScript, open/additional/launch/URI actions, embedded files, rich media, XFA, and other active external actions. Exact bytes are accepted or rejected; no legal document is rewritten.
+- Production/staging require bounded `clamd` streaming with fail-closed connection/read/protocol behavior. Development structural-only mode is visibly blocked rather than reported clean; the deterministic fake is test-only.
 - Artifact checksums and metadata are immutable; consent audit events are append-only. Download/integrity failure records an audit event. Reconciliation reports missing, mismatched, and orphan files and only fills absent legacy checksums with `--apply`; it never deletes.
 - Against the disposable empty DB, the configured local storage reconciliation reported seven orphan files under `backend/storage/consents`. These were pre-existing ignored local artifacts, not tracked release files or production data. Operator review is REL-P3-003; the audit did not delete them.
 
@@ -124,7 +135,7 @@ No background timer, Celery worker, cron, or hidden scheduler mutates these enti
 - `Payment.billing_order_id` is the smallest trusted relationship: historical nulls remain valid, while order-linked payments are unique and constrained. Order purpose—not client metadata or free text—classifies current money.
 - Finance uses Decimal values and `paid_at >= start AND paid_at < next boundary`. Failed/pending/refunded payments do not enter collected totals; pending BillingOrders are separate. Academy, Lab initial, Lab renewal, legacy evaluation, legacy unclassified, and other unclassified categories are distinct.
 - Dashboard Academy/Lab collection cards use the same purpose filters as Finance. Finance gross additionally includes explicitly separated legacy evaluation and unclassified categories. Thus the displayed Academy/Lab totals agree; consolidated gross is intentionally broader. Deprecated response aliases named `revenue_*` remain for compatibility, while current UI labels say gross collections and expressly disclaim recognized revenue/profit/taxable income/cash.
-- REL-P2-002 limits production scalability of collection history filtering. REL-P1-002 can create new records in the “legacy unclassified” bucket after reconciliation, so it also undermines Finance completeness.
+- REL-P2-002 still limits production scalability of collection history filtering. Batch 7A prevents the former REL-P1-002 path from creating new Academy records in the legacy-unclassified bucket.
 
 ## Appointment result
 
@@ -144,6 +155,8 @@ An isolated container named `codex-release-audit-pg16` ran PostgreSQL **16.15** 
 - Exact inspected enum order included BillingOrder purposes `LAB_INITIAL_MEMBERSHIP`, `LAB_MEMBERSHIP_RENEWAL`, `ACADEMY_COURSE_FEE`; statuses `PENDING`, `PAID`, `CANCELLED`, `EXPIRED`; Lab consent labels; and Subscription statuses `ACTIVE`, `PAST_DUE`, `CANCELLED`, `EXPIRED`.
 
 The named audit container and every database inside it must be removed at audit completion; cleanup result is recorded in the final Git section below.
+
+Batch 7C separately used isolated PostgreSQL 16 and ClamAV containers. Supported frozen bootstrap reached `9c4e7a1b3d62` with 25 tables and no model/schema drift. Existing artifacts upgraded as `LEGACY_UNSCANNED`. Empty downgrade to `7b2d4f6a8c03` and re-upgrade passed; populated downgrade refused because security history cannot be represented at the parent. Concurrent clearance produced one authoritative promotion, both duplicate callers observed `CLEAN`, signed-artifact promotion passed under the revised immutability trigger, and direct checksum mutation remained database-blocked. The production adapter accepted a generated static PDF, rejected runtime-generated EICAR, and failed closed when `clamd` was unavailable.
 
 ## Reconciliation command result
 
@@ -169,7 +182,7 @@ The UI was exercised in the only available Codex in-app browser viewport against
 - Public Lab displayed INR 4,999/month, separate provider fees, student ownership/control, no WOLVS payout share, and no guarantees. A synthetic local Lab enquiry reached “Your enquiry is with us” and created no enrollment/payment.
 - Public Academy displayed the three-month educational model and independent-provider disclaimers. A synthetic local Academy enquiry also succeeded and remained lead-only.
 - No public checkout, student dashboard, or Desk portal route was found.
-- Consent upload/review cards remain enrollment-scoped. Batch 7B added `/admin/consent-templates` for catalogue readiness, draft creation, publish/retire confirmation, lifecycle history, and authenticated attachment downloads; enrollment blockers link to it with a safe return path (REL-P1-003 remediated).
+- Consent upload/review cards remain enrollment-scoped. Batch 7B added `/admin/consent-templates`; Batch 7C adds visible quarantine/clean/rejected/scanner-error/legacy states, bounded explanations, and security-gated Publish/Verify/Download actions. Synthetic clean template and signed-consent flows passed end to end; JavaScript and unavailable-scanner examples remained blocked.
 - Login/logout, 401 clearing, focus handling, modal Escape/keyboard behavior, busy-state duplicate-click prevention, backend error projection, and mobile layouts have passing frontend tests. A true expired JWT could not be injected through the constrained browser automation surface; backend auth tests and the client’s 401 handler were inspected instead.
 
 ## Static scan disposition
@@ -189,6 +202,8 @@ Repository-wide searches covered all requested terms. Findings were interpreted 
 
 ### REL-P1-001 — Planned Floor can acquire a full admin lifecycle
 
+- **Status:** remediated by Batch 7A (`2939ea5` / merged as PR #31). Unsupported product enrollment, finance, subscription, gateway, and direct-status write paths now return the stable `unsupported_product_operation` conflict while historical reads and public lead capture remain.
+
 - **Severity/domain:** P1—release blocker; Floor/domain isolation and finance.
 - **Evidence:** `frontend/src/pages/admin/Products.jsx:8,65-68` offers creation of `wolvs_floor`; `backend/app/api/routes/products.py:24-38` accepts it; `backend/app/api/routes/enrollments.py:158-187` has Academy/Lab-specific checks but falls through for Floor; `backend/app/api/routes/payments.py:63-102` blocks Lab and pending Academy only; `backend/app/api/routes/subscriptions.py:38-59` accepts any non-Lab monthly product; `enrollments.py:284-310` directly changes non-Academy/non-Lab status.
 - **Reproduction:** On disposable PostgreSQL, authenticated calls created Floor product `ee9f1ec9-3619-40d8-8102-59ccc7381e4f`, enrollment `205dc9f5-297a-4550-9212-91eca9f507d1`, Payment `0a70992f-894e-4962-8b9f-a48e140adb29`, and Subscription `8e85e88e-81cd-454e-8d9b-00a95215965c` without error.
@@ -197,6 +212,8 @@ Repository-wide searches covered all requested terms. Findings were interpreted 
 - **Proof:** API tests for every shared mutation returning stable 409; UI regression hiding enrollment controls; existing historical Floor rows remain readable. No migration unless deployed write-path inventory discovers such rows; if present, operator classification is required, not deletion.
 
 ### REL-P1-002 — Active Academy bypasses purpose-aware BillingOrder
+
+- **Status:** remediated by Batch 7A. The lockdown applies to Academy enrollments regardless of pending/active/completed/withdrawn status; purpose-aware Academy BillingOrders remain the only supported new-money path.
 
 - **Severity/domain:** P1—release blocker; Academy billing/data integrity.
 - **Evidence:** `payments.py:76-77` and `gateway.py:49-50` require a BillingOrder only when Academy status is `PENDING`; `course_payment.py:10-18` merely prevents a second paid Payment. An active historical/inconsistent Academy row without a paid Payment can create a new unclassified Payment and later settle through the generic route/webhook.
@@ -210,16 +227,15 @@ Repository-wide searches covered all requested terms. Findings were interpreted 
 - **Status:** remediated by Batch 7B; verified on a disposable PostgreSQL 16 database and in the authenticated unified admin at desktop and mobile widths.
 - **Resolution:** `/admin/consent-templates` provides a current/historical version registry, readiness summary, allowlisted draft creation, guarded publish/retire operations, stable lifecycle errors, and authenticated attachment downloads. Academy and Lab groups remain distinct; Evaluation Terms is historical-only. Enrollment missing-template states name exact blockers and link to the registry.
 - **Preservation:** legal approval still occurs outside the software, no legal content is generated, historical consent/version links remain unchanged, and the one-published-version rule remains database-enforced. Lifecycle actors are shown only as recorded identifiers because the API does not expose verified display-name snapshots.
-- **Residual risk:** this closes only the administration dead-end. REL-P1-004 remains a separate release blocker until Batch 7C provides structural validation and quarantine.
+- **Residual risk:** legal approval and document content remain external operational responsibilities; Batch 7C has independently closed the former document-ingress blocker.
 
 ### REL-P1-004 — Uploaded PDFs are not structurally validated or quarantined
 
-- **Severity/domain:** P1—release blocker for production exposure; security/consent storage.
-- **Evidence:** `consent_storage.py:52-82` accepts any nonempty stream whose first five bytes equal `%PDF-`; route MIME comes from the client (`consents.py:41,113`). Batch 7B changed authenticated template delivery to attachment disposition, but signed-consent artifacts remain inline and there is still no parser validation, active-content policy, malware scan, quarantine state, or object-serving isolation.
-- **Reproduction:** Upload bytes beginning `%PDF-` followed by arbitrary content with `application/pdf`; current tests establish that the signature is the only content check. Attachment-only template delivery reduces one inline-render exposure but does not establish that any stored PDF is structurally valid or clean.
-- **Impact:** A document received from an external person can be stored and rendered to staff despite being malformed, polyglot, or malicious. Authentication and checksum integrity do not establish content safety.
-- **Correction/batch:** `fix/security-consent-document-ingress`: strict PDF structural parse, safe failure cleanup, quarantine/scan adapter with production fail-closed configuration, attachment or isolated-origin serving policy, and operational retention/incident handling. Keep hashes/artifacts immutable.
-- **Proof:** malformed/truncated/polyglot/oversize/password-protected/active-content fixtures; scanner unavailable/malicious/clean states; no inline render before clean; upload cleanup and existing-document compatibility. A status migration is likely if quarantine state is persisted; operator scanning/backfill policy required for existing artifacts.
+- **Status:** resolved by Batch 7C on `fix/consent-pdf-security`.
+- **Controls:** all new files enter private quarantine; `pypdf` performs strict bounded structural/catalogue/page/object-graph inspection; prohibited active capabilities and URI actions are rejected; `clamd` receives a bounded stream with timeouts and no uploaded filename or shell invocation; scanner errors fail closed. Only `CLEAN` artifacts can publish, verify, satisfy Academy/Lab readiness, or download.
+- **State/history:** explicit `QUARANTINED`, `CLEAN`, `REJECTED`, `SCAN_ERROR`, `LEGACY_UNSCANNED`, `STRUCTURAL_ONLY`, and `CHECKSUM_MISMATCH` states carry bounded reason/version/timestamp metadata and append-only security events. Existing files are never assumed clean and are handled by a dry-run-default reconciliation command.
+- **Delivery:** both routes recheck immutable SHA-256 and return authenticated attachment-only PDF responses with restrictive cache and `nosniff` headers; the frontend revokes its temporary object URL and exposes no inline preview, storage key, path, signature name, or raw scanner result.
+- **Proof:** focused structural/scanner/storage/state tests, full warning-free suite, disposable PostgreSQL upgrade/downgrade/concurrency/immutability checks, real ClamAV clean/EICAR/unavailable behavior, and authenticated desktop/390×844 browser flows all passed. Operational scanner capacity, filesystem encryption/backup, and rejected-file retention duration remain deployment/legal decisions, not a missing application control.
 
 ### REL-P2-001 — Bootstrap verifier’s final concurrency check is stale
 
@@ -309,7 +325,8 @@ Repository-wide searches covered all requested terms. Findings were interpreted 
 3. **Legacy tables/enum labels/routes remain.** They preserve history; mutation guards and archive-only UI are the correct current strategy.
 4. **Local filesystem consent storage can support a controlled single-host launch** only when its absolute persistent directory, permissions, encryption/backup/restore, monitoring, and retention procedure are operationally supplied. Object storage is a future availability/scaling choice, not automatically a code blocker after REL-P1-004.
 5. **No background scheduler platform.** Reconciliation CLIs/admin endpoints exist; periodic execution and alerting are deployment responsibilities.
-6. **Browser automation viewport limitation.** The in-app browser did not expose independent numeric desktop/mobile widths. Responsive/keyboard coverage therefore relies partly on the 36 passing frontend tests and source review.
+
+The original browser viewport limitation no longer applies: Batch 7C was verified with an explicit 390×844 override, measured zero horizontal document overflow, and confirmed a visible keyboard-focus outline before resetting to the desktop viewport.
 
 ## False positives closed
 
@@ -321,28 +338,27 @@ Repository-wide searches covered all requested terms. Findings were interpreted 
 
 ## Proposed correction sequence
 
-1. `fix/backend-floor-lifecycle-guard` (REL-P1-001), including a production read-only inventory of any existing Floor enrollments/payments/subscriptions.
-2. `fix/backend-academy-billing-closure` (REL-P1-002), then run Academy billing dry-run and resolve ambiguous unclassified current payments.
-3. `fix/security-consent-document-ingress` (REL-P1-004), with an approved quarantine/scanner/storage policy.
-4. Completed in Batch 7B: unified consent-template administration (REL-P1-003), independent of legal template content.
-5. `test/release-verifier-purpose-aware-billing` plus `docs/release-operations-current-state` (REL-P2-001/005).
-6. `perf/backend-finance-pagination` (REL-P2-002).
-7. Independent near-term branches for consent provenance, appointment events, repository artifacts, and admin sessions.
-8. Product/legal branches only after decisions: RBAC matrix, storage retention/encryption/backup, staff scheduling integrations, GST/invoices/refunds/chargebacks.
+1. Completed in Batch 7A: REL-P1-001/002 product write-path and Academy billing closure.
+2. Completed in Batch 7B: REL-P1-003 unified consent-template administration, independent of legal template content.
+3. Completed in Batch 7C: REL-P1-004 quarantine-first PDF structural/malware security and safe delivery.
+4. `test/release-verifier-purpose-aware-billing` plus `docs/release-operations-current-state` (REL-P2-001/005).
+5. `perf/backend-finance-pagination` (REL-P2-002).
+6. Independent near-term branches for consent provenance, appointment events, repository artifacts, and admin sessions.
+7. Product/legal branches only after decisions: RBAC matrix, storage retention/encryption/backup, staff scheduling integrations, GST/invoices/refunds/chargebacks.
 
 Each branch should be independently reviewable and must not combine historical-data cleanup with runtime behavior changes.
 
 ## Manual production-readiness checklist
 
 - [ ] Take and verify a restorable PostgreSQL backup; record row counts/checksums for financial and consent metadata.
-- [ ] Inventory Floor and unclassified Academy rows; resolve REL-P1-001/002 before migration.
-- [ ] Run supported bootstrap only for an empty DB; otherwise run `alembic current`, `upgrade head`, `current`, and `heads`; require one head `7b2d4f6a8c03` or the later approved release head.
+- [ ] Inventory any historical Floor and unclassified Academy rows; Batch 7A prevents new unsupported writes but does not relabel history.
+- [ ] Run supported bootstrap only for an empty DB; otherwise run `alembic current`, `upgrade head`, `current`, and `heads`; require one head `9c4e7a1b3d62` or the later approved release head.
 - [ ] Verify downgrade/rollback policy and rehearse application plus DB rollback without fabricating/relabeling financial history.
 - [ ] Provision persistent consent storage with least privilege, encryption/backup/restore, scanner/quarantine, monitoring, retention, and incident procedures.
 - [ ] Publish legally approved current Academy and Lab template versions deliberately; do not generate legal content from code.
 - [ ] Configure a strong JWT secret, explicit HTTPS origins/trusted hosts/public URLs, TLS/proxy forwarding, and controlled admin credentials.
 - [ ] If Razorpay is enabled, configure all live credentials, exact webhook secret and public HTTPS endpoint; test signature, amount/currency mismatch, duplicate delivery, and reconciliation without live charging.
-- [ ] Run consent, Lab, Academy lifecycle, and Academy billing reconciliation in dry-run; archive outputs; investigate every ambiguous/missing/mismatched/orphan result before explicit apply.
+- [ ] Run consent artifact security, consent storage, Lab, Academy lifecycle, and Academy billing reconciliation in dry-run; archive outputs; investigate every legacy/missing/mismatched/orphan result before explicit apply.
 - [ ] Run the complete warning-free backend suite, frontend lint/tests/build, PG16 verifiers, secret/artifact scan, and fixed release verifier.
 - [ ] Smoke login/session expiry, dashboard, students/leads/appointments/cohorts/products/enrollments, Academy/Lab consent and billing, Finance, archives, signed download, and public Academy/Lab enquiries at desktop/mobile widths.
 - [ ] Confirm monitoring/alerts, database/storage capacity, logs free of sensitive payloads, and an on-call owner for payment/consent reconciliation.
@@ -350,6 +366,6 @@ Each branch should be independently reviewable and must not combine historical-d
 
 ## Final Git and cleanup record
 
-Only this file is intended for the audit commit. No PR, merge, deployment, rebase, reset, amend, cherry-pick, force-push, production-data operation, live payment, student dashboard, public checkout, Evaluation/Reward reactivation, Floor/Desk backend implementation, or application correction was performed.
+The original audit commit changed only this file. Batch 7C is an independent implementation branch and introduces no PR, merge, deployment, production-data operation, live payment, student dashboard, public checkout, Evaluation/Reward reactivation, or Floor/Desk backend implementation.
 
-The audit began from a clean tree. During the pause, an unrelated uncommitted change appeared in `frontend/src/pages/public/PublicPages.css`; it is not authored by this audit and must remain excluded from the commit. Therefore the final working tree cannot be reported literally clean unless its owner commits/stashes/reverts it separately. The final response records the audit commit SHA, remote synchronization, and disposable-container removal after those operations complete.
+The audit began from a clean tree. Its unrelated abandoned `PublicPages.css` experiment was separately backed up and restored under the recorded product decision before Batch 7C. Batch 7C cleanup and local/remote SHA confirmation are recorded in its final report.

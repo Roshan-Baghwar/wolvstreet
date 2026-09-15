@@ -49,7 +49,7 @@ class LocalConsentDocumentStorage:
             raise InvalidStorageKey("Invalid document storage key.") from exc
         return candidate
 
-    def save_pdf(self, key: str, source: BinaryIO, max_bytes: int) -> StoredDocument:
+    def save_upload(self, key: str, source: BinaryIO, max_bytes: int, *, require_pdf_signature: bool = False) -> StoredDocument:
         destination = self._resolve(key)
         if destination.exists():
             raise FileExistsError("Document storage key already exists.")
@@ -72,7 +72,7 @@ class LocalConsentDocumentStorage:
                     output.write(chunk)
                 if total == 0:
                     raise InvalidConsentDocument("Consent document must not be empty.")
-                if signature != b"%PDF-":
+                if require_pdf_signature and signature != b"%PDF-":
                     raise InvalidConsentDocument("Uploaded document is not a valid PDF.")
                 output.flush()
                 os.fsync(output.fileno())
@@ -84,6 +84,17 @@ class LocalConsentDocumentStorage:
         finally:
             if temp_path is not None:
                 temp_path.unlink(missing_ok=True)
+
+    def save_pdf(self, key: str, source: BinaryIO, max_bytes: int) -> StoredDocument:
+        return self.save_upload(key, source, max_bytes, require_pdf_signature=True)
+
+    def promote_from(self, source_storage: "LocalConsentDocumentStorage", source_key: str, destination_key: str, *, expected_sha256: str, expected_size: int, max_bytes: int) -> StoredDocument:
+        with source_storage.open(source_key) as source:
+            stored = self.save_upload(destination_key, source, max_bytes)
+        if stored.sha256 != expected_sha256 or stored.size_bytes != expected_size:
+            self.delete(destination_key)
+            raise InvalidConsentDocument("Quarantined document changed before promotion.")
+        return stored
 
     def open(self, key: str) -> BinaryIO:
         return self._resolve(key).open("rb")
@@ -111,6 +122,10 @@ class LocalConsentDocumentStorage:
 
 def get_consent_document_storage() -> LocalConsentDocumentStorage:
     return LocalConsentDocumentStorage(get_settings().consent_storage_path)
+
+
+def get_consent_quarantine_storage() -> LocalConsentDocumentStorage:
+    return LocalConsentDocumentStorage(get_settings().consent_quarantine_path)
 
 
 def iter_file(handle: BinaryIO, chunk_size: int = 64 * 1024) -> Iterator[bytes]:

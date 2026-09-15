@@ -106,10 +106,10 @@ def test_consent_and_payment_ready_counts_are_distinct(client, headers):
     with Session(test_engine) as session:
         _student, _product, _cohort, incomplete = add_enrollment(session)
         for document_type in [ConsentDocumentType.ENROLLMENT_AGREEMENT, ConsentDocumentType.RISK_DISCLOSURE]:
-            session.add(LegalConsent(enrollment_id=incomplete.id, document_type=document_type))
+            session.add(LegalConsent(enrollment_id=incomplete.id, document_type=document_type, is_legacy_accepted=True))
         _student, _product, _cohort, ready = add_enrollment(session)
         for document_type in ConsentDocumentType:
-            session.add(LegalConsent(enrollment_id=ready.id, document_type=document_type))
+            session.add(LegalConsent(enrollment_id=ready.id, document_type=document_type, is_legacy_accepted=True))
         session.add_all([
             Payment(enrollment_id=ready.id, amount=Decimal("100"), status=PaymentStatus.PENDING),
             Payment(enrollment_id=ready.id, amount=Decimal("100"), status=PaymentStatus.FAILED),
@@ -122,7 +122,7 @@ def test_consent_and_payment_ready_counts_are_distinct(client, headers):
 def test_later_paid_payment_prevents_payment_ready_alert(client, headers):
     with Session(test_engine) as session:
         _student, _product, _cohort, enrollment = add_enrollment(session)
-        session.add_all([LegalConsent(enrollment_id=enrollment.id, document_type=item) for item in ConsentDocumentType])
+        session.add_all([LegalConsent(enrollment_id=enrollment.id, document_type=item, is_legacy_accepted=True) for item in ConsentDocumentType])
         session.add_all([
             Payment(enrollment_id=enrollment.id, amount=Decimal("100"), status=PaymentStatus.PENDING),
             Payment(enrollment_id=enrollment.id, amount=Decimal("100"), status=PaymentStatus.PAID, paid_at=datetime.now(timezone.utc)),

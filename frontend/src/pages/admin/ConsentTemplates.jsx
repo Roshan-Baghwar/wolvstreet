@@ -22,6 +22,11 @@ const LAB_TYPES = [
 const HISTORICAL_TYPES = [{ value: 'evaluation_terms', label: 'Evaluation Terms', historical: true }]
 const CURRENT_TYPES = [...ACADEMY_TYPES, ...LAB_TYPES]
 const LABELS = new Map([...CURRENT_TYPES, ...HISTORICAL_TYPES].map((item) => [item.value, item.label]))
+const SECURITY_LABELS = {
+  quarantined: 'Scanning / quarantined', clean: 'Security cleared', rejected: 'Rejected',
+  scan_error: 'Scanner error', legacy_unscanned: 'Legacy unscanned', structural_only: 'Structural checks only',
+  checksum_mismatch: 'Checksum mismatch',
+}
 
 function formatDate(value) {
   if (!value) return 'Not recorded'
@@ -35,22 +40,23 @@ function adminReference(value) {
 
 function TemplateHistory({ definition, templates, mutation, onAction }) {
   const versions = templates.filter((item) => item.document_type === definition.value)
-  const published = versions.find((item) => item.status === 'published')
+  const published = versions.find((item) => item.status === 'published' && item.security_status === 'clean')
   return <article className="consent-template-card" aria-labelledby={`template-${definition.value}`}>
     <header>
       <div><h3 id={`template-${definition.value}`}>{definition.label}</h3><code>{definition.value}</code></div>
       <span className={`template-readiness ${definition.historical ? 'historical' : published ? 'ready' : 'missing'}`}>{definition.historical ? 'Historical only' : published ? <><Check size={14} /> Published</> : <><AlertTriangle size={14} /> Missing</>}</span>
     </header>
     {versions.length === 0 ? <div className="template-empty"><p>No versions have been created.</p><span>New signed submissions remain blocked until an approved draft is published.</span></div> : <div className="template-table-scroll" tabIndex="0" aria-label={`${definition.label} version history`}><table>
-      <thead><tr><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Effective</th><th scope="col">Lifecycle history</th><th scope="col">Actions</th></tr></thead>
+      <thead><tr><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Security</th><th scope="col">Effective</th><th scope="col">Lifecycle history</th><th scope="col">Actions</th></tr></thead>
       <tbody>{versions.map((template) => <tr key={template.id}>
         <td data-label="Version"><strong>{template.version}</strong><span>{template.title}</span><small>{template.original_name || 'Stored PDF'}</small></td>
         <td data-label="Status"><span className={`template-status ${template.status}`}>{template.status}</span></td>
+        <td data-label="Security"><span className={`template-security ${template.security_status}`}>{SECURITY_LABELS[template.security_status] || 'Unknown'}</span>{template.security_reason && <small>{template.security_reason}</small>}{template.security_checked_at && <small>Checked {formatDate(template.security_checked_at)}</small>}</td>
         <td data-label="Effective">{template.effective_date ? formatDate(template.effective_date) : 'Not set'}</td>
         <td data-label="Lifecycle history"><span>Created {formatDate(template.created_at)}</span><small>{adminReference(template.created_by_admin_id)}</small>{template.published_at && <><span>Published {formatDate(template.published_at)}</span><small>{adminReference(template.published_by_admin_id)}</small></>}{template.retired_at && <><span>Retired {formatDate(template.retired_at)}</span><small>{adminReference(template.retired_by_admin_id)}</small></>}</td>
         <td data-label="Actions"><div className="template-actions">
-          {template.size_bytes && template.original_name ? <button type="button" onClick={() => onAction('download', template)} disabled={Boolean(mutation)}><Download size={14} /> {mutation === `download:${template.id}` ? 'Downloading…' : 'Download'}</button> : <span className="template-artifact-unavailable">Artifact unavailable</span>}
-          {template.status === 'draft' && template.document_type !== 'evaluation_terms' && <button type="button" className="primary" onClick={() => onAction('publish', template)} disabled={Boolean(mutation)}>Publish</button>}
+          {template.size_bytes && template.original_name ? <button type="button" onClick={() => onAction('download', template)} disabled={Boolean(mutation) || template.security_status !== 'clean'} title={template.security_status === 'clean' ? undefined : 'Download is available only after security clearance.'}><Download size={14} /> {mutation === `download:${template.id}` ? 'Downloading…' : 'Download'}</button> : <span className="template-artifact-unavailable">Artifact unavailable</span>}
+          {template.status === 'draft' && template.document_type !== 'evaluation_terms' && <button type="button" className="primary" onClick={() => onAction('publish', template)} disabled={Boolean(mutation) || template.security_status !== 'clean'} title={template.security_status === 'clean' ? undefined : 'Publish is available only after security clearance.'}>Publish</button>}
           {template.status === 'published' && template.document_type !== 'evaluation_terms' && <button type="button" className="danger" onClick={() => onAction('retire', template)} disabled={Boolean(mutation)}>Retire</button>}
         </div></td>
       </tr>)}</tbody>
@@ -103,7 +109,7 @@ export default function ConsentTemplates() {
   }, [])
   useEffect(() => { load() }, [load])
 
-  const publishedTypes = useMemo(() => new Set(templates.filter((item) => item.status === 'published').map((item) => item.document_type)), [templates])
+  const publishedTypes = useMemo(() => new Set(templates.filter((item) => item.status === 'published' && item.security_status === 'clean').map((item) => item.document_type)), [templates])
   const missing = CURRENT_TYPES.filter((item) => !publishedTypes.has(item.value))
   const academyReady = ACADEMY_TYPES.every((item) => publishedTypes.has(item.value))
   const labReady = LAB_TYPES.every((item) => publishedTypes.has(item.value))
@@ -120,11 +126,11 @@ export default function ConsentTemplates() {
     if (form.document.size > MAX_TEMPLATE_BYTES) return setFormError('The PDF must be 10 MB or smaller.')
     setMutation('create')
     try {
-      await createConsentTemplate({ ...form, title: form.title.trim(), version: form.version.trim() })
+      const created = await createConsentTemplate({ ...form, title: form.title.trim(), version: form.version.trim() })
       await load()
       setForm({ documentType: '', title: '', version: '', effectiveDate: '', document: null })
       if (fileRef.current) fileRef.current.value = ''
-      setSuccess('Draft template created. Legal approval still occurs outside this software before publication.')
+      setSuccess(created.security_status === 'clean' ? 'Draft created and security cleared. Legal approval still occurs outside this software before publication.' : `Draft preserved with security status: ${SECURITY_LABELS[created.security_status] || created.security_status}. It cannot be published or downloaded.`)
     } catch (requestError) { setFormError(requestError.reasonCode ? `${requestError.message} (${requestError.reasonCode})` : requestError.message || 'Unable to create the draft.') }
     finally { setMutation('') }
   }
@@ -173,7 +179,7 @@ export default function ConsentTemplates() {
         <label><span>Title</span><input value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} disabled={Boolean(mutation)} maxLength={250} required /></label>
         <label><span>Version identifier</span><input value={form.version} onChange={(event) => setForm((current) => ({ ...current, version: event.target.value }))} disabled={Boolean(mutation)} maxLength={100} placeholder="For example, 2026.1" required /></label>
         <label><span>Effective date <small>Optional</small></span><input type="date" value={form.effectiveDate} onChange={(event) => setForm((current) => ({ ...current, effectiveDate: event.target.value }))} disabled={Boolean(mutation)} /></label>
-        <label className="form-wide"><span>Template PDF</span><input ref={fileRef} type="file" accept="application/pdf,.pdf" onChange={(event) => setForm((current) => ({ ...current, document: event.target.files?.[0] || null }))} disabled={Boolean(mutation)} required /><small>PDF only, maximum 10 MB. Batch 7C structural validation and quarantine are not yet implemented.</small></label>
+        <label className="form-wide"><span>Template PDF</span><input ref={fileRef} type="file" accept="application/pdf,.pdf" onChange={(event) => setForm((current) => ({ ...current, document: event.target.files?.[0] || null }))} disabled={Boolean(mutation)} required /><small>PDF only, maximum 10 MB. Upload includes structural validation and mandatory malware screening before clearance.</small></label>
         <div className="template-form-actions form-wide"><button type="submit" className="primary" disabled={Boolean(mutation)}><Plus size={15} /> {mutation === 'create' ? 'Creating draft…' : 'Create draft'}</button></div>
       </form></section>
       <section className="template-group" aria-labelledby="academy-template-title"><header><span>ACADEMY</span><h2 id="academy-template-title">Academy required templates</h2><p>All three distinct documents must be published; Evaluation Terms never substitutes for Programme Policies.</p></header>{ACADEMY_TYPES.map((definition) => <TemplateHistory key={definition.value} definition={definition} templates={templates} mutation={mutation} onAction={handleAction} />)}</section>

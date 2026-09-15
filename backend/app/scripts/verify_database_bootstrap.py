@@ -11,7 +11,7 @@ from unittest.mock import patch
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from alembic.autogenerate import compare_metadata
@@ -63,6 +63,7 @@ def verify_payment_locks(engine):
         BillingCycle,
         BillingOrderPurpose,
         ConsentDocumentType,
+        ConsentArtifactSecurityStatus,
         ConsentStatus,
         ConsentTemplateStatus,
         EnrollmentStatus,
@@ -85,7 +86,9 @@ def verify_payment_locks(engine):
         ):
             template = models.ConsentTemplateVersion(document_type=kind, title=f'Disposable {kind.value}', version='bootstrap-verifier', status=ConsentTemplateStatus.RETIRED, is_legacy_placeholder=False)
             session.add(template); session.flush()
-            session.add(models.LegalConsent(enrollment_id=eid, document_type=kind, template_version_id=template.id, status=ConsentStatus.VERIFIED))
+            consent = models.LegalConsent(enrollment_id=eid, document_type=kind, template_version_id=template.id, status=ConsentStatus.VERIFIED)
+            session.add(consent); session.flush()
+            session.add(models.ConsentArtifact(consent_id=consent.id, storage_key=f"verifier/{consent.id}.pdf", original_name="synthetic.pdf", size_bytes=1, sha256="0" * 64, security_status=ConsentArtifactSecurityStatus.CLEAN, security_checked_at=datetime(2026, 9, 1)))
         session.commit()
     barrier = Barrier(2)
     def create_order(_):

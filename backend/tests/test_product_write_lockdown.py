@@ -219,7 +219,8 @@ def test_consent_review_cannot_activate_historical_floor_enrollment(client, cont
         enrollment_id, consent_id = enrollment.id, consent.id
 
     response = client.post(f"/api/v1/consents/{consent_id}/verify", headers=context["headers"])
-    assert response.status_code == 200
+    assert response.status_code == 409
+    assert response.json()["detail"]["reason_code"] == "consent_artifact_not_clean"
     with Session(engine) as session:
         assert session.get(Enrollment, enrollment_id).status == EnrollmentStatus.PENDING
 

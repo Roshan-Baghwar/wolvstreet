@@ -10,6 +10,7 @@ from app.core.lab_policy import LAB_LAUNCH_PRICE
 from app.core.time import utc_now_naive
 from app.models import (
     BillingOrder,
+    ConsentArtifact,
     Enrollment,
     LegalConsent,
     MembershipPeriod,
@@ -20,6 +21,7 @@ from app.models import (
 from app.models.enums import (
     BillingOrderPurpose,
     BillingOrderStatus,
+    ConsentArtifactSecurityStatus,
     ConsentStatus,
     EnrollmentStatus,
     PaymentSource,
@@ -52,13 +54,18 @@ def require_lab_enrollment(session: Session, enrollment_id: UUID, *, lock: bool 
 
 
 def lab_consent_readiness(session: Session, enrollment_id: UUID) -> dict:
-    rows = list(session.exec(select(LegalConsent).where(LegalConsent.enrollment_id == enrollment_id)))
+    rows = list(session.exec(
+        select(LegalConsent, ConsentArtifact)
+        .join(ConsentArtifact, ConsentArtifact.consent_id == LegalConsent.id, isouter=True)
+        .where(LegalConsent.enrollment_id == enrollment_id)
+    ))
     verified = {
-        row.document_type for row in rows
+        row.document_type for row, artifact in rows
         if row.status == ConsentStatus.VERIFIED and row.template_version_id is not None
+        and artifact is not None and artifact.security_status == ConsentArtifactSecurityStatus.CLEAN
     }
-    pending = {row.document_type for row in rows if row.status == ConsentStatus.PENDING_VERIFICATION}
-    rejected = {row.document_type for row in rows if row.status == ConsentStatus.REJECTED}
+    pending = {row.document_type for row, _artifact in rows if row.status == ConsentStatus.PENDING_VERIFICATION}
+    rejected = {row.document_type for row, _artifact in rows if row.status == ConsentStatus.REJECTED}
     required = list(LAB_REQUIRED_CONSENT_TYPES)
     missing = [item for item in required if item not in verified]
     return {

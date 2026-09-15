@@ -12,15 +12,17 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
+from pypdf import PdfWriter
 
-from app.api.routes.consents import get_consent_document_storage
+from app.api.routes.consents import get_consent_document_storage, get_consent_quarantine_storage
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models import AdminUser, ConsentArtifact, ConsentTemplateVersion, LegalConsent, Enrollment
+from app.models import AdminUser, ConsentArtifact, ConsentArtifactSecurityEvent, ConsentTemplateVersion, LegalConsent, Enrollment
 from app.models.enums import ConsentDocumentType, ConsentIntegrityStatus, EnrollmentStatus
 from app.services.consent_reconciliation import reconcile_consent_storage
 from app.services.consent_storage import InvalidStorageKey, LocalConsentDocumentStorage
+from app.services.malware_scanner import DeterministicMalwareScanner, get_malware_scanner
 
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -36,8 +38,11 @@ def database():
     with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temp_directory:
         SQLModel.metadata.drop_all(engine); SQLModel.metadata.create_all(engine)
         storage = LocalConsentDocumentStorage(Path(temp_directory) / "private-consents")
+        quarantine = LocalConsentDocumentStorage(Path(temp_directory) / "quarantine")
+        storage.quarantine = quarantine
         app.dependency_overrides[get_session] = override_get_session
         app.dependency_overrides[get_consent_document_storage] = lambda: storage
+        app.dependency_overrides[get_consent_quarantine_storage] = lambda: quarantine
         yield storage
         app.dependency_overrides.clear()
 
@@ -63,7 +68,15 @@ def enrollment(client, headers):
     return response.json()
 
 
-PDF_BYTES = b"%PDF-1.7\nprivate signed consent\n%%EOF"
+def _pdf_bytes() -> bytes:
+    output = BytesIO()
+    writer = PdfWriter()
+    writer.add_blank_page(width=612, height=792)
+    writer.write(output)
+    return output.getvalue()
+
+
+PDF_BYTES = _pdf_bytes()
 
 
 def upload(client, headers, enrollment_id, document_type="enrollment_agreement", content=PDF_BYTES, filename="signed.pdf", mime="application/pdf"):
@@ -105,7 +118,7 @@ def test_authenticated_retrieval_has_safe_headers(client, headers, enrollment):
     response = client.get(f"/api/v1/consents/{consent['id']}/document", headers=headers)
     assert response.status_code == 200 and response.content == PDF_BYTES
     assert response.headers["content-type"] == "application/pdf"
-    assert response.headers["content-disposition"] == 'inline; filename="signed.pdf"'
+    assert response.headers["content-disposition"] == f'attachment; filename="signed-consent-{consent["id"]}.pdf"'
     assert response.headers["x-content-type-options"] == "nosniff"
     assert client.get(f"/api/v1/consents/{consent['id']}/document").status_code == 401
 
@@ -159,10 +172,60 @@ def test_database_failure_removes_request_object(client, headers, enrollment, da
 
 
 @pytest.mark.parametrize("content,mime,expected", [
-    (PDF_BYTES, "text/plain", 415), (b"not a pdf", "application/pdf", 415), (b"", "application/pdf", 415),
+    (PDF_BYTES, "text/plain", 415), (b"", "application/pdf", 415),
 ])
 def test_rejects_invalid_files(client, headers, enrollment, content, mime, expected):
     assert upload(client, headers, enrollment["id"], content=content, mime=mime).status_code == expected
+
+
+def test_structurally_invalid_pdf_is_preserved_rejected_and_blocked(client, headers, enrollment):
+    response = upload(client, headers, enrollment["id"], content=b"not a pdf")
+    assert response.status_code == 201
+    assert response.json()["status"] == "rejected"
+    assert response.json()["artifact_security_status"] == "rejected"
+    assert response.json()["artifact_security_reason_code"] == "pdf_malformed"
+    assert response.json()["has_stored_document"] is False
+
+
+def test_scanner_error_fails_closed_and_remains_in_quarantine(client, headers, database):
+    app.dependency_overrides[get_malware_scanner] = lambda: DeterministicMalwareScanner("error", "pdf_scan_unavailable")
+    response = client.post(
+        "/api/v1/consent-templates", headers=headers,
+        data={"document_type": "risk_disclosure", "title": "Scanner failure", "version": "scanner-error"},
+        files={"document": ("risk.pdf", PDF_BYTES, "application/pdf")},
+    )
+    assert response.status_code == 201
+    assert response.json()["security_status"] == "scan_error"
+    assert response.json()["security_reason_code"] == "pdf_scan_unavailable"
+    assert list(database.keys()) == []
+    assert len(list(database.quarantine.keys())) == 1
+    assert client.post(f"/api/v1/consent-templates/{response.json()['id']}/publish", headers=headers).status_code == 409
+    assert client.get(f"/api/v1/consent-templates/{response.json()['id']}/document", headers=headers).status_code == 409
+
+
+def test_infected_signed_pdf_is_rejected_blocked_and_can_be_resubmitted(client, headers, enrollment, database):
+    clean_template = client.post(
+        "/api/v1/consent-templates", headers=headers,
+        data={"document_type": "enrollment_agreement", "title": "Agreement", "version": "malware-test"},
+        files={"document": ("agreement.pdf", PDF_BYTES, "application/pdf")},
+    ).json()
+    assert client.post(f"/api/v1/consent-templates/{clean_template['id']}/publish", headers=headers).status_code == 200
+    app.dependency_overrides[get_malware_scanner] = lambda: DeterministicMalwareScanner("infected")
+    infected = upload(client, headers, enrollment["id"])
+    assert infected.status_code == 201
+    body = infected.json()
+    assert body["status"] == "rejected" and body["artifact_security_status"] == "rejected"
+    assert body["artifact_security_reason_code"] == "pdf_malware_detected"
+    assert client.post(f"/api/v1/consents/{body['id']}/verify", headers=headers).status_code == 409
+    assert client.get(f"/api/v1/consents/{body['id']}/document", headers=headers).status_code == 409
+    app.dependency_overrides[get_malware_scanner] = lambda: DeterministicMalwareScanner("clean")
+    corrected = upload(client, headers, enrollment["id"])
+    assert corrected.status_code == 201
+    assert corrected.json()["artifact_security_status"] == "clean"
+    with Session(engine) as session:
+        events = list(session.exec(select(ConsentArtifactSecurityEvent)))
+        assert any(event.reason_code == "pdf_malware_detected" for event in events)
+        assert any(event.reason_code == "security_checks_passed" for event in events)
 
 
 def test_rejects_oversized_file(client, headers, enrollment, monkeypatch):
@@ -244,8 +307,8 @@ def test_template_download_is_authenticated_attachment_and_available_for_legal_r
     ).json()
     response = client.get(f"/api/v1/consent-templates/{draft['id']}/document", headers=headers)
     assert response.status_code == 200 and response.content == PDF_BYTES
-    assert response.headers["content-disposition"] == 'attachment; filename="risk review.pdf"'
-    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["content-disposition"] == f'attachment; filename="consent-template-{draft["id"]}.pdf"'
+    assert response.headers["cache-control"] == "private, no-store, max-age=0"
     assert response.headers["x-content-type-options"] == "nosniff"
     assert client.get(f"/api/v1/consent-templates/{draft['id']}/document").status_code == 401
 
@@ -284,9 +347,9 @@ def test_template_missing_and_tampered_artifacts_block_download_and_publication(
     download = client.get(f"/api/v1/consent-templates/{missing['id']}/document", headers=headers)
     publish = client.post(f"/api/v1/consent-templates/{missing['id']}/publish", headers=headers)
     assert download.status_code == 404
-    assert download.json()["detail"]["reason_code"] == "template_artifact_missing"
+    assert download.json()["detail"]["reason_code"] == "artifact_missing"
     assert publish.status_code == 409
-    assert publish.json()["detail"]["reason_code"] == "template_artifact_missing"
+    assert publish.json()["detail"]["reason_code"] == "artifact_not_security_cleared"
 
     tampered = create("tampered-1")
     with Session(engine) as session:
@@ -295,9 +358,9 @@ def test_template_missing_and_tampered_artifacts_block_download_and_publication(
     download = client.get(f"/api/v1/consent-templates/{tampered['id']}/document", headers=headers)
     publish = client.post(f"/api/v1/consent-templates/{tampered['id']}/publish", headers=headers)
     assert download.status_code == 409
-    assert download.json()["detail"]["reason_code"] == "template_integrity_failed"
+    assert download.json()["detail"]["reason_code"] == "artifact_checksum_mismatch"
     assert publish.status_code == 409
-    assert publish.json()["detail"]["reason_code"] == "template_integrity_failed"
+    assert publish.json()["detail"]["reason_code"] == "artifact_not_security_cleared"
 
 
 def test_programme_policies_replaces_evaluation_terms_for_new_operations(client, headers, enrollment):

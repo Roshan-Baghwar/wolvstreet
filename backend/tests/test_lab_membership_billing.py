@@ -22,6 +22,7 @@ from app.models import (
     AcademyEnrollmentTerm,
     AdminUser,
     BillingOrder,
+    ConsentArtifact,
     ConsentTemplateVersion,
     Enrollment,
     LegalConsent,
@@ -37,6 +38,7 @@ from app.models.enums import (
     BillingOrderPurpose,
     BillingOrderStatus,
     ConsentDocumentType,
+    ConsentArtifactSecurityStatus,
     ConsentStatus,
     ConsentTemplateStatus,
     EnrollmentStatus,
@@ -109,7 +111,9 @@ def setup_lab(*, consent_status=ConsentStatus.VERIFIED):
             template = ConsentTemplateVersion(document_type=document_type, title=document_type.value, version=f"1.{index}", status=ConsentTemplateStatus.PUBLISHED)
             session.add(template); session.commit(); session.refresh(template)
             consent = LegalConsent(enrollment_id=lab_enrollment.id, document_type=document_type, template_version_id=template.id, status=consent_status)
-            session.add(consent); session.commit()
+            session.add(consent); session.flush()
+            session.add(ConsentArtifact(consent_id=consent.id, storage_key=f"tests/{consent.id}.pdf", original_name="synthetic.pdf", size_bytes=1, sha256="0" * 64, security_status=ConsentArtifactSecurityStatus.CLEAN, security_checked_at=now))
+            session.commit()
         return lab_enrollment.id
 
 

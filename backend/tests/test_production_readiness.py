@@ -21,7 +21,8 @@ def production(tmp_path, **overrides):
     values = dict(ENVIRONMENT='production', DATABASE_URL='postgresql+psycopg://host/db',
                   JWT_SECRET_KEY='aB3cD4eF5gH6iJ7kL8mN9oP0qR1sT2uV',
                   CORS_ORIGINS='https://admin.example.com,https://staff.example.com',
-                  CONSENT_STORAGE_ROOT=str(tmp_path), RAZORPAY_KEY_ID='',
+                  CONSENT_STORAGE_ROOT=str(tmp_path / 'clean'), CONSENT_QUARANTINE_ROOT=str(tmp_path / 'quarantine'),
+                  CONSENT_MALWARE_SCANNER_MODE='clamav', CLAMAV_HOST='clamav.internal', RAZORPAY_KEY_ID='',
                   RAZORPAY_KEY_SECRET='', RAZORPAY_WEBHOOK_SECRET='')
     return Settings(_env_file=None, **(values | overrides))
 
@@ -31,7 +32,9 @@ def production(tmp_path, **overrides):
     {'JWT_SECRET_KEY': 'local-development-only-change-before-deployment'},
     {'CORS_ORIGINS': '*'}, {'CORS_ORIGINS': 'http://admin.example.com'},
     {'CORS_ORIGINS': 'https://admin.example.com/path'}, {'CORS_ORIGINS': ''},
-    {'CONSENT_STORAGE_ROOT': 'relative'}, {'ACCESS_TOKEN_EXPIRE_MINUTES': 0},
+    {'CONSENT_STORAGE_ROOT': 'relative'}, {'CONSENT_QUARANTINE_ROOT': 'relative'},
+    {'CONSENT_QUARANTINE_ROOT': None}, {'CONSENT_MALWARE_SCANNER_MODE': 'structural_only'},
+    {'ACCESS_TOKEN_EXPIRE_MINUTES': 0},
     {'JWT_ALGORITHM': 'HS512'}, {'TRUSTED_HOSTS': '*'},
     {'RAZORPAY_KEY_ID': 'rzp_test_example'},
 ])
