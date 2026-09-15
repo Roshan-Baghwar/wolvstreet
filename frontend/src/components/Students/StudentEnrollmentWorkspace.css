@@ -13,6 +13,7 @@
 .workspace-consent-form { margin-top: 12px; padding: 13px; border: 1px solid #dfcfb1; border-radius: var(--radius-sm); background: var(--wolvs-gold-soft); }.workspace-consent-form > strong { display: block; margin-bottom: 10px; font-size: 11px; }.workspace-consent-form > div { display: flex; justify-content: flex-end; gap: 7px; margin-top: 9px; }.workspace-consent-form button, .workspace-payment-link button, .workspace-mark-paid button, .workspace-mark-button { min-height: 33px; padding: 0 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: #fff; color: var(--text-primary); cursor: pointer; font-size: 10px; font-weight: 650; }.workspace-consent-form button:last-child, .workspace-mark-paid button:first-of-type, .workspace-mark-button { border-color: var(--wolvs-black); background: var(--wolvs-black); color: #fff; }
 .workspace-consent-form input[type='file'] { height: auto; padding: 8px; }.workspace-consent-form label small, .selected-consent-file { color: var(--text-secondary); font-size: var(--font-meta); line-height: 1.45; }.selected-consent-file { display: block; margin-top: 8px; overflow-wrap: anywhere; }
 .workspace-note { margin: 10px 0 0; padding: 9px 10px; border-radius: var(--radius-sm); font-size: 10px; }.workspace-note.warning { background: var(--status-warning-soft); color: var(--status-warning); }.workspace-note.complete { display: flex; align-items: center; gap: 5px; background: var(--status-success-soft); color: var(--status-success); }.workspace-payment-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; padding: 10px; border: 1px solid #dfcfb1; border-radius: var(--radius-sm); background: var(--wolvs-gold-soft); }.workspace-payment-link a { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--wolvs-gold-dark); font-size: 10px; font-weight: 650; text-decoration: none; }
+.workspace-note.warning a { color: inherit; font-weight: 750; text-underline-offset: 2px; }
 .workspace-payment-history { display: flex; flex-direction: column; gap: 8px; }.workspace-payment-history > p { margin: 0; padding: 15px; border: 1px dashed var(--border-subtle); border-radius: var(--radius-sm); text-align: center; font-size: 10px; }.workspace-payment-history article { padding: 11px; border: 1px solid var(--border-light); border-radius: var(--radius-sm); background: var(--surface-muted); }.workspace-payment-history article > div:first-child { display: flex; align-items: center; justify-content: space-between; gap: 10px; }.workspace-payment-history article strong { font-size: 11px; }.workspace-payment-history article small, .workspace-payment-history article p { color: var(--text-secondary); font-size: 9px; }.workspace-payment-history article p { margin: 5px 0 0; overflow-wrap: anywhere; }.workspace-mark-paid { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; margin-top: 9px; }.workspace-mark-paid input { height: 34px; font-size: 10px; }.workspace-mark-button { margin-top: 9px; }.workspace-payment-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }.workspace-payment-actions button:last-child { border-color: #dfcfb1; background: var(--wolvs-gold-soft); color: var(--wolvs-gold-dark); }
 .student-workspace-enrollments button:disabled { cursor: not-allowed; opacity: .55; }
 @media (max-width: 1050px) { .operations-grid { grid-template-columns: 1fr; } }
@@ -46,6 +47,38 @@
 .workspace-enrollment-card dd,
 .workspace-consent-row strong { font-size: var(--font-body); line-height: 1.45; }
 .workspace-consent-row span { font-size: var(--font-meta); line-height: 1.45; }
+.workspace-consent-row .consent-security { width: fit-content; margin-top: 2px; padding: 2px 6px; border-radius: 999px; background: var(--status-warning-soft); color: var(--status-warning); font-weight: 700; }.workspace-consent-row .consent-security.clean { background: var(--status-success-soft); color: var(--status-success); }.workspace-consent-row .consent-security.rejected, .workspace-consent-row .consent-security.checksum_mismatch { background: var(--status-danger-soft); color: var(--status-danger); }.workspace-consent-row .consent-security.scan_error, .workspace-consent-row .consent-security.legacy_unscanned, .workspace-consent-row .consent-security.structural_only { background: #efefed; color: var(--text-secondary); }
 .workspace-payment-history article strong { font-size: 16px; }
 .workspace-enrollment-status,
 .workspace-payment-status { font-size: var(--font-micro); }
+
+.workspace-course-term { min-width: 0; margin-bottom: 20px; padding: 18px; border: 1px solid var(--border-light); border-radius: var(--radius-md); background: #fff; }
+.workspace-course-term > dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.workspace-course-term dt { color: var(--text-muted); font-size: var(--font-meta); font-weight: 700; text-transform: uppercase; }
+.workspace-course-term dd { margin: 4px 0 0; font-size: var(--font-body); font-weight: 600; }
+.workspace-withdraw-form { margin-top: 12px; padding: 13px; border: 1px solid #dfcfb1; border-radius: var(--radius-sm); background: var(--wolvs-gold-soft); }
+.workspace-withdraw-form label { display: flex; flex-direction: column; gap: 5px; font-size: var(--font-meta); font-weight: 650; }
+.workspace-withdraw-form textarea { min-height: 76px; resize: vertical; }
+.workspace-withdraw-form textarea, .workspace-withdraw-form input { width: 100%; padding: 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: #fff; color: var(--text-primary); font: inherit; }
+.workspace-withdraw-form > span { display: block; color: var(--text-secondary); font-size: var(--font-meta); text-align: right; }
+.workspace-withdraw-form > div { display: flex; justify-content: flex-end; gap: 8px; }
+.workspace-withdraw-form button { min-height: 34px; padding: 0 11px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: #fff; cursor: pointer; }
+.workspace-withdraw-form button:last-child { border-color: var(--wolvs-black); background: var(--wolvs-black); color: #fff; }
+
+.workspace-consent-actions { align-items: flex-end; }
+.workspace-refresh-button { min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: #fff; color: var(--text-secondary); cursor: pointer; font-size: var(--font-meta); font-weight: 650; white-space: nowrap; transition: border-color .16s ease, color .16s ease, background .16s ease; }
+.workspace-refresh-button:hover:not(:disabled) { border-color: #c9ae79; background: var(--wolvs-gold-soft); color: var(--wolvs-gold-dark); }
+.workspace-refresh-button:focus-visible { outline: 2px solid var(--wolvs-gold-dark); outline-offset: 2px; }
+.workspace-refresh-button .is-spinning { animation: workspace-spin .8s linear infinite; }
+@keyframes workspace-spin { to { transform: rotate(360deg); } }
+.workspace-reject-form { grid-column: 2 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 7px; padding-top: 8px; border-top: 1px solid var(--border-light); }
+.workspace-reject-form label { display: flex; flex-direction: column; gap: 5px; }
+.workspace-reject-form textarea { min-height: 68px; resize: vertical; padding: 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); font: inherit; }
+
+@media (max-width: 680px) {
+  .workspace-course-term > dl { grid-template-columns: 1fr 1fr; }
+  .workspace-payments .workspace-section-heading { align-items: stretch; flex-direction: column; }
+  .workspace-section-heading .workspace-refresh-button { width: 100%; }
+  .workspace-consent-actions, .workspace-reject-form { grid-column: 2; grid-template-columns: 1fr; align-items: stretch; }
+  .workspace-consent-actions button, .workspace-reject-form button { justify-content: center; }
+}

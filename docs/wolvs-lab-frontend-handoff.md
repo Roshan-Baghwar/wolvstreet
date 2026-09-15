@@ -39,7 +39,7 @@ WOLVS Desk disclaimer:
 - `/lab` is registered in the existing public SPA route tree with page metadata, desktop/mobile navigation and footer links. The shared NavLink active indicator and menu behavior are retained.
 - Home and About show Academy, Lab, Floor and WOLVS Desk in that order. The current four-card layout uses two columns at desktop/tablet widths and stacks on mobile. Floor remains Coming Soon and WOLVS Desk remains Planned / Internal.
 - Lab uses scoped violet tokens (`#bfa3ff` on the existing dark palette). The global header/footer retain their existing accent. Filled Lab buttons explicitly retain dark text on hover.
-- The Lab page includes a hero, product explanation, Academy-only eligibility, ten services, five grouped process steps, account ownership, pricing, conditional reward pathway, nine FAQs, disclaimer and enquiry form.
+- The Lab page includes a hero, product explanation, Academy-only eligibility, ten services, five grouped process steps, account ownership, pricing, eight FAQs, disclaimer and enquiry form. The former reward pathway was removed because Lab membership is not payout- or reward-linked.
 - Services: evaluation rule mapping, personal risk framework, position-size planning, readiness assessment, trading journal system, historical trade review, weekly performance review, psychology/accountability, payout-readiness review, and platform/rule orientation.
 - Price is exactly **₹4,999 per month**, defined once in `labContent.js` and reused in the hero, pricing card, product card, Academy bridge, FAQ and terms. No renewal, cancellation, minimum term, discount or refund promise was added.
 - Academy now links to Lab through a short separate-product bridge, without duplicating the full service catalogue.
@@ -51,15 +51,15 @@ Membership is exclusively for current Academy students and Academy graduates, su
 
 Students independently choose and pay external providers, use their own legal identity/email/KYC/payment method, retain exclusive access and execute every trade themselves. WOLVS never holds or uses credentials, operates accounts, provides live signals or trade-by-trade instructions, or receives/divides provider payouts.
 
-A separate WOLVS reward is conditional on the qualifying payout milestone, independently verifiable results, exclusive student ownership/operation and applicable Academy, Lab, consent and reward conditions. Passing alone is insufficient to establish eligibility. No reward amount, threshold or evidence procedure was invented. Shared, copied, manipulated, unverifiable or rule-violating activity is ineligible.
+Lab membership is not connected to qualifying payout milestones or WOLVS rewards. Any Academy reward policy is separate from Lab eligibility, membership, service delivery and fees.
 
 ## Exact visible Lab disclaimer
 
-> For education and skill development only. WOLVS Lab is not a broker, investment adviser, portfolio manager or funded-account provider. WOLVS does not access or operate student accounts, provide live trade instructions, or guarantee evaluation passes, payouts, rewards or income. Students independently select, purchase and operate any third-party account and remain responsible for verifying its legality, eligibility, rules and regulatory status.
+> For education and skill development only. WOLVS Lab is not a broker, investment adviser, portfolio manager or funded-account provider. WOLVS does not access or operate student accounts, provide live trade instructions, or guarantee evaluation passes, payouts or income. Students independently select, purchase and operate any third-party account and remain responsible for verifying its legality, eligibility, rules and regulatory status.
 
 ## Enquiry
 
-The existing form and lead API are reused. Lab enquiries map to `interested_in: null` with `[WOLVS Lab enquiry]` prefixed to the message. The Contact selector offers the same mapping. This identifies context without sending an unsupported enum. The backend cannot filter these as a dedicated Lab product type. Message input reserves space for the prefix within the API limit. Validation, busy guard, loading, success and error handling remain in the shared form. There is no checkout or automatic admission.
+The existing form and lead API are reused. Lab enquiries now map to the supported `interested_in: lab` classification while retaining `[WOLVS Lab enquiry]` message context. The Contact selector uses the same mapping. Message input reserves space for the prefix within the API limit. Validation, busy guard, loading, success and error handling remain in the shared form. There is no checkout or automatic admission.
 
 ## Verification
 
@@ -138,6 +138,6 @@ Updated (including prior uncommitted Academy files):
 
 ## Open decisions
 
-Membership renewal mechanics; cancellation policy; refund policy; minimum duration if any; readiness-screening criteria; service-delivery limits and exact review arrangements beyond the stated weekly reviews; qualifying payout milestone; WOLVS reward amount; verification evidence/process; reward timing; repeat-payout/repeat-reward eligibility; tax and legal treatment.
+Membership renewal mechanics; cancellation policy; refund policy; minimum duration if any; readiness-screening criteria; service-delivery limits and exact review arrangements beyond the stated weekly reviews; tax and legal treatment. Payout-milestone and reward mechanics are outside Lab scope.
 
 Desk and Careers decisions remain: Desk launch timeline; permitted instruments; company-capital versus third-party-funded structure; provider approval requirements; Desk risk limits; salary bands; performance-incentive percentage and calculation; employment location and working model; Academy Instructor compensation; Floor Manager compensation; hiring stages; evidence-verification process; recruitment privacy and retention policy; whether external non-Academy traders can later apply; and whether WOLVS Desk should become a separate internal software domain. Final employment contract, recruitment privacy notice, compensation policy and proprietary-trading agreement require business/legal drafting outside this frontend milestone.

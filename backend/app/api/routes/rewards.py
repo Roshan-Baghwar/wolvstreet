@@ -19,6 +19,7 @@ from app.schemas.reward import (
     RewardDisburseRequest,
     RewardResponse,
 )
+from app.core.legacy_retirement import LegacyRetirementCode, retired
 
 router = APIRouter(tags=["rewards"])
 
@@ -34,6 +35,7 @@ def create_reward(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> Reward:
+    retired(LegacyRetirementCode.REWARD)
     cycle = session.get(EvaluationCycle, cycle_id)
 
     if cycle is None:
@@ -117,6 +119,7 @@ def create_reward(
 
 @router.get(
     "/evaluation-cycles/{cycle_id}/reward",
+    deprecated=True,
     response_model=RewardResponse,
 )
 def get_reward(
@@ -149,6 +152,7 @@ def disburse_reward(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> Reward:
+    retired(LegacyRetirementCode.REWARD)
     existing = session.get(Reward, reward_id)
     if existing is None:
         raise HTTPException(404, "Reward not found.")

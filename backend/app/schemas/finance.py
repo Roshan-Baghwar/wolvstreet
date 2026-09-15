@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.models.enums import (
     BillingCycle,
+    BillingOrderPurpose,
     EnrollmentStatus,
     PaymentSource,
     PaymentStatus,
@@ -16,7 +17,17 @@ from app.models.enums import (
 
 
 class FinanceSummaryResponse(BaseModel):
+    # Deprecated compatibility field; new clients use gross collection fields.
     revenue_received_this_month: Decimal
+    gross_collections_this_month: Decimal
+    academy_gross_collections_this_month: Decimal
+    lab_initial_gross_collections_this_month: Decimal
+    lab_renewal_gross_collections_this_month: Decimal
+    legacy_evaluation_gross_collections_this_month: Decimal
+    legacy_unclassified_gross_collections_this_month: Decimal
+    other_unclassified_gross_collections_this_month: Decimal
+    pending_billing_orders: int
+    unclassified_payment_records: int
     paid_enrollment_payments_this_month: int
     pending_payment_attempts: int
     failed_payment_attempts: int
@@ -58,6 +69,9 @@ class FinancePaymentRow(BaseModel):
     gateway_payment_id: Optional[str] = None
     consent_warning: bool
     paid_at: Optional[datetime] = None
+    billing_order_id: Optional[uuid.UUID] = None
+    billing_order_purpose: Optional[BillingOrderPurpose] = None
+    financial_purpose: str
     enrollment: FinanceEnrollment
     student: FinanceStudent
     product: FinancePaymentProduct
@@ -65,6 +79,35 @@ class FinancePaymentRow(BaseModel):
 
 class FinancePaymentsResponse(BaseModel):
     items: list[FinancePaymentRow]
+    total: int
+    limit: int
+    offset: int
+
+
+FinancialCategory = Literal[
+    "academy_course_fee", "lab_initial_membership", "lab_membership_renewal",
+    "legacy_evaluation", "legacy_unclassified", "other_unclassified",
+]
+
+
+class FinanceCollectionRow(BaseModel):
+    id: uuid.UUID
+    record_kind: Literal["payment", "legacy_evaluation_payment"]
+    financial_category: FinancialCategory
+    amount: Decimal
+    currency: str
+    status: str
+    source: PaymentSource
+    paid_at: Optional[datetime] = None
+    billing_order_id: Optional[uuid.UUID] = None
+    enrollment_id: uuid.UUID
+    student: FinanceStudent
+    product: FinancePaymentProduct
+    requires_review: bool = False
+
+
+class FinanceCollectionsResponse(BaseModel):
+    items: list[FinanceCollectionRow]
     total: int
     limit: int
     offset: int

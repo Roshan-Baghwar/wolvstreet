@@ -67,9 +67,9 @@ def registry_data():
         ]
         session.add_all(enrollments); session.commit()
         session.add_all([
-            LegalConsent(enrollment_id=enrollments[0].id, document_type=ConsentDocumentType.ENROLLMENT_AGREEMENT, document_url="https://example.com/1"),
-            LegalConsent(enrollment_id=enrollments[0].id, document_type=ConsentDocumentType.RISK_DISCLOSURE, document_url="https://example.com/2"),
-            *[LegalConsent(enrollment_id=enrollments[1].id, document_type=item, document_url=f"https://example.com/{item.value}") for item in ConsentDocumentType],
+            LegalConsent(enrollment_id=enrollments[0].id, document_type=ConsentDocumentType.ENROLLMENT_AGREEMENT, document_url="https://example.com/1", is_legacy_accepted=True),
+            LegalConsent(enrollment_id=enrollments[0].id, document_type=ConsentDocumentType.RISK_DISCLOSURE, document_url="https://example.com/2", is_legacy_accepted=True),
+            *[LegalConsent(enrollment_id=enrollments[1].id, document_type=item, document_url=f"https://example.com/{item.value}", is_legacy_accepted=True) for item in ConsentDocumentType],
             Payment(enrollment_id=enrollments[0].id, amount=academy.price, status=PaymentStatus.PENDING),
             Payment(enrollment_id=enrollments[1].id, amount=academy.price, status=PaymentStatus.PAID),
             Payment(enrollment_id=enrollments[2].id, amount=floor.price, status=PaymentStatus.FAILED),

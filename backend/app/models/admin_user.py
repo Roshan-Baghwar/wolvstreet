@@ -3,6 +3,8 @@ from datetime import datetime
 
 from sqlmodel import Field, SQLModel
 
+from app.core.time import utc_now_naive
+
 
 class AdminUser(SQLModel, table=True):
     """Staff/founder accounts only. There is deliberately no public signup
@@ -15,4 +17,4 @@ class AdminUser(SQLModel, table=True):
     hashed_password: str
     full_name: str
     is_active: bool = Field(default=True)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now_naive)

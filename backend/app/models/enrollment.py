@@ -5,6 +5,7 @@ from typing import Optional
 
 from sqlmodel import Field, SQLModel
 
+from app.core.time import utc_now_naive
 from app.models.enums import EnrollmentStatus
 
 
@@ -15,4 +16,4 @@ class Enrollment(SQLModel, table=True):
     cohort_id: Optional[uuid.UUID] = Field(default=None, foreign_key="cohort.id", index=True)
     status: EnrollmentStatus = Field(default=EnrollmentStatus.PENDING)
     fee_amount: Decimal
-    enrolled_at: datetime = Field(default_factory=datetime.utcnow)
+    enrolled_at: datetime = Field(default_factory=utc_now_naive)

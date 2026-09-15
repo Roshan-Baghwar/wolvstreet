@@ -5,6 +5,7 @@ os.environ["JWT_SECRET_KEY"] = "testsecret"
 
 import pytest
 from datetime import date
+from uuid import UUID
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
@@ -12,7 +13,8 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models import AdminUser
+from app.models import AdminUser, Enrollment
+from app.models.enums import EnrollmentStatus
 
 
 engine = create_engine(
@@ -88,13 +90,14 @@ def create_enrollment(client, headers, cohort_id, email, status="active"):
         "student_id": student["id"], "product_id": product["id"], "cohort_id": cohort_id,
     }).json()
     if status != "pending":
-        enrollment = client.patch(
-            f"/api/v1/enrollments/{enrollment['id']}/status",
-            headers=headers, json={"status": "active" if status == "completed" else status},
-        ).json()
-        if status == "completed":
-            assert client.post(f"/api/v1/enrollments/{enrollment['id']}/complete", headers=headers).status_code == 200
-            enrollment = client.get(f"/api/v1/enrollments/{enrollment['id']}", headers=headers).json()
+        # Attendance regressions model historical state directly; production
+        # activation must pass the payment/consent readiness guard.
+        with Session(engine) as session:
+            row = session.get(Enrollment, UUID(enrollment["id"]))
+            row.status = EnrollmentStatus(status)
+            session.add(row)
+            session.commit()
+        enrollment = client.get(f"/api/v1/enrollments/{enrollment['id']}", headers=headers).json()
     return student, enrollment
 
 
@@ -241,9 +244,9 @@ def test_attendance_uniqueness_scope_and_correction(client, headers):
     assert rows[enrollment["id"]]["student_id"] == student["id"]
     assert rows[enrollment["id"]]["attendance"]["status"] == "present"
 
-    withdrawn = client.patch(
-        f"/api/v1/enrollments/{enrollment['id']}/status",
-        headers=headers, json={"status": "withdrawn"},
+    withdrawn = client.post(
+        f"/api/v1/enrollments/{enrollment['id']}/withdraw",
+        headers=headers, json={"reason": "Student withdrew from the course."},
     )
     assert withdrawn.status_code == 200
     historical_roster = client.get(
@@ -253,11 +256,10 @@ def test_attendance_uniqueness_scope_and_correction(client, headers):
     assert historical_rows[enrollment["id"]]["enrollment_status"] == "withdrawn"
     assert historical_rows[enrollment["id"]]["attendance"]["status"] == "present"
 
-    completed = client.post(
-        f"/api/v1/enrollments/{second_enrollment['id']}/complete",
-        headers=headers,
-    )
-    assert completed.status_code == 200
+    with Session(engine) as session:
+        row = session.get(Enrollment, UUID(second_enrollment["id"]))
+        row.status = EnrollmentStatus.COMPLETED
+        session.add(row); session.commit()
     completed_roster = client.get(
         f"/api/v1/academy/sessions/{session_one['id']}/roster", headers=headers,
     ).json()
@@ -377,12 +379,17 @@ def test_student_attendance_remains_visible_for_inactive_enrollment(
         headers=headers,
         json={"enrollment_id": enrollment["id"], "status": "present"},
     ).status_code == 201
-    response = client.post(
-        f"/api/v1/enrollments/{enrollment['id']}/complete", headers=headers,
-    ) if final_status == "completed" else client.patch(
-        f"/api/v1/enrollments/{enrollment['id']}/status",
-        headers=headers, json={"status": final_status},
-    )
+    if final_status == "completed":
+        with Session(engine) as session:
+            row = session.get(Enrollment, UUID(enrollment["id"]))
+            row.status = EnrollmentStatus.COMPLETED
+            session.add(row); session.commit()
+        response = client.get(f"/api/v1/enrollments/{enrollment['id']}", headers=headers)
+    else:
+        response = client.post(
+            f"/api/v1/enrollments/{enrollment['id']}/withdraw",
+            headers=headers, json={"reason": "Student withdrew from the course."},
+        )
     assert response.status_code == 200
 
     history = client.get(

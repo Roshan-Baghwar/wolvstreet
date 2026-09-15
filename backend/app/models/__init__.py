@@ -5,12 +5,19 @@ from app.models.product import Product
 from app.models.subscription import Subscription
 from app.models.lead import Lead
 from app.models.academy_operations import AcademySession, Attendance
+from app.models.admission_appointment import AdmissionAppointment
+from app.models.lab_membership import BillingOrder, MembershipPeriod
+from app.models.academy_lifecycle import AcademyEnrollmentTerm, AcademyLifecycleEvent
 
 from app.models.academy_flow import (
     EvaluationAttempt,
     EvaluationCycle,
     EvaluationRetryPayment,
     LegalConsent,
+    ConsentTemplateVersion,
+    ConsentArtifact,
+    ConsentAuditEvent,
+    ConsentArtifactSecurityEvent,
     Payment,
     Reward,
 )
@@ -28,6 +35,20 @@ from app.models.enums import (
     LeadStatus,
     AcademySessionStatus,
     AttendanceStatus,
+    AppointmentMode,
+    AppointmentStatus,
+    ConsentTemplateStatus,
+    ConsentStatus,
+    ConsentCaptureMethod,
+    ConsentIntegrityStatus,
+    ConsentArtifactSecurityStatus,
+    ConsentArtifactKind,
+    ConsentSecurityEventType,
+    ConsentAuditEventType,
+    BillingOrderPurpose,
+    BillingOrderStatus,
+    AcademyTermSource,
+    AcademyLifecycleEventType,
 )
 
 __all__ = [
@@ -35,6 +56,7 @@ __all__ = [
     "Cohort",
     "Enrollment",
     "LegalConsent",
+    "ConsentTemplateVersion", "ConsentArtifact", "ConsentAuditEvent", "ConsentArtifactSecurityEvent",
     "Payment",
     "EvaluationAttempt",
     "Reward",
@@ -58,4 +80,11 @@ __all__ = [
     "Attendance",
     "AcademySessionStatus",
     "AttendanceStatus",
+    "AdmissionAppointment",
+    "AppointmentMode",
+    "AppointmentStatus",
+    "ConsentTemplateStatus", "ConsentStatus", "ConsentCaptureMethod",
+    "ConsentIntegrityStatus", "ConsentAuditEventType", "ConsentArtifactSecurityStatus", "ConsentArtifactKind", "ConsentSecurityEventType",
+    "BillingOrder", "MembershipPeriod", "BillingOrderPurpose", "BillingOrderStatus",
+    "AcademyEnrollmentTerm", "AcademyLifecycleEvent", "AcademyTermSource", "AcademyLifecycleEventType",
 ]

@@ -12,7 +12,7 @@ const curriculum = [
 const journey = [
   ['Education', 'Build your preparation', 'Complete Academy training and readiness preparation. You may choose the optional WOLVS Lab membership, subject to eligibility and availability.'],
   ['Optional / Independent', 'Choose and operate your account', 'If you choose a third-party evaluation, independently select and purchase it, then personally make all trading decisions and execute all trades under the provider’s rules.'],
-  ['Conditional / Verified', 'Reach a qualifying payout milestone', 'Request any payout directly from the provider. Reaching the defined milestone and completing verification may support eligibility for a separate WOLVS reward under applicable terms.'],
+  ['Independent outcome', 'Manage provider outcomes directly', 'Request any payout directly from the provider. WOLVS does not receive, divide, or guarantee third-party payouts.'],
 ]
 export default function Academy() {
   return <>
@@ -37,14 +37,6 @@ export default function Academy() {
     <section className="pub-section pub-wrap" data-reveal>
       <SectionHeading eyebrow="Independent student journey" title="Preparation. Choice. Verification.">Third-party evaluations are optional. Each provider applies its own rules, and progression or payment is never assured.</SectionHeading>
       <div className="pub-stages">{journey.map(([status, title, copy]) => <article className="pub-route-card" key={title}><span className="pub-eyebrow">{status}</span><h3>{title}</h3><p>{copy}</p></article>)}</div>
-    </section>
-    <section className="pub-section pub-wrap" data-reveal>
-      <SectionHeading eyebrow="Two distinct outcomes" title="Your payout. A separate WOLVS reward.">Evaluation passes, payouts, rewards and income are not guaranteed.</SectionHeading>
-      <div className="pub-academy-rewards pub-stages">
-        <article className="pub-route-card"><span className="pub-eyebrow">Third-party provider</span><h3>Paid directly to you</h3><p>You request any third-party payout and the provider pays it directly to you under its rules. WOLVS does not receive, divide or claim a share of your payout, and cannot guarantee the provider will approve or pay it.</p></article>
-        <article className="pub-route-card"><span className="pub-eyebrow">Conditional Academy reward</span><h3>Subject to verification</h3><p>Eligible Academy students and graduates who independently reach the defined qualifying payout milestone may become eligible for a separate WOLVS reward. Passing an evaluation alone may not be sufficient.</p><p>The student-owned account must be operated exclusively by the student. Results and payouts require verification through an approved process, alongside applicable Academy, Lab, consent and reward conditions.</p></article>
-      </div>
-      <p className="pub-callout">WOLVS may reject unverifiable, manipulated, shared, copied or rule-violating activity. Any WOLVS reward is subject to verification and applicable terms.</p>
     </section>
     <section className="pub-section pub-wrap pub-split" data-reveal><SectionHeading eyebrow="Programme clarity" title="Know what\nyou’re joining.">Course education, optional Lab preparation and independent third-party accounts each have a distinct role.</SectionHeading><div className="pub-faq">{academyFaqs.map(([question, answer]) => <Accordion key={question} question={question}>{answer}</Accordion>)}</div></section>
     <aside className="pub-wrap pub-academy-disclaimer" aria-label="Academy education and account independence disclaimer"><p>{academyDisclaimer}</p><Action to="/risk-disclosure" secondary>Read the risk disclosure</Action></aside>

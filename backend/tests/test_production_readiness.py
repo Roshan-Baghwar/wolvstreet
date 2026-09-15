@@ -21,7 +21,8 @@ def production(tmp_path, **overrides):
     values = dict(ENVIRONMENT='production', DATABASE_URL='postgresql+psycopg://host/db',
                   JWT_SECRET_KEY='aB3cD4eF5gH6iJ7kL8mN9oP0qR1sT2uV',
                   CORS_ORIGINS='https://admin.example.com,https://staff.example.com',
-                  CONSENT_STORAGE_ROOT=str(tmp_path), RAZORPAY_KEY_ID='',
+                  CONSENT_STORAGE_ROOT=str(tmp_path / 'clean'), CONSENT_QUARANTINE_ROOT=str(tmp_path / 'quarantine'),
+                  CONSENT_MALWARE_SCANNER_MODE='clamav', CLAMAV_HOST='clamav.internal', RAZORPAY_KEY_ID='',
                   RAZORPAY_KEY_SECRET='', RAZORPAY_WEBHOOK_SECRET='')
     return Settings(_env_file=None, **(values | overrides))
 
@@ -31,7 +32,9 @@ def production(tmp_path, **overrides):
     {'JWT_SECRET_KEY': 'local-development-only-change-before-deployment'},
     {'CORS_ORIGINS': '*'}, {'CORS_ORIGINS': 'http://admin.example.com'},
     {'CORS_ORIGINS': 'https://admin.example.com/path'}, {'CORS_ORIGINS': ''},
-    {'CONSENT_STORAGE_ROOT': 'relative'}, {'ACCESS_TOKEN_EXPIRE_MINUTES': 0},
+    {'CONSENT_STORAGE_ROOT': 'relative'}, {'CONSENT_QUARANTINE_ROOT': 'relative'},
+    {'CONSENT_QUARANTINE_ROOT': None}, {'CONSENT_MALWARE_SCANNER_MODE': 'structural_only'},
+    {'ACCESS_TOKEN_EXPIRE_MINUTES': 0},
     {'JWT_ALGORITHM': 'HS512'}, {'TRUSTED_HOSTS': '*'},
     {'RAZORPAY_KEY_ID': 'rzp_test_example'},
 ])
@@ -63,6 +66,13 @@ def send(client, payload):
 def test_signed_malformed_webhook_is_400(repair, payload):
     client, _, _ = repair
     assert send(client, payload).status_code == 400
+
+
+def test_signed_unknown_webhook_event_is_ignored(repair):
+    client, _, _ = repair
+    response = send(client, {'event': 'order.paid', 'payload': {}})
+    assert response.status_code == 200
+    assert response.json() == {'status': 'ignored', 'event': 'order.paid'}
 
 
 @pytest.mark.parametrize('change', ['amount', 'currency', 'link', 'manual', 'float', 'payment'])
@@ -132,6 +142,7 @@ def test_captured_order_event_waits_for_canonical_link_event(repair):
     response = send(client, {'event': 'payment.captured', 'payload': {'payment': {'entity': {
         'id': 'pay_expected', 'order_id': 'order_different_namespace', 'amount': 10000,
         'currency': 'INR', 'notes': {'payment_id': str(payment_id)}}}}})
-    assert response.json()['status'] == 'ignored'
+    assert response.status_code == 409
+    assert response.json()['detail']['reason_code'] == 'academy_billing_order_required'
     with Session(engine) as session:
         assert session.get(Payment, payment_id).status == PaymentStatus.PENDING

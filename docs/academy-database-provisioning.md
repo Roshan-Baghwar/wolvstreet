@@ -4,12 +4,11 @@ The historical Alembic root is empty; later revisions assume the original
 tables already exist. Do not run that chain against an empty database, rewrite
 its deployed revisions, or use `SQLModel.metadata.create_all()` in production.
 
-The frozen `backend/alembic/bootstrap_e12a4b6c8d90.sql` explicitly defines the
-current PostgreSQL tables, enums, keys and indexes. The bootstrap command applies
-it and records revision `e12a4b6c8d90` in the same transaction. It refuses any
-existing public-schema objects, uses an advisory lock against concurrent bootstrap,
-and checks that the snapshot is still the single current Alembic head. A later
-migration requires reviewing that head check/snapshot before fresh provisioning.
+The frozen `backend/alembic/bootstrap_e12a4b6c8d90.sql` defines the PostgreSQL
+schema at that released snapshot. The bootstrap command applies it, then applies
+later linear Alembic migrations to the current head. It refuses any existing
+public-schema objects, uses an advisory lock against concurrent bootstrap, and
+checks the expected single Alembic head before fresh provisioning.
 
 ## Existing development or deployed database
 
@@ -43,7 +42,7 @@ alembic heads
 python -m app.scripts.create_admin
 ```
 
-Expected revision: `e12a4b6c8d90 (head)`, one head. Admin creation assumes schema
+Expected revision: `7b2d4f6a8c03 (head)`, one head. Admin creation assumes schema
 has already been provisioned and never creates tables. Start the API normally
 after creating the admin. A failed bootstrap rolls back completely.
 
@@ -64,10 +63,11 @@ its table/column inventory against development, verifies upgrade/head, confirms
 bootstrap refuses populated databases, creates a disposable admin using the real
 admin script, and verifies its password hash. A `finally` block disconnects and
 drops only that generated database. Development data is never deleted or seeded.
-It also checks concurrent PostgreSQL course-payment creation and Paid mutations:
-creation reuses one Pending row; competing Paid requests yield 200/409 with
-exactly one Paid row.
+It also checks concurrent PostgreSQL Academy BillingOrder creation and manual
+settlement: creation reuses one purpose-aware course-fee order, settlement
+creates exactly one linked Paid Payment, and an already-active Academy row still
+rejects the legacy generic payment route.
 
-Verified in this release pass: 16 tables including `alembic_version`, no model
+Verified in the post-reconciliation release audit: 24 tables including `alembic_version`, no model
 schema differences, no existing/fresh column inventory differences, one head,
 successful admin creation, and successful temporary database removal.

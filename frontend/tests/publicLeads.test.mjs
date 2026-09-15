@@ -6,7 +6,7 @@ test('public leads preserve product values and general enquiries and surface API
   globalThis.localStorage = { getItem: () => null }
   const originalFetch = globalThis.fetch
   try {
-    for (const interested_in of ['academy', 'wolvs_floor', null]) {
+    for (const interested_in of ['academy', 'lab', 'wolvs_floor', null]) {
       const payload = { full_name: 'Test Learner', email: 'learner@example.com', phone: '+91 9000000000', interested_in, message: null }
       globalThis.fetch = async (url, options) => {
         assert.ok(url.endsWith('/api/v1/leads'))

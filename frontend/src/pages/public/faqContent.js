@@ -16,7 +16,7 @@ export const faqGroups = [
     ['Where can I confirm the course fee?', 'Contact the team for the applicable programme fee, payment arrangements, and any taxes before making a payment. No exact fee is published on this website.'],
     ['Does leaving early reduce the fee?', 'Early withdrawal or completion does not automatically reduce the full programme fee or create a partial refund. Payment issues and refund requests are reviewed under the Refund Policy and applicable law.'],
   ]],
-  ['Academy, independent accounts and rewards', academyFaqs],
+  ['Academy and independent accounts', academyFaqs],
   ['WOLVS Lab', labFaqs],
   ['WOLVS Floor', [
     ['Is the Floor available now?', 'WOLVS Floor is Coming Soon. It is a planned guided-trading environment, not an operating service being offered for immediate access. Registering interest does not reserve a place or confirm a launch date.'],
@@ -25,7 +25,7 @@ export const faqGroups = [
   ['WOLVS Desk', deskFaqs],
   ['Careers', careersFaqs],
   ['Trading risk', [
-    ['Are results, funding, or employment guaranteed?', 'No. WOLVSTREET does not guarantee profits, income, employment, funding, evaluation success, or rewards. Trading involves substantial risk, and leverage can magnify losses.'],
+    ['Are results, funding, or employment guaranteed?', 'No. WOLVSTREET does not guarantee profits, income, employment, funding, or evaluation success. Trading involves substantial risk, and leverage can magnify losses.'],
   ]],
   ['Contact and enquiries', [
     ['How do I contact the team?', `Use the Enquire form for Academy, Lab, Floor, or general questions, and the Careers form for planned roles. The listed email is ${business.email}. Please avoid including account passwords, payment-card details, or sensitive documents in an enquiry.`],

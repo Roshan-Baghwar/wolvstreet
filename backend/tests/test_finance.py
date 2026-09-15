@@ -74,6 +74,15 @@ def test_empty_finance_responses(client, headers):
     summary = client.get("/api/v1/admin/finance/summary", headers=headers).json()
     assert summary == {
         "revenue_received_this_month": "0.00",
+        "gross_collections_this_month": "0.00",
+        "academy_gross_collections_this_month": "0.00",
+        "lab_initial_gross_collections_this_month": "0.00",
+        "lab_renewal_gross_collections_this_month": "0.00",
+        "legacy_evaluation_gross_collections_this_month": "0.00",
+        "legacy_unclassified_gross_collections_this_month": "0.00",
+        "other_unclassified_gross_collections_this_month": "0.00",
+        "pending_billing_orders": 0,
+        "unclassified_payment_records": 0,
         "paid_enrollment_payments_this_month": 0,
         "pending_payment_attempts": 0,
         "failed_payment_attempts": 0,
@@ -114,13 +123,38 @@ def test_finance_summary_semantics_and_decimal_accuracy(client, headers):
         ]); session.commit()
     data = client.get("/api/v1/admin/finance/summary", headers=headers).json()
     assert data == {
-        "revenue_received_this_month": "115.75",
+        "revenue_received_this_month": "100.25",
+        "gross_collections_this_month": "115.75",
+        "academy_gross_collections_this_month": "0.00",
+        "lab_initial_gross_collections_this_month": "0.00",
+        "lab_renewal_gross_collections_this_month": "0.00",
+        "legacy_evaluation_gross_collections_this_month": "15.50",
+        "legacy_unclassified_gross_collections_this_month": "100.25",
+        "other_unclassified_gross_collections_this_month": "0.00",
+        "pending_billing_orders": 0,
+        "unclassified_payment_records": 4,
         "paid_enrollment_payments_this_month": 1,
         "pending_payment_attempts": 1, "failed_payment_attempts": 1, "refunded_payment_records": 1,
         "active_subscriptions": 1, "past_due_subscriptions": 1,
         "active_renewals_due_within_30_days": 1,
-        "rewards_ready_to_disburse": 1, "rewards_disbursed_this_month": 1,
-    }
+        "rewards_ready_to_disburse": 0, "rewards_disbursed_this_month": 0,
+        }
+
+
+def test_collections_registry_keeps_legacy_evaluation_and_unclassified_separate(client, headers):
+    now = datetime.now(timezone.utc)
+    with Session(engine) as session:
+        _student, _product, enrollment = add_context(session)
+        cycle = EvaluationCycle(enrollment_id=enrollment.id, cycle_number=1)
+        session.add(cycle); session.commit()
+        session.add(Payment(enrollment_id=enrollment.id, amount=Decimal("100.00"), status=PaymentStatus.PAID, paid_at=now))
+        session.add(EvaluationRetryPayment(enrollment_id=enrollment.id, retry_of_cycle_id=cycle.id,
+            amount=Decimal("15.00"), status=EvaluationRetryPaymentStatus.PAID, paid_at=now))
+        session.commit()
+    rows = client.get("/api/v1/admin/finance/collections", headers=headers).json()
+    assert rows["total"] == 2
+    assert {row["financial_category"] for row in rows["items"]} == {"legacy_unclassified", "legacy_evaluation"}
+    assert client.get("/api/v1/admin/finance/collections?category=legacy_evaluation", headers=headers).json()["total"] == 1
 
 
 def test_payments_preserve_attempts_context_fields_and_null_paid_at(client, headers):

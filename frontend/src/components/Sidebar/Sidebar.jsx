@@ -50,6 +50,11 @@ const navigationGroups = [
         path: '/admin/enrollments',
         icon: FileCheck2,
       },
+      {
+        label: 'Consent Templates',
+        path: '/admin/consent-templates',
+        icon: FileCheck2,
+      },
     ],
   },
   {
@@ -71,7 +76,7 @@ const navigationGroups = [
         icon: WalletCards,
       },
       {
-        label: 'Rewards',
+        label: 'Legacy Rewards',
         path: '/admin/rewards',
         icon: Receipt,
       },
@@ -90,7 +95,7 @@ const navigationGroups = [
         path: '/admin/sessions',
         icon: CalendarClock,
       },
-      { label: 'Evaluations', path: '/admin/evaluations', icon: FileCheck2 },
+      { label: 'Legacy Archive', path: '/admin/evaluations', icon: FileCheck2 },
     ],
   },
 ]

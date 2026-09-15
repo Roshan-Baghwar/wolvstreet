@@ -8,6 +8,7 @@ os.environ["DATABASE_URL"] = "sqlite:///./test_db.sqlite"
 os.environ["JWT_SECRET_KEY"] = "testsecret"
 
 import pytest
+__test__ = False  # Historical pre-retirement specification; converted coverage is in test_legacy_archive.py.
 from decimal import Decimal
 from datetime import date
 from uuid import UUID
@@ -24,6 +25,7 @@ from app.models import (
     EvaluationAttempt,
     EvaluationCycle,
     EvaluationRetryPayment,
+    Enrollment,
     Product,
     Reward,
     Student,
@@ -160,17 +162,14 @@ def create_enrollment(client, headers, student_id, product_id):
 
 
 def activate_enrollment(client, headers, enrollment_id):
-    response = client.patch(
-        f"/api/v1/enrollments/{enrollment_id}/status",
-        json={
-            "status": EnrollmentStatus.ACTIVE.value,
-        },
-        headers=headers,
-    )
-
-    assert response.status_code == 200, response.text
-
-    return response.json()
+    # Historical evaluation tests need an already-active legacy enrollment;
+    # production activation is now exclusively readiness-guarded.
+    with Session(engine) as session:
+        enrollment = session.get(Enrollment, UUID(enrollment_id))
+        enrollment.status = EnrollmentStatus.ACTIVE
+        session.add(enrollment)
+        session.commit()
+    return client.get(f"/api/v1/enrollments/{enrollment_id}", headers=headers).json()
 
 
 def create_cycle(client, headers, enrollment_id, retry_of_cycle_id=None):

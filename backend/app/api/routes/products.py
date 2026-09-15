@@ -9,6 +9,7 @@ from app.core.deps import get_current_admin, get_session
 from app.models import AdminUser, Enrollment, EnrollmentStatus, Product
 from app.models import EvaluationCycle, EvaluationRetryPayment
 from app.models.enums import ProductType, BillingCycle
+from app.core.lab_policy import LAB_LAUNCH_PRICE
 from app.schemas.product import (
     ProductCreateRequest,
     ProductResponse,
@@ -96,14 +97,20 @@ def update_product(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found.")
 
     changes = payload.model_dump(exclude_unset=True)
+    if product.type == ProductType.LAB:
+        billing = changes.get("billing_cycle", product.billing_cycle)
+        price = changes.get("price", product.price)
+        duration = changes.get("duration_months", product.duration_months)
+        if billing != BillingCycle.MONTHLY or price != LAB_LAUNCH_PRICE or duration is not None:
+            raise HTTPException(409, "WOLVS Lab requires monthly INR 4,999.00 pricing and no course duration.")
     if product.type == ProductType.ACADEMY:
         # Lock enrollment rows in the same order used by lifecycle writes.
         list(session.exec(select(Enrollment).where(Enrollment.product_id == product_id).order_by(Enrollment.id).with_for_update()))
         billing = changes.get("billing_cycle", product.billing_cycle)
         duration = changes.get("duration_months", product.duration_months)
         configuration_changed = billing != product.billing_cycle or duration != product.duration_months
-        if (configuration_changed or changes.get("is_active") is True) and (billing != BillingCycle.ONE_TIME or not duration):
-            raise HTTPException(409, "Academy V1 requires one-time billing and a positive duration. Legacy products may be retired or renamed without changing their configuration.")
+        if (configuration_changed or changes.get("is_active") is True) and (billing != BillingCycle.ONE_TIME or duration != 3):
+            raise HTTPException(409, "Academy requires one-time billing and a three-month duration. Legacy products may be retired or renamed without changing their configuration.")
         if duration != product.duration_months:
             for model in (EvaluationCycle, EvaluationRetryPayment):
                 highest = session.exec(select(func.max(model.opportunity_number)).join(Enrollment, Enrollment.id == model.enrollment_id).where(Enrollment.product_id == product_id)).one()

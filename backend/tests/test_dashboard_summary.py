@@ -12,6 +12,7 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
+from app.core.time import utc_now_naive
 from app.api.routes.admin import _current_month_bounds
 from app.main import app
 from app.models import (
@@ -107,6 +108,11 @@ def test_empty_dashboard_summary_returns_zeros(client, headers):
         "open_evaluations": 0,
         "rewards_ready_to_disburse": 0,
         "revenue_this_month": "0.00",
+        "academy_gross_collections_this_month": "0.00",
+        "lab_gross_collections_this_month": "0.00",
+        "pending_billing_orders": 0,
+        "finance_review_required": 0,
+        "academy_lifecycle": {"pending_activation": 0, "active_within_term": 0, "completion_due": 0, "completed": 0, "withdrawn": 0, "reconciliation_required": 0},
     }
 
 
@@ -148,7 +154,7 @@ def test_dashboard_active_lead_status_rule(
 
 
 def test_dashboard_summary_counts_only_intended_records(client, headers):
-    now = datetime.utcnow()
+    now = utc_now_naive()
     previous_month = now.replace(day=1) - timedelta(days=1)
 
     with Session(test_engine) as session:
@@ -333,7 +339,12 @@ def test_dashboard_summary_counts_only_intended_records(client, headers):
         "active_enrollments": 1,
         "payments_this_month": 1,
         "active_subscriptions": 1,
-        "open_evaluations": 2,
-        "rewards_ready_to_disburse": 1,
-        "revenue_this_month": "15100.75",
+        "open_evaluations": 0,
+        "rewards_ready_to_disburse": 0,
+        "revenue_this_month": "100.25",
+        "academy_gross_collections_this_month": "0.00",
+        "lab_gross_collections_this_month": "0.00",
+        "pending_billing_orders": 0,
+        "finance_review_required": 5,
+        "academy_lifecycle": {"pending_activation": 0, "active_within_term": 0, "completion_due": 0, "completed": 0, "withdrawn": 0, "reconciliation_required": 0},
     }

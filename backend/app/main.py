@@ -11,7 +11,8 @@ from fastapi.responses import JSONResponse
 from app.api.routes import (
     admin, auth, cohorts, consents, enrollments, finance, gateway, health, payments, products, students,
     subscriptions, waitlist, webhooks, evaluations, rewards, leads, academy_operations,
-    operations, evaluation_workspace,
+    operations, evaluation_workspace, admission_appointments, lab_memberships, legacy_archive, academy_lifecycle,
+    academy_billing,
 )
 from app.core.config import get_settings
 
@@ -65,6 +66,7 @@ app.include_router(cohorts.router, prefix=settings.API_V1_PREFIX)
 app.include_router(enrollments.router, prefix=settings.API_V1_PREFIX)
 app.include_router(consents.router, prefix=settings.API_V1_PREFIX)
 app.include_router(consents.document_router, prefix=settings.API_V1_PREFIX)
+app.include_router(consents.template_router, prefix=settings.API_V1_PREFIX)
 app.include_router(payments.router, prefix=settings.API_V1_PREFIX)
 app.include_router(gateway.router, prefix=settings.API_V1_PREFIX)
 app.include_router(webhooks.router, prefix=settings.API_V1_PREFIX)
@@ -78,6 +80,11 @@ app.include_router(finance.router, prefix=settings.API_V1_PREFIX)
 app.include_router(academy_operations.router, prefix=settings.API_V1_PREFIX)
 app.include_router(operations.router, prefix=settings.API_V1_PREFIX)
 app.include_router(evaluation_workspace.router, prefix=settings.API_V1_PREFIX)
+app.include_router(legacy_archive.router, prefix=settings.API_V1_PREFIX)
+app.include_router(academy_lifecycle.router, prefix=settings.API_V1_PREFIX)
+app.include_router(admission_appointments.router, prefix=settings.API_V1_PREFIX)
+app.include_router(lab_memberships.router, prefix=settings.API_V1_PREFIX)
+app.include_router(academy_billing.router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/")

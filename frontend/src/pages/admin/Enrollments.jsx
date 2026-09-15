@@ -9,6 +9,11 @@ import './Enrollments.css'
 const STATUS_OPTIONS = [['', 'All statuses'], ['pending', 'Pending'], ['active', 'Active'], ['completed', 'Completed'], ['withdrawn', 'Withdrawn']]
 const STATUS_LABELS = { pending: 'Pending', active: 'Active', completed: 'Completed', withdrawn: 'Withdrawn' }
 const PAYMENT_LABELS = { unpaid: 'Unpaid', pending: 'Pending', paid: 'Paid', failed: 'Failed', refunded: 'Refunded' }
+const PRODUCT_TYPE_LABELS = { academy: 'Academy', lab: 'WOLVS Lab', wolvs_floor: 'WOLVS Floor' }
+
+function productTypeLabel(value) {
+  return PRODUCT_TYPE_LABELS[value] || `Unknown (${value})`
+}
 
 function formatMoney(value) {
   const amount = Number(value)
@@ -25,17 +30,17 @@ function RegistryRow({ enrollment, onManage, mobile = false }) {
   const consent = enrollment.consent_progress
   if (mobile) return <article className="enrollment-mobile-card">
     <header><div><strong>{enrollment.student.full_name}</strong><a href={`mailto:${enrollment.student.email}`}>{enrollment.student.email}</a></div><span className={`registry-status enrollment-${enrollment.status}`}>{STATUS_LABELS[enrollment.status]}</span></header>
-    <dl><div><dt>Product</dt><dd>{enrollment.product.name}</dd></div><div><dt>Cohort</dt><dd>{enrollment.cohort ? `${enrollment.cohort.name} · ${enrollment.cohort.city}` : 'No cohort'}</dd></div><div><dt>Consents</dt><dd className={consent.complete ? 'consents-complete' : 'consents-incomplete'}>{consent.recorded_count} / {consent.required_count} {consent.complete ? 'Complete' : 'Recorded'}</dd></div><div><dt>Payment</dt><dd><span className={`registry-status payment-${paymentStatus}`}>{PAYMENT_LABELS[paymentStatus]}</span></dd></div><div><dt>Fee</dt><dd>{formatMoney(enrollment.fee_amount)}</dd></div><div><dt>Enrolled</dt><dd>{formatDate(enrollment.enrolled_at)}</dd></div></dl>
+    <dl><div><dt>Product</dt><dd>{enrollment.product.name} · {productTypeLabel(enrollment.product.type)}</dd></div><div><dt>Cohort</dt><dd>{enrollment.cohort ? `${enrollment.cohort.name} · ${enrollment.cohort.city}` : 'No cohort'}</dd></div><div><dt>Consents</dt><dd className={consent.complete ? 'consents-complete' : 'consents-incomplete'}>{enrollment.product.type === 'lab' ? 'Lab terms pending' : `${consent.recorded_count} / ${consent.required_count} ${consent.complete ? 'Complete' : 'Recorded'}`}</dd></div><div><dt>Payment</dt><dd><span className={`registry-status payment-${paymentStatus}`}>{enrollment.product.type === 'lab' ? 'Batch 4B pending' : PAYMENT_LABELS[paymentStatus]}</span></dd></div><div><dt>Fee</dt><dd>{formatMoney(enrollment.fee_amount)}</dd></div><div><dt>Enrolled</dt><dd>{formatDate(enrollment.enrolled_at)}</dd></div></dl>
     <button type="button" onClick={() => onManage(enrollment.student.id)}>Manage Student <ChevronRight size={15} /></button>
   </article>
 
   return <tr>
     <td><div className="registry-student"><strong>{enrollment.student.full_name}</strong><span>{enrollment.student.email}</span></div></td>
-    <td><div className="registry-product"><strong>{enrollment.product.name}</strong>{!enrollment.product.is_active && <span>Retired</span>}</div></td>
+    <td><div className="registry-product"><strong>{enrollment.product.name}</strong><span>{productTypeLabel(enrollment.product.type)}</span>{!enrollment.product.is_active && <span>Retired</span>}</div></td>
     <td>{enrollment.cohort ? <div className="registry-cohort"><strong>{enrollment.cohort.name}</strong><span>{enrollment.cohort.city}</span></div> : <span className="muted-value">No cohort</span>}</td>
     <td><span className={`registry-status enrollment-${enrollment.status}`}>{STATUS_LABELS[enrollment.status]}</span></td>
-    <td><span className={consent.complete ? 'consents-complete' : 'consents-incomplete'}>{consent.recorded_count} / {consent.required_count}</span></td>
-    <td><span className={`registry-status payment-${paymentStatus}`}>{PAYMENT_LABELS[paymentStatus]}</span></td>
+    <td><span className={consent.complete ? 'consents-complete' : 'consents-incomplete'}>{enrollment.product.type === 'lab' ? 'Terms pending' : `${consent.recorded_count} / ${consent.required_count}`}</span></td>
+    <td><span className={`registry-status payment-${paymentStatus}`}>{enrollment.product.type === 'lab' ? 'Batch 4B pending' : PAYMENT_LABELS[paymentStatus]}</span></td>
     <td>{formatMoney(enrollment.fee_amount)}</td><td>{formatDate(enrollment.enrolled_at)}</td>
     <td><button type="button" className="manage-enrollment" onClick={() => onManage(enrollment.student.id)}>Manage Student <ChevronRight size={14} /></button></td>
   </tr>
@@ -76,7 +81,7 @@ export default function Enrollments() {
   function clearFilters() { setFilters({ search: '', status: '', product_id: '', cohort_id: '' }) }
 
   return <div className="enrollments-page">
-    <header className="enrollments-page-header"><div><span className="page-kicker">ACADEMY MANAGEMENT</span><h2>Enrollments</h2><p>Monitor Academy enrollments, readiness, payments, and status.</p></div></header>
+    <header className="enrollments-page-header"><div><span className="page-kicker">ENROLLMENT MANAGEMENT</span><h2>Enrollments</h2><p>Manage Academy and Lab enrollment; preserved Floor history is read-only.</p></div></header>
     <section className="enrollment-summary" aria-label="Enrollment counts"><div><span>Total</span><strong>{enrollments.length}</strong></div>{['pending', 'active', 'completed', 'withdrawn'].map((status) => <div key={status}><span>{STATUS_LABELS[status]}</span><strong>{counts[status]}</strong></div>)}</section>
     {error && <div className="registry-alert" role="alert"><span>{error}</span><button type="button" onClick={loadRegistry}><RotateCw size={14} /> Retry</button></div>}
     <section className="enrollment-registry" aria-busy={isLoading}>

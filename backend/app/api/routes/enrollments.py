@@ -8,11 +8,15 @@ from sqlalchemy import case, func, or_
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
-from app.models import AdminUser, Cohort, Enrollment, LegalConsent, Payment, Product, Student
-from app.models.enums import EnrollmentStatus, PaymentStatus
+from app.models import AdminUser, Cohort, ConsentArtifact, Enrollment, LegalConsent, Payment, Product, Student
+from app.models.enums import ConsentArtifactSecurityStatus, ConsentStatus, EnrollmentStatus, PaymentStatus
 from app.services.enrollment_guards import lock_enrollment
 from app.models.enums import ProductType, BillingCycle
+from app.services.lab_eligibility import evaluate_lab_eligibility
+from app.core.lab_policy import LAB_LAUNCH_PRICE
+from app.core.product_operations import ProductOperation, require_operation
 from app.services.consent import REQUIRED_CONSENT_TYPES
+from app.services.consent import LAB_REQUIRED_CONSENT_TYPES
 from app.schemas.enrollment import (
     EnrollmentConsentProgress,
     EnrollmentCreateRequest,
@@ -22,8 +26,10 @@ from app.schemas.enrollment import (
     EnrollmentManagementStudent,
     EnrollmentPaymentSummary,
     EnrollmentResponse,
+    EnrollmentReadinessResponse,
     EnrollmentStatusUpdateRequest,
 )
+from app.services.enrollment_activation import enrollment_readiness
 
 router = APIRouter(prefix="/enrollments", tags=["enrollments"])
 
@@ -64,9 +70,24 @@ def list_enrollment_management(
 
     consent_counts = dict(session.exec(
         select(LegalConsent.enrollment_id, func.count(LegalConsent.id))
+        .join(Enrollment, Enrollment.id == LegalConsent.enrollment_id)
+        .join(Product, Product.id == Enrollment.product_id)
+        .join(ConsentArtifact, ConsentArtifact.consent_id == LegalConsent.id, isouter=True)
         .where(
             LegalConsent.enrollment_id.in_(enrollment_ids),
-            LegalConsent.document_type.in_(REQUIRED_CONSENT_TYPES),
+            (
+                (Product.type == ProductType.LAB)
+                & LegalConsent.document_type.in_(LAB_REQUIRED_CONSENT_TYPES)
+                & (LegalConsent.status == ConsentStatus.VERIFIED)
+                & (ConsentArtifact.security_status == ConsentArtifactSecurityStatus.CLEAN)
+            ) | (
+                (Product.type == ProductType.ACADEMY)
+                & LegalConsent.document_type.in_(REQUIRED_CONSENT_TYPES)
+                & (
+                    ((LegalConsent.status == ConsentStatus.VERIFIED) & (ConsentArtifact.security_status == ConsentArtifactSecurityStatus.CLEAN))
+                    | (LegalConsent.is_legacy_accepted.is_(True) & LegalConsent.document_storage_key.is_(None))
+                )
+            ),
         )
         .group_by(LegalConsent.enrollment_id)
     ).all())
@@ -89,7 +110,6 @@ def list_enrollment_management(
         payment_status = next((item for item, count in zip(priority, counts) if count), None)
         payments[enrollment_id] = (payment_status, Decimal(paid_amount or 0))
 
-    required_count = len(REQUIRED_CONSENT_TYPES)
     return [
         EnrollmentManagementResponse(
             id=enrollment.id,
@@ -104,9 +124,9 @@ def list_enrollment_management(
             ),
             cohort=(EnrollmentManagementCohort(id=cohort.id, name=cohort.name, city=cohort.city) if cohort else None),
             consent_progress=EnrollmentConsentProgress(
-                required_count=required_count,
+                required_count=(len(LAB_REQUIRED_CONSENT_TYPES) if product.type == ProductType.LAB else len(REQUIRED_CONSENT_TYPES)),
                 recorded_count=int(consent_counts.get(enrollment.id, 0)),
-                complete=int(consent_counts.get(enrollment.id, 0)) == required_count,
+                complete=int(consent_counts.get(enrollment.id, 0)) == (len(LAB_REQUIRED_CONSENT_TYPES) if product.type == ProductType.LAB else len(REQUIRED_CONSENT_TYPES)),
             ),
             payment_summary=EnrollmentPaymentSummary(
                 status=payments.get(enrollment.id, (None, Decimal("0")))[0],
@@ -137,8 +157,22 @@ def create_enrollment(
             detail="Product not found.",
         )
 
-    if product.type == ProductType.ACADEMY and (product.billing_cycle != BillingCycle.ONE_TIME or not product.duration_months):
+    require_operation(product.type, ProductOperation.ENROLLMENT)
+
+    if product.type == ProductType.ACADEMY and (product.billing_cycle != BillingCycle.ONE_TIME or product.duration_months != 3):
         raise HTTPException(409, "This legacy Academy configuration is unsupported for new enrollment.")
+
+    if product.type == ProductType.LAB:
+        if product.billing_cycle != BillingCycle.MONTHLY or product.price != LAB_LAUNCH_PRICE or product.duration_months is not None:
+            raise HTTPException(409, "This WOLVS Lab product does not match the supported INR 4,999 monthly launch configuration.")
+        if payload.cohort_id is not None:
+            raise HTTPException(422, "WOLVS Lab enrollment must not include a cohort.")
+        eligibility = evaluate_lab_eligibility(session, payload.student_id, lock_student=True)
+        if not eligibility.may_create_enrollment:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"message": eligibility.message, "reason_code": eligibility.reason_code.value},
+            )
 
     if not product.is_active:
         raise HTTPException(
@@ -154,25 +188,27 @@ def create_enrollment(
                 detail="Cohort not found.",
             )
 
-    existing = session.exec(
-        select(Enrollment).where(
-            Enrollment.student_id == payload.student_id,
-            Enrollment.product_id == payload.product_id,
-            Enrollment.cohort_id == payload.cohort_id,
-        )
-    ).first()
+    if product.type != ProductType.LAB:
+        existing = session.exec(
+            select(Enrollment).where(
+                Enrollment.student_id == payload.student_id,
+                Enrollment.product_id == payload.product_id,
+                Enrollment.cohort_id == payload.cohort_id,
+            )
+        ).first()
 
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This student is already enrolled in this product/cohort.",
-        )
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This student is already enrolled in this product/cohort.",
+            )
 
     enrollment = Enrollment(
         student_id=payload.student_id,
         product_id=payload.product_id,
         cohort_id=payload.cohort_id,
         fee_amount=product.price,
+        status=EnrollmentStatus.PENDING,
     )
 
     session.add(enrollment)
@@ -219,6 +255,18 @@ def get_enrollment(
     return enrollment
 
 
+@router.get("/{enrollment_id}/readiness", response_model=EnrollmentReadinessResponse)
+def get_enrollment_readiness(
+    enrollment_id: UUID,
+    session: Session = Depends(get_session),
+    _admin: AdminUser = Depends(get_current_admin),
+):
+    try:
+        return enrollment_readiness(session, enrollment_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Enrollment not found.") from exc
+
+
 @router.patch(
     "/{enrollment_id}/status",
     response_model=EnrollmentResponse,
@@ -239,15 +287,10 @@ def update_enrollment_status(
 
     enrollment = lock_enrollment(session, enrollment_id)
     product = session.get(Product, enrollment.product_id)
-    if product.type == ProductType.ACADEMY:
-        if payload.status == EnrollmentStatus.COMPLETED:
-            raise HTTPException(409, "Use the guarded Academy completion action.")
-        if enrollment.status == EnrollmentStatus.COMPLETED:
-            raise HTTPException(409, "Completed Academy enrollments cannot be reopened or changed.")
-    enrollment.status = payload.status
-
-    session.add(enrollment)
-    session.commit()
-    session.refresh(enrollment)
-
-    return enrollment
+    if product is None:
+        raise HTTPException(409, {
+            "reason_code": "unsupported_product_operation",
+            "message": "The enrollment product is unavailable.",
+        })
+    require_operation(product.type, ProductOperation.GENERIC_ENROLLMENT_STATUS)
+    raise AssertionError("Every current product uses an authoritative lifecycle service.")

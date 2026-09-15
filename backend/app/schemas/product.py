@@ -5,6 +5,19 @@ from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import BillingCycle, ProductType
+from app.core.lab_policy import LAB_LAUNCH_PRICE
+
+
+def _validate_configuration(product_type, price, billing_cycle, duration_months):
+    if product_type == ProductType.ACADEMY and (billing_cycle != BillingCycle.ONE_TIME or duration_months != 3):
+        raise ValueError("Academy requires one-time billing and a three-month duration.")
+    if product_type == ProductType.LAB:
+        if billing_cycle != BillingCycle.MONTHLY:
+            raise ValueError("WOLVS Lab requires monthly billing.")
+        if price != LAB_LAUNCH_PRICE:
+            raise ValueError("WOLVS Lab launch price must be INR 4,999.00 per month.")
+        if duration_months is not None:
+            raise ValueError("WOLVS Lab must not have a course duration.")
 
 
 class ProductCreateRequest(BaseModel):
@@ -17,8 +30,7 @@ class ProductCreateRequest(BaseModel):
 
     @model_validator(mode="after")
     def academy_configuration(self):
-        if self.type == ProductType.ACADEMY and (self.billing_cycle != BillingCycle.ONE_TIME or not self.duration_months):
-            raise ValueError("Academy V1 requires one-time billing and a positive duration.")
+        _validate_configuration(self.type, self.price, self.billing_cycle, self.duration_months)
         return self
 
     @field_validator("name")

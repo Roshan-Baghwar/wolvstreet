@@ -6,11 +6,15 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
+from app.core.time import utc_now_naive
 from app.models import (
     AdminUser,
+    AcademyEnrollmentTerm,
     AcademySession,
     Attendance,
+    BillingOrder,
     Cohort,
+    ConsentArtifact,
     Enrollment,
     EvaluationAttempt,
     EvaluationRetryPayment,
@@ -24,14 +28,20 @@ from app.models import (
 )
 from app.models.enums import (
     AcademySessionStatus,
+    BillingOrderPurpose,
+    BillingOrderStatus,
+    ConsentArtifactSecurityStatus,
+    ConsentStatus,
     EnrollmentStatus,
     EvaluationRetryPaymentStatus,
     EvaluationStatus,
     LeadStatus,
     PaymentStatus,
+    ProductType,
     SubscriptionStatus,
 )
 from app.schemas.dashboard import (
+    AcademyLifecycleCounts,
     DashboardActivityItem,
     DashboardNotification,
     DashboardOperationsResponse,
@@ -79,7 +89,17 @@ def _notification_counts(session: Session, now: datetime) -> list[DashboardNotif
             LegalConsent.enrollment_id.label("enrollment_id"),
             func.count(func.distinct(LegalConsent.document_type)).label("consent_count"),
         )
-        .where(LegalConsent.document_type.in_(REQUIRED_CONSENT_TYPES))
+        .outerjoin(ConsentArtifact, ConsentArtifact.consent_id == LegalConsent.id)
+        .where(
+            LegalConsent.document_type.in_(REQUIRED_CONSENT_TYPES),
+            (
+                (LegalConsent.status == ConsentStatus.VERIFIED)
+                & (ConsentArtifact.security_status == ConsentArtifactSecurityStatus.CLEAN)
+            ) | (
+                LegalConsent.is_legacy_accepted.is_(True)
+                & LegalConsent.document_storage_key.is_(None)
+            ),
+        )
         .group_by(LegalConsent.enrollment_id)
         .subquery()
     )
@@ -209,26 +229,29 @@ def get_dashboard_summary(
     session: Session = Depends(get_session),
     _admin: AdminUser = Depends(get_current_admin),
 ) -> DashboardSummaryResponse:
-    month_start, next_month_start = _current_month_bounds(datetime.utcnow())
+    month_start, next_month_start = _current_month_bounds(utc_now_naive())
 
     payment_month_conditions = (
         Payment.status == PaymentStatus.PAID,
         Payment.paid_at >= month_start,
         Payment.paid_at < next_month_start,
     )
-    retry_month_conditions = (
-        EvaluationRetryPayment.status == EvaluationRetryPaymentStatus.PAID,
-        EvaluationRetryPayment.paid_at >= month_start,
-        EvaluationRetryPayment.paid_at < next_month_start,
+    academy_collections = session.exec(select(func.sum(Payment.amount)).join(BillingOrder, BillingOrder.id == Payment.billing_order_id).where(
+        *payment_month_conditions, BillingOrder.purpose == BillingOrderPurpose.ACADEMY_COURSE_FEE)).one()
+    lab_collections = session.exec(select(func.sum(Payment.amount)).join(BillingOrder, BillingOrder.id == Payment.billing_order_id).where(
+        *payment_month_conditions, BillingOrder.purpose.in_((BillingOrderPurpose.LAB_INITIAL_MEMBERSHIP, BillingOrderPurpose.LAB_MEMBERSHIP_RENEWAL)))).one()
+    compatibility_total = session.exec(select(func.sum(Payment.amount)).where(*payment_month_conditions)).one()
+
+    now = utc_now_naive()
+    academy_type = Product.type == ProductType.ACADEMY
+    academy_counts = AcademyLifecycleCounts(
+        pending_activation=session.exec(select(func.count()).select_from(Enrollment).join(Product).where(academy_type, Enrollment.status == EnrollmentStatus.PENDING)).one(),
+        active_within_term=session.exec(select(func.count()).select_from(Enrollment).join(Product).join(AcademyEnrollmentTerm, AcademyEnrollmentTerm.enrollment_id == Enrollment.id).where(academy_type, Enrollment.status == EnrollmentStatus.ACTIVE, AcademyEnrollmentTerm.scheduled_start <= now, AcademyEnrollmentTerm.scheduled_end > now)).one(),
+        completion_due=session.exec(select(func.count()).select_from(Enrollment).join(Product).join(AcademyEnrollmentTerm, AcademyEnrollmentTerm.enrollment_id == Enrollment.id).where(academy_type, Enrollment.status == EnrollmentStatus.ACTIVE, AcademyEnrollmentTerm.scheduled_end <= now)).one(),
+        completed=session.exec(select(func.count()).select_from(Enrollment).join(Product).where(academy_type, Enrollment.status == EnrollmentStatus.COMPLETED)).one(),
+        withdrawn=session.exec(select(func.count()).select_from(Enrollment).join(Product).where(academy_type, Enrollment.status == EnrollmentStatus.WITHDRAWN)).one(),
+        reconciliation_required=session.exec(select(func.count()).select_from(Enrollment).join(Product).outerjoin(AcademyEnrollmentTerm, AcademyEnrollmentTerm.enrollment_id == Enrollment.id).where(academy_type, Enrollment.status == EnrollmentStatus.ACTIVE, AcademyEnrollmentTerm.id.is_(None))).one(),
     )
-
-    payment_revenue = session.exec(
-        select(func.sum(Payment.amount)).where(*payment_month_conditions)
-    ).one()
-    retry_revenue = session.exec(
-        select(func.sum(EvaluationRetryPayment.amount)).where(*retry_month_conditions)
-    ).one()
-
     return DashboardSummaryResponse(
         students=_count(session, Student),
         active_leads=_count(
@@ -257,22 +280,14 @@ def get_dashboard_summary(
             Subscription,
             Subscription.status == SubscriptionStatus.ACTIVE,
         ),
-        open_evaluations=_count(
-            session,
-            EvaluationAttempt,
-            EvaluationAttempt.status.in_(
-                [EvaluationStatus.NOT_STARTED, EvaluationStatus.IN_PROGRESS]
-            ),
-        ),
-        rewards_ready_to_disburse=_count(
-            session,
-            Reward,
-            Reward.received_at.is_not(None),
-            Reward.paid_to_student_at.is_(None),
-        ),
-        revenue_this_month=(
-            Decimal(payment_revenue or 0) + Decimal(retry_revenue or 0)
-        ).quantize(Decimal("0.01")),
+        open_evaluations=0,
+        rewards_ready_to_disburse=0,
+        revenue_this_month=Decimal(compatibility_total or 0).quantize(Decimal("0.01")),
+        academy_gross_collections_this_month=Decimal(academy_collections or 0).quantize(Decimal("0.01")),
+        lab_gross_collections_this_month=Decimal(lab_collections or 0).quantize(Decimal("0.01")),
+        pending_billing_orders=_count(session, BillingOrder, BillingOrder.status == BillingOrderStatus.PENDING),
+        finance_review_required=_count(session, Payment, Payment.billing_order_id.is_(None)),
+        academy_lifecycle=academy_counts,
     )
 
 

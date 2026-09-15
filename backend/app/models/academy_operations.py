@@ -5,6 +5,7 @@ from typing import Optional
 from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, SQLModel
 
+from app.core.time import utc_now_naive
 from app.models.enums import AcademySessionStatus, AttendanceStatus
 
 
@@ -19,7 +20,7 @@ class AcademySession(SQLModel, table=True):
     end_time: time
     status: AcademySessionStatus = Field(default=AcademySessionStatus.SCHEDULED)
     notes: Optional[str] = None
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now_naive)
 
 
 class Attendance(SQLModel, table=True):
@@ -39,4 +40,4 @@ class Attendance(SQLModel, table=True):
     status: AttendanceStatus
     checked_in_at: Optional[datetime] = None
     notes: Optional[str] = None
-    recorded_at: datetime = Field(default_factory=datetime.utcnow)
+    recorded_at: datetime = Field(default_factory=utc_now_naive)

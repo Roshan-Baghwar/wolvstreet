@@ -14,3 +14,7 @@ export function createStudent(student) {
 export function getStudent(studentId) {
   return apiRequest(`/students/${studentId}`)
 }
+
+export function getLabEligibility(studentId) {
+  return apiRequest(`/students/${studentId}/lab-eligibility`)
+}
