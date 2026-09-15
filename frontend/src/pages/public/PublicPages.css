@@ -1,5 +1,5 @@
 /* Public readability and information pages. No administrative selectors. */
-.pub-site { --pub-font-wordmark: 'Inter Variable', Inter, 'Segoe UI', sans-serif; --pub-font-display: Inter, 'Segoe UI', sans-serif; --pub-font-body: 'DM Sans', 'Segoe UI', sans-serif; --pub-body-size: 1rem; --pub-secondary-size: 1rem; --pub-lead-size: 1.125rem; --pub-nav-size: .875rem; --pub-button-size: .9375rem; --pub-footer-size: .875rem; font-size: var(--pub-body-size); line-height: 1.65; }
+.pub-site { --pub-font-wordmark: 'Inter Variable', Inter, 'Segoe UI', sans-serif; --pub-font-display: Inter, 'Segoe UI', sans-serif; --pub-font-body: 'DM Sans Variable', 'Segoe UI', sans-serif; --pub-body-size: 1rem; --pub-secondary-size: 1rem; --pub-lead-size: 1.125rem; --pub-nav-size: .875rem; --pub-button-size: .9375rem; --pub-footer-size: .875rem; font-size: var(--pub-body-size); line-height: 1.65; }
 .pub-site p { font-size: var(--pub-body-size); line-height: 1.68; }
 .pub-site .pub-eyebrow { font-size: .75rem; line-height: 1.6; }
 .pub-site .pub-nav { font-family: var(--pub-font-body); font-size: var(--pub-nav-size); }

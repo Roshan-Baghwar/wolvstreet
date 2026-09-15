@@ -34,7 +34,7 @@ test('footer interactions use the shared pathname-derived route palette', async 
 
   assert.match(baseCss, /\.pub-wordmark i\{[^}]*background:var\(--pub-route-accent\)/)
   assert.match(motionCss, /\.pub-nav \.pub-nav-link:is\(:hover, :focus-visible, \[aria-current='page'\]\) \{ color: var\(--pub-route-highlight\); \}/)
-  assert.match(pageCss, /--pub-font-body: 'DM Sans', 'Segoe UI', sans-serif/)
+  assert.match(pageCss, /--pub-font-body: 'DM Sans Variable', 'Segoe UI', sans-serif/)
   assert.match(pageCss, /--pub-font-wordmark: 'Inter Variable', Inter, 'Segoe UI', sans-serif/)
   assert.match(layout, /<footer className="pub-footer">[\s\S]*?<BrandWordmark \/>/)
 })

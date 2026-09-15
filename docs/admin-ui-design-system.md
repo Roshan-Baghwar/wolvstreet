@@ -1,0 +1,122 @@
+# Admin UI design system — Batch UI-1
+
+## Scope and principles
+
+Batch UI-1 establishes the final visual foundation for the existing unified admin application and applies it comprehensively to the shell, navigation, top bar, login and Dashboard. Operational workspaces retain their routes and workflows and receive only the inherited font, semantic colour and compatibility-token baseline; their page-level restructuring is intentionally deferred.
+
+The system is calm, operational and information-first: dark WOLVSTREET navigation, neutral application surfaces, restrained amber emphasis, modest radii and shadows, readable labels, and status colour only when it carries meaning. Cards are not nested for decoration and charts are not added without an analytical purpose.
+
+## Baseline audit
+
+The audit used a disposable SQLite development database, synthetic admin and synthetic Academy/Lab records. The real FastAPI and Vite applications were inspected at 1440×900, 1280×720, 768×900 and 390×844. No repository database, live API, public enquiry, payment or document was used. Screenshots were temporary browser observations and are not tracked.
+
+Routes inspected: login, Dashboard, Students, Leads, Cohorts, Products, Enrollments, Finance overview/payments/subscriptions, Consent Templates, Operations overview/sessions, and the legacy evaluation/reward archives. Academy enrollment detail was inspected through the synthetic Student workspace. There is no standalone Appointments frontend route: appointment status is represented in the Leads admission pipeline, so a separate page could not be audited.
+
+The claustrophobic appearance had objective causes:
+
+- The admin inherited global Inter rather than the already-bundled DM Sans face.
+- Sidebar links computed to 39px high and 13px text; section labels were 9px before later overrides.
+- Most support, card, table and action copy was 12–13px. The Sessions search control computed to 11px.
+- Several operational buttons and controls were 34–40px high.
+- Dashboard labels and help text were 13px, with nine unrelated metrics in one uninterrupted grid.
+- Page headers varied between 28, 29 and 31px, and line heights varied from 1.25 to 1.5 without a shared scale.
+- Page-level CSS repeats `.page-kicker`, `.primary-button`, filter, state and badge concepts. Because component CSS is bundled globally, generic admin class names such as `.primary-button` and `.page-kicker` can influence another admin route.
+- `--font-serif` was referenced by Operations without a declared root value. Batch UI-1 maps it to the admin body face rather than introducing another display font.
+- Global reset/focus rules and dense legacy page rules remain intentionally unchanged because public-site and operational-page migration belongs to later batches.
+
+### Before/after computed values
+
+| Element/property | Before | Batch UI-1 |
+| --- | --- | --- |
+| Admin computed body font | Inter | DM Sans Variable |
+| WOLVSTREET wordmark | mixed/inherited Inter | Inter Variable only |
+| Desktop content gutter | 32px | 36px |
+| Intermediate content gutter | 26px | 28px |
+| Mobile content gutter | 16px | 16px |
+| Desktop sidebar width | 252px | 272px |
+| Collapsed sidebar width | 76px | 84px |
+| Mobile drawer width | 280px | min(300px, viewport − 44px) |
+| Sidebar link | 39px high / 13px text | 44px high / 14px text |
+| Header | 78px desktop / 68px mobile | 80px desktop / 72px mobile |
+| Header desktop gutter | 32px | 36px |
+| Dashboard page title | 28px desktop / 24px mobile | clamp(28px, 3vw, 34px) |
+| Dashboard section heading | 15px | 19px |
+| Metric value | 29px desktop / 27px mobile | clamp(30px, 3vw, 38px) |
+| Metric label/supporting copy | 13px | 14px |
+| Metric card padding | 19×20px desktop / 17px mobile | 24px desktop / 20px mobile |
+| Metric grid gap | 16px desktop / 12px mobile | 20px desktop / 12px mobile |
+| Shared action baseline | 34–40px on audited pages | 44px for `.admin-button` |
+| Shared field text | 11–14px on audited pages | 16px for `.admin-field` controls |
+| Card radius | mostly 8px | 9px shared surface |
+
+Existing page-specific buttons and fields that do not yet use the shared classes remain for UI-2/UI-3. Compatibility variables raise common legacy meta/body/control tokens to 14/15/16px without forcing a blind rewrite.
+
+## Typography
+
+Both fonts remain locally bundled through `@fontsource-variable/dm-sans` and `@fontsource-variable/inter`, with one `@font-face` per family and `font-display: swap`. No CDN or runtime font request exists.
+
+- `DM Sans Variable`: all admin body copy, navigation, headings, tables, forms, buttons and supporting text.
+- `Inter Variable`: only elements carrying the `.admin-wordmark` class and the compact `W` brand mark.
+- System fallback: `"Segoe UI", sans-serif`.
+
+The public application continues to use the same DM Sans bytes for body copy and Inter Variable for its wordmark. The local DM Sans face name was made explicit as `DM Sans Variable`; public selectors were updated to that name without changing sizes, spacing, colour, layout or emitted font assets.
+
+## Semantic tokens
+
+Tokens live under `:where(.admin-layout, .login-page)` in `frontend/src/styles/admin.css`; they do not match `.pub-site`.
+
+- Type: `--admin-text-xs`, `--admin-text-sm`, `--admin-text-supporting`, `--admin-text-base`, `--admin-text-section`, `--admin-text-page-title`, `--admin-text-metric`.
+- Space: `--admin-space-1` through `--admin-space-9` (4–36px).
+- Surfaces: `--admin-bg-app`, `--admin-bg-sidebar`, `--admin-bg-header`, `--admin-surface`, `--admin-surface-elevated`.
+- Borders/effects: `--admin-border-subtle`, `--admin-border-strong`, three restrained radii and `--admin-shadow-surface`.
+- Text/brand: primary, supporting and muted text; amber accent and focus ring.
+- Status: success, warning, error and information.
+
+Compatibility aliases preserve current operational pages until their page-level migration.
+
+## Shared structures
+
+- `.admin-page`, `.admin-page-header`, `.admin-page-title-block` and page title/supporting classes.
+- `.admin-section` and `.admin-section-header`.
+- `.admin-surface`.
+- `.admin-button` with primary, secondary, quiet and destructive variants; disabled styling uses distinct border, surface, text and cursor—not opacity alone.
+- `.admin-field`, help and validation text, with 16px controls.
+- `.admin-status-badge` with neutral, pending, success, warning, error, historical and information variants. Labels remain required; colour is not the sole signal.
+
+These are intentionally small structural primitives, not a component-library replacement.
+
+## Shell, navigation and header
+
+The desktop sidebar is sticky and viewport-height constrained; its navigation area independently scrolls and uses overscroll containment. The active route has `aria-current="page"`, amber text, an amber edge marker and a distinct dark surface. Touch targets are 44px. At 1180px it becomes an 84px icon rail; at 760px it becomes a drawer.
+
+The mobile drawer locks background scrolling, makes the obscured main region inert, closes with its close control, backdrop, route selection or Escape, and restores focus to the menu trigger. Long navigation remains scrollable. The top bar is sticky, route-aware, 80px desktop/72px mobile, and exposes the WOLVSTREET wordmark, current context, notification status and admin profile without changing authentication actions. A skip-to-content link was added.
+
+## Dashboard reference page
+
+The Dashboard now separates:
+
+1. Operational counts.
+2. Purpose-aware billing and gross collections.
+3. Academy term lifecycle.
+4. Recent actionable activity and common actions.
+
+Academy and Lab gross collections have distinct restrained accents; pending orders and finance-review-required records are visually separate. The UI still uses backend calculations and never relabels gross collections as revenue or profit. Metric numerals use tabular figures. Skeletons retain card geometry; summary and activity errors have explicit retry actions. Desktop grids never exceed four operational or three finance cards per row and reflow to two and then one column.
+
+## Responsive and accessibility expectations
+
+- Desktop: 36px gutters and full navigation at 1440×900/1280×720 where space permits.
+- Intermediate: navigation collapses at 1180px; gutters are 28px and tables keep their existing internal scrollers.
+- Mobile: 16px horizontal gutters, one-column metrics, wrapped actions, viewport-bounded drawer and dialogs managed by existing page CSS.
+- Body/supporting line height is approximately 1.55–1.65, controls 1.4 and headings 1.16–1.3.
+- Keyboard focus uses a visible amber 2px ring with 3px offset. Active navigation also has non-colour surface and edge cues.
+- Existing `aria-live`, status and alert roles are preserved. Reduced-motion rules bound animation and transitions inside admin and login roots.
+
+Browser checks cover the target viewport layouts, active navigation, Escape/focus restoration, background lock, long names, monetary labels, internal table containment and console output. This batch is not a full assistive-technology certification; 200% browser zoom and platform-specific screen-reader behavior remain release QA responsibilities.
+
+## Deferred UI-2/UI-3 work
+
+UI-2 should migrate Students, Leads/admission appointments, Cohorts, Products and Enrollments to the shared page/header, button, field, state and badge primitives. It should eliminate cross-route `.primary-button` and `.page-kicker` coupling and align dense tables/forms without changing workflows.
+
+UI-3 should migrate Finance, Consent Templates, Academy enrollment detail, Operations/Sessions and the legacy archives. It should rationalize page-specific badges, state panels, filters, dialogs and mobile cards, then remove compatibility aliases only after a complete route regression.
+
+No backend business behavior, API, database migration, public-site design, component library, Tailwind migration, PR, merge or deployment is part of Batch UI-1.

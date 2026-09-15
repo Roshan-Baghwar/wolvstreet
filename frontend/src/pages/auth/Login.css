@@ -72,7 +72,7 @@
 .login-brand-name {
   color: var(--text-primary);
 
-  font-size: 17px;
+  font-size: 16px;
   line-height: 1;
 
   font-weight: 800;
@@ -124,7 +124,7 @@
 
   color: var(--text-secondary);
 
-  font-size: 13px;
+  font-size: var(--admin-text-sm);
   line-height: 1.5;
 }
 
@@ -171,7 +171,7 @@
 .login-field > span {
   color: var(--text-primary);
 
-  font-size: 12px;
+  font-size: var(--admin-text-sm);
   font-weight: 650;
 }
 
@@ -215,7 +215,7 @@
 
   color: var(--text-primary);
 
-  font-size: 13px;
+  font-size: var(--admin-text-base);
 }
 
 .login-input-wrapper input::placeholder {
@@ -245,7 +245,7 @@
 
   cursor: pointer;
 
-  font-size: 13px;
+  font-size: var(--admin-text-sm);
   font-weight: 650;
 
   transition:
@@ -266,7 +266,9 @@
 }
 
 .login-submit:disabled {
-  opacity: 0.6;
+  border-color: #c9cbcc;
+  background: #e5e6e6;
+  color: #777d82;
   cursor: wait;
 }
 
@@ -314,4 +316,4 @@
 .login-page p,
 .login-page a,
 .login-page button { font-size: var(--font-meta); line-height: 1.5; }
-.login-page input { font-size: var(--font-body); }
+.login-page input { font-size: var(--admin-text-base); }

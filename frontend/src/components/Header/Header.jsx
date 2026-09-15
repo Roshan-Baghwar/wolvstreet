@@ -1,10 +1,32 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertCircle, Bell, ChevronRight, LogOut, Menu } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import './Header.css'
 
-function Header({ onMenuClick, notifications, notificationsLoading, notificationsError, onRetryNotifications }) {
+const routeTitles = [
+  [/^\/admin\/?$/, 'Dashboard'],
+  [/^\/admin\/students\//, 'Student workspace'],
+  [/^\/admin\/students/, 'Students'],
+  [/^\/admin\/leads/, 'Leads'],
+  [/^\/admin\/cohorts/, 'Cohorts'],
+  [/^\/admin\/products/, 'Products'],
+  [/^\/admin\/enrollments\/.+\/evaluation/, 'Legacy history'],
+  [/^\/admin\/enrollments/, 'Enrollments'],
+  [/^\/admin\/consent-templates/, 'Consent templates'],
+  [/^\/admin\/finance/, 'Finance'],
+  [/^\/admin\/payments/, 'Collections'],
+  [/^\/admin\/subscriptions/, 'Subscriptions'],
+  [/^\/admin\/rewards/, 'Legacy rewards'],
+  [/^\/admin\/operations/, 'Operations'],
+  [/^\/admin\/sessions\//, 'Session workspace'],
+  [/^\/admin\/sessions/, 'Sessions'],
+  [/^\/admin\/evaluations/, 'Legacy archive'],
+]
+
+function Header({ onMenuClick, menuButtonRef, menuOpen, notifications, notificationsLoading, notificationsError, onRetryNotifications }) {
+  const { pathname } = useLocation()
+  const pageTitle = routeTitles.find(([pattern]) => pattern.test(pathname))?.[1] || 'Admin console'
   const { admin, logout } = useAuth()
   const [profileOpen, setProfileOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
@@ -75,26 +97,29 @@ function Header({ onMenuClick, notifications, notificationsLoading, notification
     <header className="admin-header">
       <div className="header-left">
         <button
+          ref={menuButtonRef}
           type="button"
           className="mobile-menu-button"
           aria-label="Open navigation"
+          aria-controls="admin-navigation"
+          aria-expanded={menuOpen}
           onClick={onMenuClick}
         >
           <Menu size={21} strokeWidth={1.8} />
         </button>
 
         <div className="header-heading">
-          <div className="header-eyebrow">
-            WOLVS ACADEMY
+          <div className="header-eyebrow admin-wordmark">
+            WOLVSTREET.
           </div>
 
-          <h1>Admin Dashboard</h1>
+          <h1>{pageTitle}</h1>
         </div>
       </div>
 
       <div className="header-actions">
         <div className="header-status">
-          <span>Academy Admin</span>
+          <span>Operations console</span>
         </div>
 
         <div className="header-notifications" ref={notificationsRef}>
