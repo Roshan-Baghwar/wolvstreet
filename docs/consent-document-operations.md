@@ -1,51 +1,67 @@
 # Consent document operations
 
-Batch 3 retains wet-ink/signed-PDF upload. An administrator creates and publishes an immutable template version, the signed PDF is uploaded against that exact version, and an explicit administrator action verifies or rejects the pending submission. “Verified” records WOLVSTREET's internal review decision only; it does not assert cryptographic signature validation, government e-sign verification, notarization, legal validity, or enforceability.
+Consent templates and student-signed consents use immutable PDF evidence tied to an exact template version. Administrator verification records an internal review decision only; it is not cryptographic signature validation, notarization, legal advice, or an e-signature service.
 
-Only one template version per document type is published at a time. Publishing a replacement retires the previous version without changing historical consent links. Published and retired template content is immutable; corrections require a new version.
+## Threat model and acceptance policy
 
-New submissions are `pending_verification`. They may become `verified` or `rejected`; a rejected submission is never changed to verified. Uploading a correction creates a new record and artifact and marks the rejected record `superseded`. Existing pre-Batch-3 records are retained as explicitly `is_legacy_accepted` records so already accepted enrollments remain compatible. New activation decisions count only verified or legacy-accepted records for each of the three existing required document types.
+Client filenames, extensions, multipart MIME values, PDF magic bytes, and antivirus results are not trusted independently. The pipeline rejects renamed files, malformed or truncated PDFs, prefixed/appended polyglots, encrypted/password-protected PDFs, excessive pages or object graphs, JavaScript, document open/additional actions, launch actions, embedded files, file attachments, rich media, XFA, submission/import/external actions, and URI actions. Consent PDFs have no operational need for active hyperlinks, so URI actions are rejected rather than allowlisted. Exact submitted bytes are accepted or rejected; documents are never sanitized or rewritten.
 
-## Consent-template administration
+`pypdf` performs a strict structural parse, catalogue/page validation, and bounded iterative graph inspection with cycle detection. Limits are configured through `MAX_CONSENT_UPLOAD_BYTES`, `MAX_CONSENT_PDF_PAGES`, `MAX_CONSENT_PDF_OBJECTS`, and `MAX_CONSENT_PDF_TRAVERSAL_DEPTH`. Ordinary static text, images, and signature fields remain supported. File-size, parser, graph, and ClamAV stream limits reduce resource-exhaustion risk; operators must still apply host/container CPU and memory limits around the API and scanner.
 
-Authenticated administrators manage the catalogue at `/admin/consent-templates`. The page separates the three current Academy documents, the two current Lab documents, and historical-only Evaluation Terms. It shows publication readiness, every draft/published/retired version, and the lifecycle identities and timestamps already recorded by the backend. Evaluation Terms remains listable and downloadable evidence, but it cannot be created or published for new use and never substitutes for Programme Policies.
+## Security states
 
-To introduce a version, an administrator selects an allowed current document type, supplies the supported title/version/effective-date metadata, and uploads a PDF of at most 10 MB. The software creates a draft only. Legal and business approval happens outside this software; neither draft creation nor publication represents or fabricates legal approval. After that external decision, the administrator reviews the confirmation and publishes the approved draft. The server verifies the stored checksum, serializes publication for the document type, retires the prior published version when present, and keeps one published version per type. A stale concurrent confirmation receives `template_publication_conflict` and must be refreshed.
+Every stored template or signed-consent artifact has one server-controlled state:
 
-New signed submissions bind to the template version that is published for the correct Academy or Lab document type when the upload begins. Publishing a replacement does not change or invalidate historical verified consents: each consent retains its exact template-version relationship. Retiring the only published required version immediately blocks new signed uploads for that type, but does not delete metadata, PDFs, consent artifacts, or audit history. Retired and historical templates remain visible.
+- `QUARANTINED`: untrusted upload; unavailable to publish, verify, readiness, or download.
+- `CLEAN`: structural validation and the configured mandatory malware scan succeeded.
+- `REJECTED`: prohibited PDF structure/active content or malware was detected.
+- `SCAN_ERROR`: malware scanning or promotion could not complete; fail closed.
+- `LEGACY_UNSCANNED`: pre-migration evidence that has not completed reconciliation.
+- `STRUCTURAL_ONLY`: parsing passed but malware screening was deliberately disabled in a non-production environment; this is not clean.
+- `CHECKSUM_MISMATCH`: immutable stored bytes no longer match recorded SHA-256; this blocks use even if an earlier scan passed.
 
-Template downloads use the authenticated API for drafts, published versions, retired versions, and historical Evaluation Terms. The server rechecks SHA-256 integrity before streaming an attachment with private/no-store and nosniff headers. The UI derives a safe filename from response metadata, never exposes storage paths or keys, and revokes temporary object URLs after initiating the download. Missing or mismatched artifacts produce stable structured errors.
+Transitions, bounded reason codes, timestamps, validator/scanner identity and versions, and signature database version where available are recorded by the backend. Append-only security events retain transitions and download allow/deny records without raw scanner output, document content, or filesystem paths.
 
-The administrator display currently identifies lifecycle actors by a shortened internal admin identifier because template responses do not include an authoritative display-name snapshot. Enriching this with immutable actor names is follow-up work; the UI does not fabricate them.
+## Quarantine, scanning, and promotion
 
-## Admin enrollment workspace lifecycle
+New uploads stream to `CONSENT_QUARANTINE_ROOT` under a server-generated key. The root must be private, distinct from `CONSENT_STORAGE_ROOT`, and must never be statically served. Storage-key resolution rejects absolute paths, parent traversal, and paths resolving outside the configured root. Unique hard-link finalization prevents overwrite; temporary files are fsynced and removed on failure.
 
-The admin workspace loads the current published template for each required document type and supplies its identifier automatically. It names every missing Academy or Lab type and links to the unified consent-template page while preserving a safe return path to the enrollment. Legal/business reviewers finalize wording outside the software; an authorized administrator creates and publishes that file, and only then can the workspace accept a signed PDF. If no version is published, upload is disabled and the workspace says so; it never invents legal text.
+After the quarantine database state is durable, the backend validates the exact quarantined bytes and streams them to `clamd` using bounded `INSTREAM`. It never invokes a shell or passes a user-controlled filename to ClamAV. Connection/read timeouts are configured. Clean bytes are copied atomically into trusted storage, the database commits as `CLEAN`, and only then is the quarantine copy deleted. A failed database commit removes the newly promoted trusted copy and leaves the durable quarantined record reprocessable. Unsafe/error bytes remain isolated and blocked.
 
-Upload is submission, not verification. A new PDF is shown as pending and does not satisfy readiness or enable consent-gated payment actions. An administrator must explicitly verify or reject it. Rejection requires a reason; a corrected upload creates a new current submission while the rejected/superseded record remains in history. The workspace uses the authenticated template and artifact download endpoints and never renders a legacy URL as a trusted document link.
+`CONSENT_MALWARE_SCANNER_MODE=clamav` is mandatory in staging and production, together with an explicit private `CLAMAV_HOST`. Scanner unavailability, timeout, malformed protocol responses, and errors never produce `CLEAN`. `structural_only` is permitted for development but produces the visibly blocked `STRUCTURAL_ONLY` state. The deterministic scanner is dependency-injected for tests and configuration rejects it outside `ENVIRONMENT=test`.
 
-Enrollment activation is decided by one backend readiness guard. A successful payment can be recorded once while consent remains incomplete; in that case the enrollment stays pending, the payment carries an operational `consent_warning`, and readiness reports `paid_awaiting_consent`. Verification of the final missing requirement re-runs the guard and activates an otherwise eligible paid enrollment. Direct status changes, manual settlement, gateway webhooks, and consent verification cannot bypass this rule. The verification and its audit event commit before activation is evaluated, so an unrelated activation blocker cannot erase the review decision.
+Rejected, infected, and scanner-error files are retained in private quarantine as incident evidence. There is no normal download or automated deletion endpoint. Until legal/security retention periods are approved, operators must preserve them, restrict access to the service account and designated incident responders, and document approved secure deletion separately. Never copy quarantine into normal trusted-document delivery. A future retention/purge policy and object-storage adapter remain operational decisions.
 
-Deploy the backend and updated admin frontend together. An old frontend omits the required template-version identifier and is incompatible with hardened uploads. Before deployment, run legacy reconciliation in report-only mode, resolve missing/unreconciled artifacts, confirm compatible records are deliberately marked, and retain matched database/storage backups.
+## Publication, verification, readiness, and delivery
 
-Template and signed files live beneath `CONSENT_STORAGE_ROOT` using server-generated keys. Uploads are streamed through a controlled temporary file, size- and PDF-signature-checked, SHA-256 hashed, and atomically linked to a unique final path. Metadata and audit rows commit together. On a database failure the request-created final file is removed. A process crash after file finalization but before commit can leave an orphan, which reconciliation reports.
+A template can publish only when its artifact is `CLEAN` and SHA-256 still matches. A signed consent can be verified only under the same conditions. Academy and Lab readiness joins the consent to its clean artifact; quarantined, rejected, scanner-error, structural-only, legacy-unscanned, missing, and mismatched artifacts do not count. Lab still requires its two distinct Lab templates. Academy retains only the explicit historical URL-only `is_legacy_accepted` exception: it is displayed as legacy provenance and is never described as scanned. Uploaded legacy evidence does not receive that exception.
 
-Downloads are admin-authenticated, verify SHA-256 first, use safe filenames and private/no-store headers, and commit integrity/download audit events before exposing bytes. Missing files return 404; missing legacy checksums and mismatches return 409. Paths are never returned by APIs or stored in audit metadata.
+All delivery requires admin authentication, clean state, and a fresh checksum match. Responses use `application/pdf`, `Content-Disposition: attachment` with a server-generated filename, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store, max-age=0`, and `Pragma: no-cache`. No inline preview exists. The frontend initiates an authenticated download and promptly revokes its temporary object URL. APIs never expose storage keys, paths, antivirus signatures, raw scanner output, or stack traces.
 
-## Legacy reconciliation
+The unified admin catalogue and enrollment workspace display scanning/quarantined, clean, rejected, scanner-error, legacy-unscanned, structural-only, and checksum-mismatch states plus bounded reason text and latest check time. Publish, Verify, and Download are disabled unless clean. A rejected/failed signed upload may be superseded by a corrected submission without deleting history. There is no “mark clean” action.
 
-The migration never reads the filesystem and never fabricates hashes. It creates deterministic legacy template associations and unreconciled artifact metadata for rows that already have storage keys. Run report-only mode first:
+## Existing-artifact reconciliation
+
+The migration labels every existing local artifact `LEGACY_UNSCANNED`; it never assumes old evidence is clean. Back up the database and trusted consent root as one matched set, verify the backup, then report first:
 
 ```powershell
-python -m app.scripts.reconcile_consent_storage
+python -m app.scripts.reconcile_consent_artifact_security --limit 100
 ```
 
-To record hashes for existing, readable legacy files:
+After reviewing counts and confirming the mandatory scanner is healthy, apply the same bounded batch:
 
 ```powershell
-python -m app.scripts.reconcile_consent_storage --apply
+python -m app.scripts.reconcile_consent_artifact_security --limit 100 --apply
 ```
 
-The command is idempotent and never deletes files. It reports missing files, mismatches, and orphan files. Existing non-null hashes are never replaced. Keep database and consent storage backups as a matched set, restore both together, and run report-only reconciliation after restore.
+The authenticated `POST /api/v1/consents/security/reconcile` endpoint offers the same dry-run-by-default operation. Processing uses stable template-first/UUID ordering and is idempotent. It verifies existence and immutable SHA-256 before parsing/scanning. Missing, mismatched, malformed, infected, and scanner-failed evidence stays blocked. Unsafe legacy bytes are moved into quarantine after the database transition succeeds; exact bytes are never rewritten or replaced.
 
-Batch 7C remains required for deep PDF structural parsing, active-content policy, malware scanning/quarantine, and production fail-closed scanner configuration. Batch 7B only checks the existing PDF signature/MIME/size constraints and immutable SHA-256 integrity; it deliberately changed template delivery from inline rendering to attachment download. Storage remains behind a small local adapter so encrypted object storage can replace it later. A future e-sign provider should add a separate provider adapter and provider evidence model without weakening immutable artifacts, exact template-version links, authenticated access, or audit history. Finer-grained consent permissions are also deferred; this batch uses the existing admin boundary.
+Continue in bounded batches until dry-run reports zero candidates. Investigate missing/mismatched evidence against the matched backup; do not generate replacement evidence or change its checksum. Periodic reporting and quarantine/storage monitoring are deployment responsibilities; this batch adds no scheduler or job queue.
+
+## Backup, rollback, and incidents
+
+Back up database state, trusted storage, and access-controlled quarantine metadata consistently. Restore database and trusted files together, then run dry-run reconciliation/checksum verification before reopening delivery. The migration downgrade refuses when consent/template/security history exists because the prior schema cannot represent security truth; empty downgrade/re-upgrade remains available for verification.
+
+For malware or integrity incidents: block delivery, preserve security events and quarantine bytes, isolate scanner/API hosts if compromise is suspected, rotate service credentials when warranted, inspect access/download history, restore only from a verified matched backup, and obtain security/legal approval before deleting evidence. Never disclose scanner signatures or raw paths through the UI.
+
+Remaining decisions are an approved rejected-file retention duration/deletion procedure, filesystem encryption and backup ownership, scanner capacity/monitoring thresholds, and a future encrypted object-storage adapter. OCR, sanitization, inline preview, public upload, e-sign integration, and RBAC redesign are outside this batch.

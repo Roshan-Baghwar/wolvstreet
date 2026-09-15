@@ -5,7 +5,7 @@ from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import (
-    ConsentAuditEventType, ConsentDocumentType, ConsentIntegrityStatus,
+    ConsentArtifactSecurityStatus, ConsentAuditEventType, ConsentDocumentType, ConsentIntegrityStatus,
     ConsentStatus, ConsentTemplateStatus,
 )
 
@@ -36,6 +36,10 @@ class LegalConsentResponse(BaseModel):
     has_stored_document: bool
     signed_at: datetime
     ip_address: Optional[str] = None
+    artifact_security_status: Optional[ConsentArtifactSecurityStatus] = None
+    artifact_security_reason_code: Optional[str] = None
+    artifact_security_reason: Optional[str] = None
+    artifact_security_checked_at: Optional[datetime] = None
 
 
 class ConsentTemplateResponse(BaseModel):
@@ -58,6 +62,10 @@ class ConsentTemplateResponse(BaseModel):
     retired_at: Optional[datetime]
     is_legacy_placeholder: bool
     deprecated_for_new_use: bool = False
+    security_status: ConsentArtifactSecurityStatus
+    security_reason_code: Optional[str]
+    security_reason: Optional[str] = None
+    security_checked_at: Optional[datetime]
 
 
 class ConsentArtifactResponse(BaseModel):
@@ -72,6 +80,10 @@ class ConsentArtifactResponse(BaseModel):
     uploaded_by_admin_id: Optional[uuid.UUID]
     uploaded_at: datetime
     reconciled_at: Optional[datetime]
+    security_status: ConsentArtifactSecurityStatus
+    security_reason_code: Optional[str]
+    security_reason: Optional[str] = None
+    security_checked_at: Optional[datetime]
 
 
 class ConsentAuditEventResponse(BaseModel):

@@ -47,6 +47,7 @@
 .workspace-enrollment-card dd,
 .workspace-consent-row strong { font-size: var(--font-body); line-height: 1.45; }
 .workspace-consent-row span { font-size: var(--font-meta); line-height: 1.45; }
+.workspace-consent-row .consent-security { width: fit-content; margin-top: 2px; padding: 2px 6px; border-radius: 999px; background: var(--status-warning-soft); color: var(--status-warning); font-weight: 700; }.workspace-consent-row .consent-security.clean { background: var(--status-success-soft); color: var(--status-success); }.workspace-consent-row .consent-security.rejected, .workspace-consent-row .consent-security.checksum_mismatch { background: var(--status-danger-soft); color: var(--status-danger); }.workspace-consent-row .consent-security.scan_error, .workspace-consent-row .consent-security.legacy_unscanned, .workspace-consent-row .consent-security.structural_only { background: #efefed; color: var(--text-secondary); }
 .workspace-payment-history article strong { font-size: 16px; }
 .workspace-enrollment-status,
 .workspace-payment-status { font-size: var(--font-micro); }

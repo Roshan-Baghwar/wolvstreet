@@ -14,6 +14,7 @@ from app.models import (
     Attendance,
     BillingOrder,
     Cohort,
+    ConsentArtifact,
     Enrollment,
     EvaluationAttempt,
     EvaluationRetryPayment,
@@ -29,6 +30,8 @@ from app.models.enums import (
     AcademySessionStatus,
     BillingOrderPurpose,
     BillingOrderStatus,
+    ConsentArtifactSecurityStatus,
+    ConsentStatus,
     EnrollmentStatus,
     EvaluationRetryPaymentStatus,
     EvaluationStatus,
@@ -86,7 +89,17 @@ def _notification_counts(session: Session, now: datetime) -> list[DashboardNotif
             LegalConsent.enrollment_id.label("enrollment_id"),
             func.count(func.distinct(LegalConsent.document_type)).label("consent_count"),
         )
-        .where(LegalConsent.document_type.in_(REQUIRED_CONSENT_TYPES))
+        .outerjoin(ConsentArtifact, ConsentArtifact.consent_id == LegalConsent.id)
+        .where(
+            LegalConsent.document_type.in_(REQUIRED_CONSENT_TYPES),
+            (
+                (LegalConsent.status == ConsentStatus.VERIFIED)
+                & (ConsentArtifact.security_status == ConsentArtifactSecurityStatus.CLEAN)
+            ) | (
+                LegalConsent.is_legacy_accepted.is_(True)
+                & LegalConsent.document_storage_key.is_(None)
+            ),
+        )
         .group_by(LegalConsent.enrollment_id)
         .subquery()
     )

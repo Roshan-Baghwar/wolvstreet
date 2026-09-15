@@ -13,7 +13,10 @@ from app.models.enums import (
     ConsentDocumentType,
     ConsentAuditEventType,
     ConsentCaptureMethod,
+    ConsentArtifactKind,
+    ConsentArtifactSecurityStatus,
     ConsentIntegrityStatus,
+    ConsentSecurityEventType,
     ConsentStatus,
     ConsentTemplateStatus,
     EvaluationPhase,
@@ -24,9 +27,36 @@ from app.models.enums import (
 )
 
 
+_SAFE_SECURITY_REASONS = {
+    "pdf_malformed": "The PDF is malformed or incomplete.",
+    "pdf_encrypted": "Encrypted or password-protected PDFs are not accepted.",
+    "pdf_page_limit_exceeded": "The PDF exceeds the permitted page count.",
+    "pdf_object_limit_exceeded": "The PDF is too structurally complex.",
+    "pdf_active_content_detected": "The PDF contains prohibited active content.",
+    "pdf_javascript_detected": "The PDF contains prohibited JavaScript.",
+    "pdf_embedded_file_detected": "The PDF contains a prohibited embedded file.",
+    "pdf_unsafe_action_detected": "The PDF contains a prohibited action or link.",
+    "pdf_malware_detected": "The document failed malware screening.",
+    "pdf_scan_unavailable": "Document malware screening is temporarily unavailable.",
+    "pdf_scan_failed": "Document malware screening could not complete.",
+    "malware_scan_disabled": "Malware screening is disabled in this non-production environment.",
+    "artifact_quarantined": "The document is quarantined pending security clearance.",
+    "artifact_not_security_cleared": "The document has not passed required security checks.",
+    "artifact_legacy_unscanned": "The legacy document has not completed security reconciliation.",
+    "artifact_promotion_failed": "The cleared document could not be promoted to trusted storage.",
+    "artifact_checksum_mismatch": "The stored document failed its integrity check.",
+    "artifact_missing": "The stored document is unavailable.",
+    "template_artifact_not_clean": "The template document is not security cleared.",
+    "consent_artifact_not_clean": "The signed consent document is not security cleared.",
+    "security_checks_passed": "Document security checks passed.",
+}
+
+
 class ConsentTemplateVersion(SQLModel, table=True):
     __table_args__ = (
         UniqueConstraint("document_type", "version", name="uq_consenttemplateversion_type_version"),
+        CheckConstraint("security_status <> 'CLEAN' OR (storage_key IS NOT NULL AND quarantine_key IS NULL AND security_checked_at IS NOT NULL)", name="ck_consenttemplateversion_clean_location"),
+        CheckConstraint("security_status NOT IN ('QUARANTINED', 'REJECTED', 'SCAN_ERROR', 'STRUCTURAL_ONLY') OR quarantine_key IS NOT NULL", name="ck_consenttemplateversion_blocked_quarantine"),
         Index(
             "uq_consenttemplateversion_current_published",
             "document_type",
@@ -47,6 +77,15 @@ class ConsentTemplateVersion(SQLModel, table=True):
     content_type: Optional[str] = None
     size_bytes: Optional[int] = None
     sha256: Optional[str] = Field(default=None, max_length=64)
+    quarantine_key: Optional[str] = Field(default=None, unique=True)
+    security_status: ConsentArtifactSecurityStatus = Field(default=ConsentArtifactSecurityStatus.LEGACY_UNSCANNED, index=True)
+    security_checked_at: Optional[datetime] = None
+    validator_name: Optional[str] = Field(default=None, max_length=80)
+    validator_version: Optional[str] = Field(default=None, max_length=40)
+    scanner_name: Optional[str] = Field(default=None, max_length=80)
+    scanner_version: Optional[str] = Field(default=None, max_length=80)
+    scanner_signature_version: Optional[str] = Field(default=None, max_length=80)
+    security_reason_code: Optional[str] = Field(default=None, max_length=80)
     created_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
     created_at: datetime = Field(default_factory=utc_now_naive)
     published_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
@@ -58,6 +97,10 @@ class ConsentTemplateVersion(SQLModel, table=True):
     @property
     def deprecated_for_new_use(self) -> bool:
         return self.document_type == ConsentDocumentType.EVALUATION_TERMS
+
+    @property
+    def security_reason(self) -> Optional[str]:
+        return _SAFE_SECURITY_REASONS.get(self.security_reason_code or "")
 
 
 class LegalConsent(SQLModel, table=True):
@@ -102,19 +145,62 @@ class ConsentArtifact(SQLModel, table=True):
     __table_args__ = (
         UniqueConstraint("consent_id", name="uq_consentartifact_consent_id"),
         CheckConstraint("size_bytes > 0", name="ck_consentartifact_size_positive"),
+        CheckConstraint("security_status <> 'CLEAN' OR (storage_key IS NOT NULL AND quarantine_key IS NULL AND security_checked_at IS NOT NULL)", name="ck_consentartifact_clean_location"),
+        CheckConstraint("security_status NOT IN ('QUARANTINED', 'REJECTED', 'SCAN_ERROR', 'STRUCTURAL_ONLY') OR quarantine_key IS NOT NULL", name="ck_consentartifact_blocked_quarantine"),
     )
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     consent_id: uuid.UUID = Field(foreign_key="legalconsent.id", index=True)
-    storage_key: str = Field(unique=True)
+    storage_key: Optional[str] = Field(default=None, unique=True)
+    quarantine_key: Optional[str] = Field(default=None, unique=True)
     original_name: str
     media_type: str = Field(default="application/pdf")
     size_bytes: int
     sha256: Optional[str] = Field(default=None, max_length=64)
     integrity_status: ConsentIntegrityStatus = Field(default=ConsentIntegrityStatus.VERIFIED, index=True)
+    security_status: ConsentArtifactSecurityStatus = Field(default=ConsentArtifactSecurityStatus.LEGACY_UNSCANNED, index=True)
+    security_checked_at: Optional[datetime] = None
+    validator_name: Optional[str] = Field(default=None, max_length=80)
+    validator_version: Optional[str] = Field(default=None, max_length=40)
+    scanner_name: Optional[str] = Field(default=None, max_length=80)
+    scanner_version: Optional[str] = Field(default=None, max_length=80)
+    scanner_signature_version: Optional[str] = Field(default=None, max_length=80)
+    security_reason_code: Optional[str] = Field(default=None, max_length=80)
     uploaded_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
     uploaded_at: datetime = Field(default_factory=utc_now_naive)
     reconciled_at: Optional[datetime] = None
+
+    @property
+    def security_reason(self) -> Optional[str]:
+        return _SAFE_SECURITY_REASONS.get(self.security_reason_code or "")
+
+
+class ConsentArtifactSecurityEvent(SQLModel, table=True):
+    __table_args__ = (
+        CheckConstraint(
+            "(template_version_id IS NOT NULL AND consent_artifact_id IS NULL) OR "
+            "(template_version_id IS NULL AND consent_artifact_id IS NOT NULL)",
+            name="ck_consentartifactsecurityevent_one_target",
+        ),
+        Index("ix_consentartifactsecurityevent_template_time", "template_version_id", "occurred_at"),
+        Index("ix_consentartifactsecurityevent_artifact_time", "consent_artifact_id", "occurred_at"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    artifact_kind: ConsentArtifactKind = Field(index=True)
+    template_version_id: Optional[uuid.UUID] = Field(default=None, foreign_key="consenttemplateversion.id")
+    consent_artifact_id: Optional[uuid.UUID] = Field(default=None, foreign_key="consentartifact.id")
+    event_type: ConsentSecurityEventType = Field(index=True)
+    previous_status: Optional[ConsentArtifactSecurityStatus] = None
+    new_status: Optional[ConsentArtifactSecurityStatus] = None
+    reason_code: Optional[str] = Field(default=None, max_length=80)
+    validator_name: Optional[str] = Field(default=None, max_length=80)
+    validator_version: Optional[str] = Field(default=None, max_length=40)
+    scanner_name: Optional[str] = Field(default=None, max_length=80)
+    scanner_version: Optional[str] = Field(default=None, max_length=80)
+    scanner_signature_version: Optional[str] = Field(default=None, max_length=80)
+    occurred_at: datetime = Field(default_factory=utc_now_naive, index=True)
+    system_generated: bool = Field(default=True)
 
 
 class ConsentAuditEvent(SQLModel, table=True):
