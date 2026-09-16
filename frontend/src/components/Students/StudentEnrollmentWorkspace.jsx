@@ -28,6 +28,27 @@ function formatLabel(value) {
   return value ? value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()) : '--'
 }
 
+function readinessCopy(readiness, productType) {
+  if (!readiness) return { tone: 'pending', title: 'Readiness is loading', detail: 'The authoritative enrollment projection is still loading.', action: 'Refresh the workspace when the projection is available.' }
+  if (readiness.activation_state === 'already_active' || readiness.enrollment_status === 'active') return { tone: 'ready', title: productType === 'lab' ? 'Membership is active' : 'Enrollment is active', detail: 'The current backend projection reports active access.', action: 'Review the current term or paid period below.' }
+  if (readiness.activation_state === 'terminal' || ['completed', 'withdrawn'].includes(readiness.enrollment_status)) return { tone: 'historical', title: formatLabel(readiness.enrollment_status), detail: 'This enrollment is terminal and remains available as read-only history.', action: 'Review the preserved workflow evidence below.' }
+  if (readiness.rejected_types?.length) return { tone: 'blocked', title: 'Corrected consent required', detail: `${readiness.rejected_types.length} required consent document${readiness.rejected_types.length === 1 ? '' : 's'} was rejected.`, action: 'Review the rejection reason and upload a corrected signed PDF below.' }
+  if (readiness.pending_types?.length) return { tone: 'pending', title: 'Consent review pending', detail: `${readiness.pending_types.length} signed consent document${readiness.pending_types.length === 1 ? '' : 's'} await verification.`, action: 'Review and verify or reject the pending submission below.' }
+  if (readiness.missing_types?.length) return { tone: 'blocked', title: 'Required consent is missing', detail: `${readiness.missing_types.length} required document${readiness.missing_types.length === 1 ? '' : 's'} is not verified.`, action: 'Use the Legal Consents section below to upload the missing signed PDFs.' }
+  if (readiness.paid_awaiting_consent) return { tone: 'blocked', title: 'Paid, awaiting verified consent', detail: 'Payment is recorded, but activation remains blocked until required consent is verified.', action: 'Complete the Legal Consents review below.' }
+  if (readiness.consent_complete_awaiting_payment) return { tone: 'pending', title: 'Ready for course billing', detail: 'Required consent is complete and the next billing step is available.', action: productType === 'lab' ? 'Create the Lab membership order below.' : 'Create the Academy course-fee order below.' }
+  return { tone: 'pending', title: formatLabel(readiness.activation_state), detail: 'The enrollment remains in a backend-controlled pending state.', action: 'Review the sections below and use only the available guarded action.' }
+}
+
+function EnrollmentReadiness({ readiness, productType }) {
+  const copy = readinessCopy(readiness, productType)
+  return <section className={`workspace-readiness workspace-readiness--${copy.tone}`} aria-labelledby={`readiness-${productType}`}>
+    <div><span className="workspace-readiness-kicker">NEXT ADMINISTRATIVE STEP</span><h4 id={`readiness-${productType}`}>{copy.title}</h4><p>{copy.detail}</p></div>
+    <p className="workspace-readiness-action"><strong>Next step:</strong> {copy.action}</p>
+    {readiness?.activation_state === 'reconciliation_required' && <p className="workspace-note warning">Reconciliation required. Do not bypass the authoritative lifecycle or payment projection.</p>}
+  </section>
+}
+
 const SECURITY_LABELS = {
   quarantined: 'Scanning / quarantined', clean: 'Security cleared', rejected: 'Security rejected',
   scan_error: 'Scanner error', legacy_unscanned: 'Legacy unscanned', structural_only: 'Structural checks only',
@@ -91,7 +112,7 @@ function AcademyTermPanel({ enrollment, onRefreshEnrollments }) {
       </div>
       {withdrawalOpen && <form className="workspace-withdraw-form" onSubmit={async (event) => { event.preventDefault(); if (await act('withdraw', () => withdrawAcademyEnrollment(enrollment.id, reason.trim()), 'Academy enrollment withdrawn.')) { setWithdrawalOpen(false); setReason('') } }}><label><span>Withdrawal reason</span><textarea autoFocus value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} required /></label><span>{reason.length}/500</span><div><button type="button" onClick={() => { setWithdrawalOpen(false); setReason('') }} disabled={Boolean(mutation)}>Cancel</button><button type="submit" disabled={Boolean(mutation) || !reason.trim()}>{mutation === 'withdraw' ? 'Withdrawing…' : 'Confirm withdrawal'}</button></div></form>}
       {detail.legacy_reconciliation_state === 'required' && <form className="workspace-withdraw-form" onSubmit={(event) => { event.preventDefault(); act('legacy-term', () => reconcileAcademyLegacyTerm(enrollment.id, legacyDates.start, legacyDates.end, legacyDates.reason.trim()), 'Legacy Academy term reconciled.') }}><p className="workspace-note warning">Supply verified historical dates only. The end must be exactly three calendar months after the start.</p><label><span>Verified course start (UTC)</span><input type="datetime-local" value={legacyDates.start} onChange={(event) => setLegacyDates((value) => ({ ...value, start: event.target.value }))} required /></label><label><span>Verified course end (UTC)</span><input type="datetime-local" value={legacyDates.end} onChange={(event) => setLegacyDates((value) => ({ ...value, end: event.target.value }))} required /></label><label><span>Reconciliation reason</span><textarea value={legacyDates.reason} maxLength={1000} onChange={(event) => setLegacyDates((value) => ({ ...value, reason: event.target.value }))} required /></label><button type="submit" disabled={Boolean(mutation) || !legacyDates.start || !legacyDates.end || !legacyDates.reason.trim()}>{mutation === 'legacy-term' ? 'Saving…' : 'Save verified legacy term'}</button></form>}
-      <p className="workspace-note">Course completion records the administrative term end only. It does not infer certification, attendance compliance, trading performance, evaluation success, payout, or reward eligibility.</p>
+      <p className="workspace-note">Course completion records the administrative term end only. It does not infer certification, attendance compliance, trading performance, or any external programme outcome.</p>
     </>}
   </section>
 }
@@ -292,6 +313,7 @@ function EnrollmentOperations({ enrollment, productType = 'academy', onRefreshEn
   return <div className="enrollment-operations">
     {error && <div className="workspace-alert error" role="alert">{error}</div>}
     {success && <div className="workspace-alert success" role="status">{success}</div>}
+    <EnrollmentReadiness readiness={readiness} productType={productType} />
     {productType === 'academy' && <AcademyTermPanel enrollment={enrollment} onRefreshEnrollments={onRefreshEnrollments} />}
     <div className="operations-grid">
       <section className="workspace-consents">
@@ -384,8 +406,8 @@ export default function StudentEnrollmentWorkspace({ student }) {
     finally { setIsSubmitting(false) }
   }
 
-  return <section className="student-workspace-enrollments">
-    <div className="workspace-heading"><div><span>ENROLLMENTS</span><h2>Academy & Lab</h2><p>Manage Academy admission and pending WOLVS Lab eligibility.</p></div>{!formOpen && !isLoading && !loadError && <button type="button" onClick={() => { setFormOpen(true); setSuccess('') }}><Plus size={16} /> Create Enrollment</button>}</div>
+  return <section className="student-workspace-enrollments" aria-labelledby="enrollment-workspace-title">
+    <div className="workspace-heading"><div><span>ENROLLMENTS</span><h2 id="enrollment-workspace-title">Academy & Lab</h2><p>Manage Academy admission and pending WOLVS Lab eligibility.</p></div>{!formOpen && !isLoading && !loadError && <button type="button" onClick={() => { setFormOpen(true); setSuccess('') }}><Plus size={16} /> Create Enrollment</button>}</div>
     {success && <div className="workspace-alert success" role="status">{success}</div>}
     {loadError && <div className="workspace-alert error" role="alert">{loadError}</div>}
     {formOpen && <form className="workspace-enrollment-form" onSubmit={handleEnrollmentSubmit}>
@@ -400,7 +422,7 @@ export default function StudentEnrollmentWorkspace({ student }) {
       <div className="workspace-form-actions"><button type="button" onClick={resetForm} disabled={isSubmitting}>Cancel</button><button type="submit" disabled={isSubmitting || !selectedProduct || (selectedProduct.type === 'academy' && !cohortId) || (selectedProduct.type === 'lab' && !labEligibility?.may_create_enrollment)}>{isSubmitting ? 'Enrolling...' : 'Create Enrollment'}</button></div>
     </form>}
     {isLoading ? <div className="workspace-loading" role="status">Loading enrollments...</div> : !loadError && enrollments.length === 0 ? <div className="workspace-empty"><GraduationCap size={25} /><strong>No enrollments yet</strong><span>Create an Academy enrollment or verify eligibility for WOLVS Lab.</span></div> : !loadError && <div className="workspace-enrollment-list">{enrollments.map((enrollment) => { const product = products.find((item) => item.id === enrollment.product_id); const isLab = product?.type === 'lab'; return <article className="workspace-enrollment-card" key={enrollment.id}>
-      <header><div><span>{isLab ? 'WOLVS LAB ENROLLMENT' : product?.type === 'academy' ? 'ACADEMY ENROLLMENT' : 'PRODUCT ENROLLMENT'}</span><h3>{productNames.get(enrollment.product_id) || 'Unknown product'}</h3></div><span className={`workspace-enrollment-status ${enrollment.status}`}>{formatLabel(enrollment.status)}</span></header>
+      <header><div><span>{isLab ? 'WOLVS LAB ENROLLMENT' : product?.type === 'academy' ? 'ACADEMY ENROLLMENT' : product?.type === 'wolvs_floor' ? 'HISTORICAL FLOOR RECORD' : 'PRODUCT ENROLLMENT'}</span><h3>{productNames.get(enrollment.product_id) || 'Unknown product'}</h3><p className="workspace-enrollment-context">{isLab ? 'Monthly paid membership' : product?.type === 'wolvs_floor' ? 'Historical, planned and lead-only product' : 'Three-month Academy course'}</p></div><span className={`workspace-enrollment-status ${enrollment.status}`}>{formatLabel(enrollment.status)}</span></header>
       <dl><div><dt>Cohort</dt><dd>{enrollment.cohort_id ? cohortNames.get(enrollment.cohort_id) || 'Unknown cohort' : 'No cohort'}</dd></div><div><dt>Fee</dt><dd>{formatMoney(enrollment.fee_amount)}</dd></div><div><dt>Enrolled</dt><dd>{formatDate(enrollment.enrolled_at)}</dd></div></dl>
       <EnrollmentOperations enrollment={enrollment} productType={product?.type} onRefreshEnrollments={refreshEnrollments} />
     </article> })}</div>}

@@ -141,4 +141,17 @@ UI-3A deliberately leaves Operations/Sessions and Attendance for UI-3B. It does 
 
 UI-3B remains responsible for Operations/Sessions, Attendance, Academy enrollment detail migration and any further legacy compatibility cleanup.
 
+## UI-3B enrollment workspace pattern
+
+Batch UI-3B refines the Student Enrollment Workspace without changing its authenticated API calls or backend enforcement:
+
+- Student context remains first: the student name is primary, contact details are secondary, and Students remains the clear return path. Each enrollment identifies its product, status, price, cohort context and whether it is an active Academy course, paid Lab membership or historical Floor record.
+- Every enrollment begins its operations area with one authoritative readiness band. It consumes the existing readiness projection and prioritizes missing, pending or rejected consent, payment state, activation state and reconciliation warnings. It gives a concise next administrative step without introducing a bypass or generic status mutation.
+- Academy and Lab workflows remain separate. Academy presents required consent, purpose-aware full course billing, authoritative term lifecycle and guarded completion/withdrawal. Lab presents Lab-specific consent, eligibility, initial/renewal membership billing, paid-period access, cancellation-at-period-end and expiry/reconciliation state. Academy consent is never silently reused for Lab.
+- Dense lifecycle and payment history stays below current blockers and actions. Existing authenticated downloads, verification/rejection, manual settlement, payment-link, renewal, cancellation and reconciliation operations remain wired to their existing APIs. Security-blocked artifacts remain unavailable for verification/download.
+- Workspace controls use the admin 16px field baseline and approximately 44px touch targets. At intermediate widths operation columns collapse before becoming cramped; at mobile widths the readiness band, consent actions and workflow controls stack without page-level overflow.
+- Historical Floor enrollments remain read-only and explain the planned/lead-only boundary. Evaluation, Reward, payout, retry-fee and early-completion workflows are not reintroduced.
+
+Sessions and Attendance are intentionally deferred to UI-3C; this batch changes workspace information hierarchy and presentation only.
+
 No backend business behavior, API, database migration, public-site design, component library, Tailwind migration, PR, merge or deployment is part of Batch UI-1.
