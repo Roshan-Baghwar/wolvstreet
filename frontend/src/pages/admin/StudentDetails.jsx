@@ -36,9 +36,9 @@ export default function StudentDetails() {
 
   return <div className="student-details-page">
     <Link className="student-details-back" to="/admin/students"><ArrowLeft size={16} /> Back to Students</Link>
-    <header className="student-details-hero">
+    <header className="student-details-hero" aria-labelledby="student-details-title">
       <span className="student-details-avatar">{student.full_name.charAt(0).toUpperCase()}</span>
-      <div><span className="student-details-kicker">STUDENT PROFILE</span><h1>{student.full_name}</h1><div className="student-details-contact"><a href={`mailto:${student.email}`}><Mail size={14} />{student.email}</a><a href={`tel:${student.phone}`}><Phone size={14} />{student.phone}</a><span><CalendarDays size={14} />Joined {formatDate(student.created_at)}</span></div></div>
+      <div><span className="student-details-kicker">STUDENT CONTEXT</span><h1 id="student-details-title">{student.full_name}</h1><div className="student-details-contact"><a href={`mailto:${student.email}`}><Mail size={14} />{student.email}</a><a href={`tel:${student.phone}`}><Phone size={14} />{student.phone}</a><span><CalendarDays size={14} />Joined {formatDate(student.created_at)}</span></div></div>
     </header>
     <nav className="student-details-tabs" aria-label="Student sections">
       <button type="button" aria-pressed={activeSection === 'enrollments'} className={activeSection === 'enrollments' ? 'active' : ''} onClick={() => setActiveSection('enrollments')}>Overview & Enrollments</button>
