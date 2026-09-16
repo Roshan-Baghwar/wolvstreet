@@ -137,10 +137,12 @@ function Header({ onMenuClick, menuButtonRef, menuOpen, notifications, notificat
               setNotificationsOpen((open) => !open)
             }}
           >
-            <Bell size={18} strokeWidth={1.8} />
-            {!notificationsLoading && !notificationsError && notificationCount > 0 && (
-              <span className="notification-badge" aria-hidden="true">{notificationCount > 9 ? '9+' : notificationCount}</span>
-            )}
+            <span className="notification-icon-wrap">
+              <Bell size={18} strokeWidth={1.8} />
+              {!notificationsLoading && !notificationsError && notificationCount > 0 && (
+                <span className="notification-badge" aria-hidden="true">{notificationCount > 99 ? '99+' : notificationCount}</span>
+              )}
+            </span>
           </button>
 
           {notificationsOpen && (

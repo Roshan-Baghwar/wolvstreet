@@ -113,12 +113,14 @@
   color: #22252a;
 }
 
+.notification-icon-wrap { position: relative; width: 18px; height: 18px; display: inline-flex; }
+
 .notification-badge {
   position: absolute;
-  top: -3px;
-  right: -5px;
+  top: -7px;
+  right: -10px;
   min-width: 17px;
-  height: 17px;
+  height: 18px;
   padding: 0 4px;
   box-sizing: border-box;
   border: 2px solid #fff;
@@ -127,7 +129,7 @@
   color: #fff;
   font-size: 9px;
   font-weight: 750;
-  line-height: 13px;
+  line-height: 14px;
   text-align: center;
 }
 

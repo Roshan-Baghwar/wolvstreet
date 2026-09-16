@@ -391,7 +391,7 @@ function StudentsPage() {
                       <td>{formatJoinedDate(student.created_at)}</td>
                       <td>
                         <button type="button" className="student-view admin-button admin-button--quiet" onClick={() => setSelectedStudentId(student.id)}>
-                          <Eye size={15} aria-hidden="true" /> View enrollments
+                          <Eye size={15} aria-hidden="true" /> Open workspace
                         </button>
                       </td>
                     </tr>
@@ -410,7 +410,7 @@ function StudentsPage() {
                     <a href={`tel:${student.phone}`}>{student.phone}</a>
                     <span>Joined {formatJoinedDate(student.created_at)}</span>
                     <button type="button" onClick={() => setSelectedStudentId(student.id)}>
-                      View Student <ChevronRight size={16} aria-hidden="true" />
+                      Open workspace <ChevronRight size={16} aria-hidden="true" />
                     </button>
                   </div>
                 </article>

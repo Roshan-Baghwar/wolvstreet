@@ -84,6 +84,13 @@ function Dashboard() {
     })
   }
 
+  const attentionItems = [
+    ['Pending Academy activation', summary?.academy_lifecycle?.pending_activation, '/admin/enrollments'],
+    ['Academy completion due', summary?.academy_lifecycle?.completion_due, '/admin/enrollments'],
+    ['Finance review required', summary?.finance_review_required, '/admin/finance'],
+    ['Academy reconciliation required', summary?.academy_lifecycle?.reconciliation_required, '/admin/operations'],
+  ].filter(([, value]) => Number(value) > 0)
+
   return (
     <div className="dashboard admin-page">
       <header className="admin-page-header">
@@ -170,6 +177,15 @@ function Dashboard() {
             <Link className="admin-button admin-button--secondary" to="/admin/products?action=create">Create Product</Link>
             <Link className="admin-button admin-button--secondary" to="/admin/enrollments">View Enrollments</Link>
           </div>
+
+          <section className="needs-attention" aria-labelledby="needs-attention-title">
+            <div className="needs-attention-header"><h4 id="needs-attention-title">Needs Attention</h4></div>
+            {isLoading ? <p className="needs-attention-state">Checking current work...</p> : attentionItems.length ? (
+              <ul>
+                {attentionItems.map(([label, value, destination]) => <li key={label}><Link to={destination}><span>{label}</span><strong>{value.toLocaleString('en-IN')}</strong></Link></li>)}
+              </ul>
+            ) : <p className="needs-attention-state">Nothing currently needs attention.</p>}
+          </section>
         </article>
       </section>
     </div>
