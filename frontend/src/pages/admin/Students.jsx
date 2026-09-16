@@ -301,17 +301,17 @@ function StudentsPage() {
   }, [searchParams, setSearchParams])
 
   return (
-    <div className="students-page">
-      <header className="students-page-header">
+    <div className="students-page admin-page core-page">
+      <header className="students-page-header admin-page-header">
         <div>
-          <span className="page-kicker">ACADEMY MANAGEMENT</span>
-          <h2>Students</h2>
-          <p>Manage registered Academy students.</p>
+          <span className="page-kicker admin-page-kicker">ACADEMY MANAGEMENT</span>
+          <h2 className="admin-page-title">Students</h2>
+          <p className="admin-page-description">Find students quickly and open their enrollment workspace.</p>
         </div>
         <button
           ref={addButtonRef}
           type="button"
-          className="add-student-button"
+          className="add-student-button admin-button"
           onClick={openDialog}
         >
           <Plus size={17} strokeWidth={1.8} />
@@ -319,11 +319,11 @@ function StudentsPage() {
         </button>
       </header>
 
-      {error && <div className="students-alert students-alert-error" role="alert">{error}</div>}
-      {success && <div className="students-alert students-alert-success" role="status">{success}</div>}
+      {error && <div className="students-alert students-alert-error admin-alert admin-alert--error" role="alert">{error}</div>}
+      {success && <div className="students-alert students-alert-success admin-alert admin-alert--success" role="status">{success}</div>}
 
-      <section className="students-panel" aria-busy={isLoading}>
-        <div className="students-toolbar">
+      <section className="students-panel admin-data-surface" aria-busy={isLoading} aria-label="Student directory">
+        <div className="students-toolbar admin-filter-toolbar">
           <label className="students-search">
             <Search size={16} strokeWidth={1.8} aria-hidden="true" />
             <span className="visually-hidden">Search students</span>
@@ -336,6 +336,7 @@ function StudentsPage() {
             />
           </label>
           <span className="students-count">{isLoading ? 'Loading students...' : countLabel}</span>
+          <button type="button" className="admin-button admin-button--quiet" disabled={!search} onClick={() => setSearch('')}>Clear search</button>
         </div>
 
         {isLoading ? (
@@ -365,8 +366,8 @@ function StudentsPage() {
           </div>
         ) : (
           <>
-            <div className="students-table-wrap">
-              <table className="students-table">
+            <div className="students-table-wrap admin-table-scroll" tabIndex="0" role="region" aria-label="Students table">
+              <table className="students-table admin-record-table"><caption className="visually-hidden">Registered students</caption>
                 <thead>
                   <tr>
                     <th>Student</th>
@@ -389,8 +390,8 @@ function StudentsPage() {
                       <td>{student.phone}</td>
                       <td>{formatJoinedDate(student.created_at)}</td>
                       <td>
-                        <button type="button" className="student-view" onClick={() => setSelectedStudentId(student.id)}>
-                          <Eye size={15} aria-hidden="true" /> View
+                        <button type="button" className="student-view admin-button admin-button--quiet" onClick={() => setSelectedStudentId(student.id)}>
+                          <Eye size={15} aria-hidden="true" /> View enrollments
                         </button>
                       </td>
                     </tr>

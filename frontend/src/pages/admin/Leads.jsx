@@ -1,6 +1,7 @@
 import Modal from '../../components/Modal'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, ChevronRight, Eye, Search, Users, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { convertLeadToStudent, getLeads, updateLeadStatus } from '../../api/leads'
 import './Leads.css'
 
@@ -55,7 +56,8 @@ function formatInterest(value) {
 
 function StatusBadge({ status }) {
   const config = LEAD_STATUS[status] || { label: status, tone: 'muted' }
-  return <span className={`lead-status lead-status-${config.tone}`}>{config.label}</span>
+  const sharedTone = config.tone === 'success' ? 'success' : config.tone === 'warning' ? 'warning' : config.tone === 'muted' ? 'historical' : 'info'
+  return <span className={`lead-status lead-status-${config.tone} admin-status-badge admin-status-badge--${sharedTone}`}>{config.label}</span>
 }
 
 function LeadDrawer({ lead, onClose, onUpdated }) {
@@ -316,11 +318,12 @@ function LeadsPage() {
   }
 
   return (
-    <div className="leads-page">
-      <header className="leads-page-header">
-        <span className="page-kicker">ACADEMY CRM</span>
-        <h2>Leads</h2>
-        <p>Manage enquiries and move prospects through the admissions pipeline.</p>
+    <div className="leads-page admin-page core-page">
+      <header className="leads-page-header admin-page-header">
+        <div><span className="page-kicker admin-page-kicker">ACADEMY CRM</span>
+        <h2 className="admin-page-title">Leads</h2>
+        <p className="admin-page-description">Manage enquiries and move prospects through the admissions pipeline.</p></div>
+        <Link className="admin-button admin-button--secondary" to="/admin/appointments">View appointments</Link>
       </header>
 
       <section className="lead-summary-grid" aria-label="Lead pipeline summary">
@@ -332,10 +335,10 @@ function LeadsPage() {
         ))}
       </section>
 
-      {error && <div className="leads-page-alert" role="alert">{error}</div>}
+      {error && <div className="leads-page-alert admin-alert admin-alert--error" role="alert">{error}</div>}
 
-      <section className="leads-panel" aria-busy={isLoading}>
-        <div className="leads-toolbar">
+      <section className="leads-panel admin-data-surface" aria-busy={isLoading} aria-label="Admissions leads">
+        <div className="leads-toolbar admin-filter-toolbar">
           <label className="leads-search">
             <Search size={16} strokeWidth={1.8} aria-hidden="true" />
             <span className="visually-hidden">Search leads</span>
@@ -374,6 +377,7 @@ function LeadsPage() {
           </label>
 
           <span className="leads-count">{isLoading ? 'Loading leads...' : countLabel}</span>
+          <button type="button" className="admin-button admin-button--quiet" disabled={search === '' && statusFilter === 'all' && interestFilter === 'all'} onClick={() => { setSearch(''); setStatusFilter('all'); setInterestFilter('all') }}>Reset filters</button>
         </div>
 
         {isLoading ? (
@@ -400,13 +404,14 @@ function LeadsPage() {
           </div>
         ) : (
           <>
-            <div className="leads-table-wrap">
-              <table className="leads-table">
+            <div className="leads-table-wrap admin-table-scroll" tabIndex="0" role="region" aria-label="Leads table">
+              <table className="leads-table admin-record-table"><caption className="visually-hidden">Admissions leads</caption>
                 <thead>
                   <tr>
                     <th>Lead</th>
                     <th>Contact</th>
                     <th>Interested In</th>
+                    <th>Message</th>
                     <th>Status</th>
                     <th>Received</th>
                     <th><span className="visually-hidden">Actions</span></th>
@@ -428,6 +433,7 @@ function LeadsPage() {
                         </div>
                       </td>
                       <td>{formatInterest(lead.interested_in)}</td>
+                      <td><span className="lead-message-preview" title={lead.message || 'No message provided'}>{lead.message?.trim() || 'No message provided'}</span></td>
                       <td><StatusBadge status={lead.status} /></td>
                       <td>{formatDate(lead.created_at)}</td>
                       <td>
@@ -457,6 +463,7 @@ function LeadsPage() {
                     <StatusBadge status={lead.status} />
                   </div>
                   <span className="lead-mobile-interest">{formatInterest(lead.interested_in)}</span>
+                  <span className="lead-message-preview" title={lead.message || 'No message provided'}>{lead.message?.trim() || 'No message provided'}</span>
                   <a href={`mailto:${lead.email}`}>{lead.email}</a>
                   <a href={`tel:${lead.phone}`}>{lead.phone}</a>
                   <span>{formatDate(lead.created_at)}</span>

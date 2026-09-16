@@ -764,3 +764,4 @@
 .lead-drawer textarea, .lead-drawer button, .lead-drawer p,
 .lead-drawer dd, .lead-drawer a, .lead-mobile-card a,
 .lead-mobile-card > span, .lead-mobile-card button { font-size: var(--font-meta); line-height: 1.5; }
+.lead-message-preview { display: -webkit-box; max-width: 260px; overflow: hidden; color: var(--admin-text-supporting); font-size: 13px; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

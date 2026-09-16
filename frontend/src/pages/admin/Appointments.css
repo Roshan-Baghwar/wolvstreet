@@ -1,0 +1,6 @@
+.appointment-dialog { width: min(760px, calc(100vw - 32px)); }
+.appointment-instructions { display: flex; align-items: flex-start; gap: 6px; max-width: 250px; white-space: normal; }
+.appointments-page .admin-record-table td:first-child strong,
+.appointments-page .admin-record-table td:nth-child(2) strong { display: block; }
+.appointments-page .admin-record-table td:first-child span,
+.appointments-page .admin-record-table td:nth-child(2) span { display: block; color: var(--admin-text-muted); font-size: 13px; }
