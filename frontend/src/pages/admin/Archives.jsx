@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { getLegacyEvaluationCycles, getLegacyRewards } from '../../api/evaluations'
 import { dateTime, label, money } from './evaluationFormat'
 import './Finance.css'
@@ -8,8 +8,8 @@ import './Archives.css'
 
 function ArchiveTabs({ view }) {
   return <nav className="archive-tabs" aria-label="Archived record views">
-    <NavLink to="/admin/archives?view=evaluations" className={view === 'evaluations' ? 'active' : ''} aria-current={view === 'evaluations' ? 'page' : undefined}>Historical Evaluations</NavLink>
-    <NavLink to="/admin/archives?view=rewards" className={view === 'rewards' ? 'active' : ''} aria-current={view === 'rewards' ? 'page' : undefined}>Historical Rewards</NavLink>
+    <Link to="/admin/archives?view=evaluations" className={view === 'evaluations' ? 'active' : ''} aria-current={view === 'evaluations' ? 'page' : undefined}>Historical Evaluations</Link>
+    <Link to="/admin/archives?view=rewards" className={view === 'rewards' ? 'active' : ''} aria-current={view === 'rewards' ? 'page' : undefined}>Historical Rewards</Link>
   </nav>
 }
 
