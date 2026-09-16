@@ -43,7 +43,8 @@ test('sidebar keeps routes, active semantics and a usable mobile drawer', async 
   const [component, css, layout] = await Promise.all([
     source('components/Sidebar/Sidebar.jsx'), source('components/Sidebar/Sidebar.css'), source('components/Layout/AdminLayout.jsx'),
   ])
-  for (const path of ['/admin/students', '/admin/leads', '/admin/cohorts', '/admin/products', '/admin/enrollments', '/admin/consent-templates', '/admin/finance', '/admin/operations', '/admin/evaluations']) assert.ok(component.includes(path), path)
+  for (const path of ['/admin/students', '/admin/leads', '/admin/cohorts', '/admin/products', '/admin/enrollments', '/admin/consent-templates', '/admin/finance', '/admin/operations', '/admin/archives']) assert.ok(component.includes(path), path)
+  assert.doesNotMatch(component, /Legacy Rewards|Legacy Archive|\/admin\/rewards|\/admin\/evaluations/)
   assert.match(component, /aria-current=\{isActive \? 'page'/)
   assert.match(component, /WOLVSTREET\./)
   assert.match(css, /\.sidebar-link\s*\{[\s\S]*?min-height: 44px/)
@@ -57,7 +58,7 @@ test('sidebar keeps routes, active semantics and a usable mobile drawer', async 
 
 test('header exposes route context, drawer state and wordmark scope', async () => {
   const [component, css] = await Promise.all([source('components/Header/Header.jsx'), source('components/Header/Header.css')])
-  for (const title of ['Dashboard', 'Students', 'Leads', 'Cohorts', 'Products', 'Enrollments', 'Consent templates', 'Finance', 'Collections', 'Subscriptions', 'Operations', 'Sessions', 'Legacy archive']) assert.ok(component.includes(`'${title}'`), title)
+  for (const title of ['Dashboard', 'Students', 'Leads', 'Cohorts', 'Products', 'Enrollments', 'Consent templates', 'Archived Records', 'Finance', 'Collections', 'Subscriptions', 'Operations', 'Sessions']) assert.ok(component.includes(`'${title}'`), title)
   assert.match(component, /aria-controls="admin-navigation"/)
   assert.match(component, /aria-expanded=\{menuOpen\}/)
   assert.match(component, /header-eyebrow admin-wordmark/)

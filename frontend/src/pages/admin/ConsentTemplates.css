@@ -21,3 +21,9 @@
 .template-table-scroll td:nth-child(3), .template-table-scroll td:nth-child(5) { display: table-cell; }.template-table-scroll td:nth-child(3) span, .template-table-scroll td:nth-child(3) small, .template-table-scroll td:nth-child(5) span, .template-table-scroll td:nth-child(5) small { display: block; overflow-wrap: anywhere; }
 .template-security { display: inline-flex !important; width: fit-content; padding: 3px 7px; border-radius: 999px; background: var(--status-warning-soft); color: var(--status-warning); font-weight: 700; }.template-security.clean { background: var(--status-success-soft); color: var(--status-success); }.template-security.rejected, .template-security.checksum_mismatch { background: var(--status-danger-soft); color: var(--status-danger); }.template-security.scan_error, .template-security.legacy_unscanned, .template-security.structural_only { background: #efefed; color: var(--text-secondary); }
 @media (prefers-reduced-motion: reduce) { .is-spinning { animation: none; } }
+.template-table-scroll table { min-width: 980px; table-layout: fixed; }
+.template-col-version { width: 18%; }.template-col-status { width: 11%; }.template-col-security { width: 19%; }.template-col-effective { width: 13%; }.template-col-history { width: 24%; }.template-col-actions { width: 15%; }
+.template-table-scroll details summary { min-height: 32px; display: inline-flex; align-items: center; cursor: pointer; color: var(--text-primary); font-weight: 650; }
+.template-history-details { display: grid; gap: 3px; margin-top: 8px; overflow-wrap: anywhere; }
+.template-history-details span, .template-history-details small { display: block; }
+.template-actions button { min-width: 44px; min-height: 44px; }
