@@ -15,14 +15,13 @@ const routeTitles = [
   [/^\/admin\/enrollments\/.+\/evaluation/, 'Legacy history'],
   [/^\/admin\/enrollments/, 'Enrollments'],
   [/^\/admin\/consent-templates/, 'Consent templates'],
+  [/^\/admin\/archives/, 'Archived Records'],
   [/^\/admin\/finance/, 'Finance'],
   [/^\/admin\/payments/, 'Collections'],
   [/^\/admin\/subscriptions/, 'Subscriptions'],
-  [/^\/admin\/rewards/, 'Legacy rewards'],
   [/^\/admin\/operations/, 'Operations'],
   [/^\/admin\/sessions\//, 'Session workspace'],
   [/^\/admin\/sessions/, 'Sessions'],
-  [/^\/admin\/evaluations/, 'Legacy archive'],
 ]
 
 function Header({ onMenuClick, menuButtonRef, menuOpen, notifications, notificationsLoading, notificationsError, onRetryNotifications }) {

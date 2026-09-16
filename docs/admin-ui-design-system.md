@@ -129,6 +129,16 @@ Batch UI-2 applies the foundation to Students, Leads, Admission Appointments, Co
 
 The pre-change audit found 24–29px page-title variation, controls with 25–28px rendered boxes, repeated toolbar/table/state rules and no Appointments route. The UI-2 shared treatment standardizes page titles to the UI-1 `clamp(28px, 3vw, 34px)`, body/forms to 16px, supporting/table text to 14–15px, 44px controls and 20–24px principal surface spacing.
 
-UI-3 should migrate Finance, Consent Templates, Academy enrollment detail, Operations/Sessions and the legacy archives. It should rationalize page-specific badges, state panels, filters, dialogs and mobile cards, then remove compatibility aliases only after a complete route regression.
+## UI-3A catalogue, finance and archive patterns
+
+Batch UI-3A keeps the frontend on the existing authenticated APIs and introduces three information-architecture patterns:
+
+- Consent Templates are catalogued as separate Academy required, Lab required and Historical documents groups. Every document version table uses the same fixed `colgroup` order: Version, Status, Security, Effective, Lifecycle history and Actions. Lifecycle history is disclosed with native keyboard-accessible `details` controls so long actor/date history cannot resize the catalogue columns. The historical Evaluation Terms row remains downloadable and read-only; it exposes no Create Draft or Publish action. Narrow screens retain a named horizontal table region and 44px lifecycle action targets.
+- Finance Overview retains all fourteen existing visible projection fields. Current gross collections receive the primary group, billing pipeline is separate from collected money, operational attention uses a restrained review surface, and legacy evaluation collections are isolated as retired context. No totals are recalculated in the frontend and pending billing orders are never described as collections. Compatibility-only response fields remain backend/API concerns and are not promoted into current UI cards.
+- Archived Records consolidates Historical Evaluations and Historical Rewards under `/admin/archives?view=evaluations` and `/admin/archives?view=rewards`. The area is explicitly retired and read-only, loads only the selected archive dataset, and keeps existing filters, pagination and authenticated detail links. `/admin/evaluations` and `/admin/rewards` redirect with their query strings preserved; the enrollment legacy-detail URL remains available and read-only.
+
+UI-3A deliberately leaves Operations/Sessions and Attendance for UI-3B. It does not alter finance calculations, consent security/quarantine rules, retention policy, backend APIs, public styling or active Academy/Lab workflows.
+
+UI-3B remains responsible for Operations/Sessions, Attendance, Academy enrollment detail migration and any further legacy compatibility cleanup.
 
 No backend business behavior, API, database migration, public-site design, component library, Tailwind migration, PR, merge or deployment is part of Batch UI-1.

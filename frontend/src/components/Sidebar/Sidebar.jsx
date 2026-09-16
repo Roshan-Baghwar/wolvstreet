@@ -6,7 +6,7 @@
   GraduationCap,
   LayoutDashboard,
   Package,
-  Receipt,
+  Archive,
   Users,
   WalletCards,
   X,
@@ -80,11 +80,6 @@ const navigationGroups = [
         path: '/admin/subscriptions',
         icon: WalletCards,
       },
-      {
-        label: 'Legacy Rewards',
-        path: '/admin/rewards',
-        icon: Receipt,
-      },
     ],
   },
   {
@@ -100,7 +95,12 @@ const navigationGroups = [
         path: '/admin/sessions',
         icon: CalendarClock,
       },
-      { label: 'Legacy Archive', path: '/admin/evaluations', icon: FileCheck2 },
+    ],
+  },
+  {
+    title: 'Records',
+    items: [
+      { label: 'Archived Records', path: '/admin/archives', icon: Archive },
     ],
   },
 ]
@@ -155,7 +155,7 @@ function Sidebar({ isOpen, onClose }) {
             <div className="sidebar-group-items">
               {group.items.map((item) => {
                 const Icon = item.icon
-                const isActive = evaluation ? item.path === '/admin/evaluations' : pathname === item.path || (item.path !== '/admin' && pathname.startsWith(item.path + '/'))
+                const isActive = evaluation ? item.path === '/admin/archives' : pathname === item.path || (item.path !== '/admin' && pathname.startsWith(item.path + '/'))
 
                 return (
                   <Link

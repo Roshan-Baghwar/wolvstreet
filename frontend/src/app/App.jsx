@@ -14,10 +14,10 @@ import SessionDetails from '../pages/admin/SessionDetails'
 import FinanceOverview from '../pages/admin/FinanceOverview'
 import FinancePayments from '../pages/admin/FinancePayments'
 import FinanceSubscriptions from '../pages/admin/FinanceSubscriptions'
-import FinanceRewards from '../pages/admin/FinanceRewards'
 import StudentDetails from '../pages/admin/StudentDetails'
-import Evaluations from '../pages/admin/Evaluations'
 import EvaluationLifecycle from '../pages/admin/EvaluationLifecycle'
+import Archives from '../pages/admin/Archives'
+import { useLocation } from 'react-router-dom'
 import Login from '../pages/auth/Login'
 import ProtectedRoute from '../auth/ProtectedRoute'
 import PublicLayout from '../pages/public/PublicLayout'
@@ -32,6 +32,13 @@ import About from '../pages/public/About'
 import Contact from '../pages/public/Contact'
 import FAQ from '../pages/public/FAQ'
 import LegalPage from '../pages/public/LegalPage'
+
+function LegacyArchiveRedirect({ view }) {
+  const location = useLocation()
+  const query = new URLSearchParams(location.search)
+  query.set('view', view)
+  return <Navigate to={`/admin/archives?${query.toString()}`} replace />
+}
 
 function AppRouter() {
   return (
@@ -65,7 +72,8 @@ function AppRouter() {
           <Route path="products" element={<Products />} />
           <Route path="enrollments" element={<Enrollments />} />
           <Route path="consent-templates" element={<ConsentTemplates />} />
-          <Route path="evaluations" element={<Evaluations />} />
+          <Route path="archives" element={<Archives />} />
+          <Route path="evaluations" element={<LegacyArchiveRedirect view="evaluations" />} />
           <Route path="enrollments/:enrollmentId/evaluation" element={<EvaluationLifecycle />} />
           <Route path="operations" element={<OperationsOverview />} />
           <Route path="sessions" element={<Sessions />} />
@@ -73,7 +81,7 @@ function AppRouter() {
           <Route path="finance" element={<FinanceOverview />} />
           <Route path="payments" element={<FinancePayments />} />
           <Route path="subscriptions" element={<FinanceSubscriptions />} />
-          <Route path="rewards" element={<FinanceRewards />} />
+          <Route path="rewards" element={<LegacyArchiveRedirect view="rewards" />} />
         </Route>
       </Route>
 
