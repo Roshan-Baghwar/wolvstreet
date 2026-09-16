@@ -116,8 +116,9 @@ function Sidebar({ isOpen, onClose }) {
 
   return (
     <aside
+      id="admin-navigation"
       className={`admin-sidebar ${isOpen ? 'open' : ''}`}
-      aria-label="Academy navigation"
+      aria-label="WOLVSTREET admin navigation"
       inert={mobile && !isOpen}
       aria-hidden={mobile && !isOpen ? true : undefined}
     >
@@ -125,8 +126,8 @@ function Sidebar({ isOpen, onClose }) {
         <div className="brand-mark">W</div>
 
         <div className="brand-copy">
-          <div className="brand-name">WOLVS</div>
-          <div className="brand-product">Academy</div>
+          <div className="brand-name admin-wordmark">WOLVSTREET.</div>
+          <div className="brand-product">Admin console</div>
         </div>
 
         <button
@@ -183,7 +184,7 @@ function Sidebar({ isOpen, onClose }) {
 
           <div className="user-copy">
             <div className="user-name">{adminName}</div>
-            <div className="user-role">Academy Admin</div>
+            <div className="user-role">Administrator</div>
           </div>
         </div>
       </div>

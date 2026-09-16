@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   BookOpen,
   CalendarDays,
@@ -11,16 +11,19 @@ import { Link, useOutletContext } from 'react-router-dom'
 import { getDashboardSummary } from '../../api/dashboard'
 import './Dashboard.css'
 
-const statDefinitions = [
+const operationsStats = [
   { label: 'Students', key: 'students', meta: 'Total registered', icon: Users },
   { label: 'Leads', key: 'active_leads', meta: 'Active prospects', icon: BookOpen },
   { label: 'Active Enrollments', key: 'active_enrollments', meta: 'Currently enrolled', icon: GraduationCap },
-  { label: 'Enrollment Payments', key: 'payments_this_month', meta: 'Paid this UTC month · excludes evaluation fees', icon: CreditCard },
   { label: 'Subscriptions', key: 'active_subscriptions', meta: 'Active subscriptions', icon: CalendarDays },
-  { label: 'Academy Collections', key: 'academy_gross_collections_this_month', meta: 'Gross paid amount · UTC month', icon: IndianRupee },
-  { label: 'Lab Collections', key: 'lab_gross_collections_this_month', meta: 'Gross paid amount · UTC month', icon: IndianRupee },
-  { label: 'Pending Billing Orders', key: 'pending_billing_orders', meta: 'Not included in collections', icon: CreditCard },
-  { label: 'Finance Review', key: 'finance_review_required', meta: 'Unclassified historical records', icon: CreditCard },
+]
+
+const financeStats = [
+  { label: 'Enrollment Payments', key: 'payments_this_month', meta: 'Paid this UTC month · excludes evaluation fees', icon: CreditCard, tone: 'neutral' },
+  { label: 'Academy Gross Collections', key: 'academy_gross_collections_this_month', meta: 'Paid Academy orders · UTC month', icon: IndianRupee, tone: 'academy' },
+  { label: 'Lab Gross Collections', key: 'lab_gross_collections_this_month', meta: 'Paid Lab membership orders · UTC month', icon: IndianRupee, tone: 'lab' },
+  { label: 'Pending Billing Orders', key: 'pending_billing_orders', meta: 'Not included in collections', icon: CreditCard, tone: 'pending' },
+  { label: 'Finance Review Required', key: 'finance_review_required', meta: 'Unclassified historical records', icon: CreditCard, tone: 'review' },
 ]
 
 const inrFormatter = new Intl.NumberFormat('en-IN', {
@@ -44,78 +47,73 @@ function formatStatValue(stat, summary) {
 }
 
 function Dashboard() {
-  const { operations, operationsLoading, operationsError } = useOutletContext()
+  const { operations, operationsLoading, operationsError, reloadOperations } = useOutletContext()
   const [summary, setSummary] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    let isCurrent = true
-
-    async function loadSummary() {
-      try {
-        const data = await getDashboardSummary()
-        if (isCurrent) setSummary(data)
-      } catch (requestError) {
-        if (isCurrent) {
-          setError(requestError.message || 'Unable to load dashboard summary.')
-        }
-      } finally {
-        if (isCurrent) setIsLoading(false)
-      }
-    }
-
-    loadSummary()
-
-    return () => {
-      isCurrent = false
+  const loadSummary = useCallback(async () => {
+    setIsLoading(true)
+    setError('')
+    try {
+      setSummary(await getDashboardSummary())
+    } catch (requestError) {
+      setError(requestError.message || 'Unable to load dashboard summary.')
+    } finally {
+      setIsLoading(false)
     }
   }, [])
 
+  useEffect(() => { loadSummary() }, [loadSummary])
+
+  function renderStats(definitions, className = '') {
+    return definitions.map((stat) => {
+      const Icon = stat.icon
+      return (
+        <article className={`stat-card admin-surface ${className}`} data-tone={stat.tone || 'neutral'} key={stat.label}>
+          <div className="stat-card-top">
+            <span className="stat-label">{stat.label}</span>
+            <span className="stat-icon" aria-hidden="true"><Icon size={18} strokeWidth={1.7} /></span>
+          </div>
+          <strong className="stat-value" aria-busy={isLoading}>
+            {isLoading ? <span className="stat-value-placeholder" aria-label="Loading" /> : formatStatValue(stat, summary)}
+          </strong>
+          <span className="stat-meta">{stat.meta}</span>
+        </article>
+      )
+    })
+  }
+
   return (
-    <div className="dashboard">
-      <div className="page-intro">
-        <div>
-          <span className="page-kicker">ACADEMY OPERATIONS</span>
-          <h2>Overview</h2>
+    <div className="dashboard admin-page">
+      <header className="admin-page-header">
+        <div className="admin-page-title-block">
+          <span className="admin-page-kicker">WOLVSTREET OPERATIONS</span>
+          <h2 className="admin-page-title">Operating overview</h2>
+          <p className="admin-page-description">Monitor enrollment, collections and work requiring attention across Academy and WOLVS Lab.</p>
         </div>
-      </div>
+        <button className="admin-button admin-button--secondary dashboard-refresh" type="button" onClick={() => { loadSummary(); reloadOperations() }} disabled={isLoading || operationsLoading}>Refresh overview</button>
+      </header>
 
       {error && (
         <div className="dashboard-error" role="alert">
-          Dashboard summary could not be loaded. {error}
+          <span><strong>Dashboard summary could not be loaded.</strong> {error}</span>
+          <button className="admin-button admin-button--secondary" type="button" onClick={loadSummary}>Try again</button>
         </div>
       )}
 
-      <section className="stats-grid">
-        {statDefinitions.map((stat) => {
-          const Icon = stat.icon
-
-          return (
-            <article className="stat-card" key={stat.label}>
-              <div className="stat-card-top">
-                <span className="stat-label">{stat.label}</span>
-                <span className="stat-icon">
-                  <Icon size={17} strokeWidth={1.7} />
-                </span>
-              </div>
-
-              <strong className="stat-value" aria-busy={isLoading}>
-                {isLoading ? (
-                  <span className="stat-value-placeholder" aria-label="Loading" />
-                ) : (
-                  formatStatValue(stat, summary)
-                )}
-              </strong>
-
-              <span className="stat-meta">{stat.meta}</span>
-            </article>
-          )
-        })}
+      <section className="admin-section" aria-labelledby="operations-summary-title">
+        <div className="admin-section-header"><div><h3 id="operations-summary-title">Operational summary</h3><p>Current people and membership counts.</p></div></div>
+        <div className="stats-grid">{renderStats(operationsStats)}</div>
       </section>
 
-      <section className="academy-lifecycle-counts" aria-label="Academy lifecycle counts">
-        <h3>Academy course lifecycle</h3>
+      <section className="admin-section" aria-labelledby="finance-summary-title">
+        <div className="admin-section-header"><div><h3 id="finance-summary-title">Billing and gross collections</h3><p>Purpose-aware operational totals. These figures are not revenue or profit.</p></div></div>
+        <div className="stats-grid finance-stats-grid">{renderStats(financeStats, 'stat-card--finance')}</div>
+      </section>
+
+      <section className="academy-lifecycle-counts admin-surface admin-section" aria-label="Academy lifecycle counts">
+        <div className="admin-section-header"><div><h3>Academy course lifecycle</h3><p>Authoritative enrollment-term states.</p></div></div>
         <div>{[
           ['Pending activation', 'pending_activation'],
           ['Active within term', 'active_within_term'],
@@ -126,19 +124,19 @@ function Dashboard() {
         ].map(([label, key]) => <article key={key}><span>{label}</span><strong aria-busy={isLoading}>{isLoading ? '--' : summary?.academy_lifecycle?.[key] ?? '--'}</strong></article>)}</div>
       </section>
 
-      <section className="dashboard-grid">
-        <article className="dashboard-panel">
+      <section className="dashboard-grid admin-section">
+        <article className="dashboard-panel admin-surface">
           <div className="panel-header">
             <div>
               <h3>Recent Activity</h3>
-              <p>Latest Academy activity will appear here.</p>
+              <p>Latest operational activity across supported products.</p>
             </div>
           </div>
 
           {operationsLoading ? (
             <div className="activity-state" role="status">Loading recent activity...</div>
           ) : operationsError ? (
-            <div className="activity-state activity-error" role="alert">Recent activity could not be loaded. {operationsError}</div>
+            <div className="activity-state activity-error" role="alert"><strong>Recent activity could not be loaded.</strong><span>{operationsError}</span><button className="admin-button admin-button--secondary" type="button" onClick={reloadOperations}>Try again</button></div>
           ) : operations?.recent_activity?.length ? (
             <div className="activity-list">
               {operations.recent_activity.map((activity, index) => (
@@ -158,7 +156,7 @@ function Dashboard() {
           )}
         </article>
 
-        <article className="dashboard-panel">
+        <article className="dashboard-panel admin-surface">
           <div className="panel-header">
             <div>
               <h3>Quick Actions</h3>
@@ -167,10 +165,10 @@ function Dashboard() {
           </div>
 
           <div className="quick-actions">
-            <Link to="/admin/students?action=create">Add Student</Link>
-            <Link to="/admin/cohorts?action=create">Create Cohort</Link>
-            <Link to="/admin/products?action=create">Create Product</Link>
-            <Link to="/admin/enrollments">View Enrollments</Link>
+            <Link className="admin-button admin-button--secondary" to="/admin/students?action=create">Add Student</Link>
+            <Link className="admin-button admin-button--secondary" to="/admin/cohorts?action=create">Create Cohort</Link>
+            <Link className="admin-button admin-button--secondary" to="/admin/products?action=create">Create Product</Link>
+            <Link className="admin-button admin-button--secondary" to="/admin/enrollments">View Enrollments</Link>
           </div>
         </article>
       </section>

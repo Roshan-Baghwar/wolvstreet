@@ -50,8 +50,8 @@ function Login() {
           <div className="login-brand-mark">W</div>
 
           <div>
-            <div className="login-brand-name">WOLVS</div>
-            <div className="login-brand-product">ACADEMY</div>
+            <div className="login-brand-name admin-wordmark">WOLVSTREET.</div>
+            <div className="login-brand-product">ADMIN CONSOLE</div>
           </div>
         </div>
 
@@ -120,7 +120,7 @@ function Login() {
         </form>
 
         <div className="login-footer">
-          WOLVS Academy Administration
+          WOLVSTREET Administration
         </div>
       </section>
     </main>

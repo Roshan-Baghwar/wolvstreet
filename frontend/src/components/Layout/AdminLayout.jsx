@@ -8,6 +8,7 @@ import './AdminLayout.css'
 function AdminLayout() {
   const { pathname } = useLocation()
   const request = useRef(0)
+  const menuButtonRef = useRef(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [operations, setOperations] = useState(null)
   const [operationsLoading, setOperationsLoading] = useState(true)
@@ -33,28 +34,46 @@ function AdminLayout() {
     return () => { sequence.current++ }
   }, [loadOperations, pathname])
 
-  const closeSidebar = () => {
+  const closeSidebar = (restoreFocus = false) => {
     setSidebarOpen(false)
+    if (restoreFocus) requestAnimationFrame(() => menuButtonRef.current?.focus())
   }
+
+  useEffect(() => {
+    if (!sidebarOpen) return undefined
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') closeSidebar(true)
+    }
+    document.addEventListener('keydown', handleEscape)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      document.removeEventListener('keydown', handleEscape)
+    }
+  }, [sidebarOpen])
 
   return (
     <div className="admin-layout">
+      <a className="admin-skip-link" href="#admin-main-content">Skip to main content</a>
       <Sidebar
         isOpen={sidebarOpen}
-        onClose={closeSidebar}
+        onClose={() => closeSidebar(true)}
       />
 
-      <div className="admin-main">
+      <div className="admin-main" inert={sidebarOpen ? true : undefined}>
         <Header
           onMenuClick={() => setSidebarOpen(true)}
+          menuButtonRef={menuButtonRef}
+          menuOpen={sidebarOpen}
           notifications={operations?.notifications || []}
           notificationsLoading={operationsLoading}
           notificationsError={operationsError}
           onRetryNotifications={loadOperations}
         />
 
-        <main className="admin-content">
-          <Outlet context={{ operations, operationsLoading, operationsError }} />
+        <main className="admin-content" id="admin-main-content" tabIndex="-1">
+          <Outlet context={{ operations, operationsLoading, operationsError, reloadOperations: loadOperations }} />
         </main>
       </div>
 
@@ -63,7 +82,7 @@ function AdminLayout() {
           type="button"
           className="sidebar-backdrop"
           aria-label="Close navigation"
-          onClick={closeSidebar}
+          onClick={() => closeSidebar(true)}
         />
       )}
     </div>
