@@ -3,6 +3,7 @@ import AdminLayout from '../components/Layout/AdminLayout'
 import Dashboard from '../pages/admin/Dashboard'
 import Students from '../pages/admin/Students'
 import Leads from '../pages/admin/Leads'
+import Appointments from '../pages/admin/Appointments'
 import Cohorts from '../pages/admin/Cohorts'
 import Products from '../pages/admin/Products'
 import Enrollments from '../pages/admin/Enrollments'
@@ -59,6 +60,7 @@ function AppRouter() {
           <Route path="students" element={<Students />} />
           <Route path="students/:studentId" element={<StudentDetails />} />
           <Route path="leads" element={<Leads />} />
+          <Route path="appointments" element={<Appointments />} />
           <Route path="cohorts" element={<Cohorts />} />
           <Route path="products" element={<Products />} />
           <Route path="enrollments" element={<Enrollments />} />

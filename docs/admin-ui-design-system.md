@@ -113,9 +113,21 @@ Academy and Lab gross collections have distinct restrained accents; pending orde
 
 Browser checks cover the target viewport layouts, active navigation, Escape/focus restoration, background lock, long names, monetary labels, internal table containment and console output. This batch is not a full assistive-technology certification; 200% browser zoom and platform-specific screen-reader behavior remain release QA responsibilities.
 
-## Deferred UI-2/UI-3 work
+## UI-2 coverage and deferred UI-3 work
 
-UI-2 should migrate Students, Leads/admission appointments, Cohorts, Products and Enrollments to the shared page/header, button, field, state and badge primitives. It should eliminate cross-route `.primary-button` and `.page-kicker` coupling and align dense tables/forms without changing workflows.
+## UI-2 operational patterns
+
+Batch UI-2 applies the foundation to Students, Leads, Admission Appointments, Cohorts, Products and Enrollments. `frontend/src/styles/admin-patterns.css` contains only cross-page operational patterns; unique drawers, cards and workflow layouts remain in page CSS.
+
+- Data surfaces use a single bordered surface with 14px table text, 12px uppercase column labels, at least 60px row geometry, 14–16px cell padding, tabular financial numerals and a restrained row hover. Narrow screens retain essential columns inside a named, keyboard-focusable horizontal scroll region; Students, Leads and Enrollments keep their purposeful mobile record cards.
+- Filter toolbars use 44px controls, visible labels where space permits, responsive two/one-column reflow and an explicit reset action. Existing client/API behavior is preserved; no artificial server pagination was added. Appointments uses the backend's real 25-row pagination.
+- Forms use 16px control text, 44px minimum controls, visible labels, inline and summary errors, guarded submission, retained input after failure and consistent primary/secondary ordering. Native `dialog` continues to provide containment and opener focus restoration.
+- Loading states reserve data-surface geometry; empty states explain what is absent and the permitted next action; error states use bounded backend messages and safe retry actions.
+- Status pills always include readable text. Active/in-progress states use information or pending tones; completed uses success; cancelled/error states use error; historical/rescheduled states use neutral historical styling. Backend enum values remain unchanged.
+- Academy is one-time/cohort-based; WOLVS Lab is ₹4,999 monthly, Academy-eligibility-gated and cohort-free; WOLVS Floor is explicitly planned/lead-only with enrollment, billing and subscriptions unavailable. Unknown values render an explicit safe fallback.
+- Admission Appointments is now a first-class frontend route backed only by the existing authenticated API. It shows the record's IANA timezone, preserves UTC instants, supports offline/phone/video modes, terminal transitions, append-only rescheduling and server pagination.
+
+The pre-change audit found 24–29px page-title variation, controls with 25–28px rendered boxes, repeated toolbar/table/state rules and no Appointments route. The UI-2 shared treatment standardizes page titles to the UI-1 `clamp(28px, 3vw, 34px)`, body/forms to 16px, supporting/table text to 14–15px, 44px controls and 20–24px principal surface spacing.
 
 UI-3 should migrate Finance, Consent Templates, Academy enrollment detail, Operations/Sessions and the legacy archives. It should rationalize page-specific badges, state panels, filters, dialogs and mobile cards, then remove compatibility aliases only after a complete route regression.
 

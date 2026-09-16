@@ -9,6 +9,7 @@ const routeTitles = [
   [/^\/admin\/students\//, 'Student workspace'],
   [/^\/admin\/students/, 'Students'],
   [/^\/admin\/leads/, 'Leads'],
+  [/^\/admin\/appointments/, 'Appointments'],
   [/^\/admin\/cohorts/, 'Cohorts'],
   [/^\/admin\/products/, 'Products'],
   [/^\/admin\/enrollments\/.+\/evaluation/, 'Legacy history'],

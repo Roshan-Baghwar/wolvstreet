@@ -36,6 +36,11 @@ const navigationGroups = [
         icon: Users,
       },
       {
+        label: 'Appointments',
+        path: '/admin/appointments',
+        icon: CalendarClock,
+      },
+      {
         label: 'Cohorts',
         path: '/admin/cohorts',
         icon: BookOpen,
