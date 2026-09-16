@@ -152,6 +152,8 @@
 .students-table th:nth-child(3) { width: 18%; }
 .students-table th:nth-child(4) { width: 18%; }
 .students-table th:nth-child(5) { width: 12%; }
+.students-table th:last-child,
+.students-table td:last-child { min-width: 150px; white-space: nowrap; }
 
 .students-table td {
   padding: 15px 18px;
@@ -197,12 +199,14 @@
   align-items: center;
   gap: 5px;
   padding: 6px 8px;
+  min-width: 134px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   background: var(--surface-muted);
   color: var(--text-supporting);
   font-size: 11px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .student-view:hover {

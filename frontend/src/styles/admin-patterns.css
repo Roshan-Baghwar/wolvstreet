@@ -50,6 +50,9 @@
 .admin-layout .core-page :where(.students-table-wrap,.leads-table-wrap,.enrollment-table-wrap) { overflow-x: auto; }
 .admin-layout .core-page :where(.students-table,.leads-table,.enrollment-table) { font-size: 14px; }
 .admin-layout .core-page :where(.students-search input,.leads-search input,.registry-filters input,.registry-filters select) { min-height: 44px; }
+.admin-layout .core-page :is(.students-search,.leads-search,.registry-search > div) { min-height: 44px; height: 44px; }
+.admin-layout .core-page :is(.students-search input,.leads-search input,.registry-search input):focus-visible { outline: none; }
+.admin-layout .core-page :is(.students-search input,.leads-search input,.registry-search input) { font-size: 16px; }
 .admin-layout :where(.student-form,.lead-status-form,.cohort-management-form,.session-create-form,.product-dialog form) :where(input,select,textarea) { min-height: 44px; }
 .admin-layout :where(.student-form,.lead-status-form,.cohort-management-form,.session-create-form,.product-dialog form) label > span { color: var(--admin-text-primary); font-size: 14px; font-weight: 650; }
 

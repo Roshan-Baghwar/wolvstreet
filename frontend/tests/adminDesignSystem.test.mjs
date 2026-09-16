@@ -63,6 +63,9 @@ test('header exposes route context, drawer state and wordmark scope', async () =
   assert.match(component, /header-eyebrow admin-wordmark/)
   assert.match(css, /\.admin-header\s*\{[\s\S]*?position: sticky/)
   assert.match(css, /\.notification-button\s*\{[\s\S]*?width: 44px[\s\S]*?height: 44px/)
+  assert.match(component, /notification-icon-wrap/)
+  assert.match(component, /notificationCount > 99 \? '99\+'/)
+  assert.match(css, /\.notification-badge\s*\{[\s\S]*?top: -7px[\s\S]*?right: -10px/)
 })
 
 test('dashboard separates operations, gross collections and lifecycle truth', async () => {
@@ -76,8 +79,24 @@ test('dashboard separates operations, gross collections and lifecycle truth', as
   assert.match(component, /disabled=\{isLoading \|\| operationsLoading\}/)
   assert.match(css, /grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/)
   assert.match(css, /\.finance-stats-grid \{ grid-template-columns: repeat\(3/)
+  assert.match(css, /\.finance-stats-grid \.stat-card:nth-child\(4\) \{ grid-column: 1 \/ span 2; \}/)
+  assert.equal((component.match(/label: '(?:Enrollment Payments|Academy Gross Collections|Lab Gross Collections|Pending Billing Orders|Finance Review Required)'/g) || []).length, 5)
+  assert.doesNotMatch(component, /label: '.*Sixth/i)
+  assert.match(component, /Needs Attention/)
+  assert.match(component, /Nothing currently needs attention/)
   assert.match(css, /font-variant-numeric: tabular-nums/)
   assert.match(css, /@media \(max-width: 600px\)[\s\S]*?grid-template-columns: 1fr/)
+})
+
+test('core search controls share one focus treatment and retain accessible sizing', async () => {
+  const css = await source('styles/admin-patterns.css')
+  assert.match(css, /\.students-search input,\.leads-search input,\.registry-search input\):focus-visible \{ outline: none; \}/)
+  assert.match(css, /\.students-search input,\.leads-search input,\.registry-search input\) \{ font-size: 16px; \}/)
+  assert.match(css, /\.students-search,\.leads-search,\.registry-search > div\) \{ min-height: 44px; height: 44px; \}/)
+  for (const pageName of ['pages/admin/Students.jsx', 'pages/admin/Leads.jsx', 'pages/admin/Enrollments.jsx']) {
+    const page = await source(pageName)
+    assert.match(page, /type="search"/)
+  }
 })
 
 test('reduced motion and responsive gutters are explicit', async () => {

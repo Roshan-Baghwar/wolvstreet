@@ -25,7 +25,8 @@ test('shared data table, toolbar, state, pagination and dialog patterns are comp
 test('students expose creation, duplicate-submit guard, workspace action and coherent states', async () => {
   const page = await source('pages/admin/Students.jsx')
   assert.match(page, /if \(isSubmitting\) return/)
-  assert.match(page, /View enrollments/)
+  assert.match(page, /Open workspace/)
+  assert.match(page, /setSelectedStudentId\(student\.id\)/)
   assert.match(page, /No students yet/)
   assert.match(page, /No matching students/)
   assert.match(page, /admin-record-table/)
