@@ -10,6 +10,7 @@ import Enrollments from '../pages/admin/Enrollments'
 import ConsentTemplates from '../pages/admin/ConsentTemplates'
 import OperationsOverview from '../pages/admin/OperationsOverview'
 import Sessions from '../pages/admin/Sessions'
+import Attendance from '../pages/admin/Attendance'
 import SessionDetails from '../pages/admin/SessionDetails'
 import FinanceOverview from '../pages/admin/FinanceOverview'
 import FinancePayments from '../pages/admin/FinancePayments'
@@ -77,6 +78,7 @@ function AppRouter() {
           <Route path="enrollments/:enrollmentId/evaluation" element={<EvaluationLifecycle />} />
           <Route path="operations" element={<OperationsOverview />} />
           <Route path="sessions" element={<Sessions />} />
+          <Route path="attendance" element={<Attendance />} />
           <Route path="sessions/:sessionId" element={<SessionDetails />} />
           <Route path="finance" element={<FinanceOverview />} />
           <Route path="payments" element={<FinancePayments />} />
