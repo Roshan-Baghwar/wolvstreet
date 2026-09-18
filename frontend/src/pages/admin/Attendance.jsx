@@ -33,12 +33,30 @@ function AttendanceTable({ rows, selectedSessionId, onSelect }) {
               <th scope="col">Date</th>
               <th scope="col">Status</th>
               <th scope="col">Attendance</th>
-              <th scope="col">Action</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((session) => (
-              <tr key={session.id}>
+              <tr
+                key={session.id}
+                className="attendance-session-row"
+                tabIndex={0}
+                aria-label={`Open attendance for ${session.title} on ${formatAcademyDate(session.session_date)}`}
+                aria-selected={selectedSessionId === session.id}
+                onClick={(event) => {
+                  const interactiveTarget = event.target.closest('a, button, input, select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])')
+                  if (interactiveTarget && interactiveTarget !== event.currentTarget) return
+                  onSelect(session.id)
+                }}
+                onKeyDown={(event) => {
+                  const interactiveTarget = event.target.closest('a, button, input, select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])')
+                  if (interactiveTarget && interactiveTarget !== event.currentTarget) return
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    onSelect(session.id)
+                  }
+                }}
+              >
                 <td>
                   <strong>{session.title}</strong><br />
                   <span>{session.cohort_name}</span>
@@ -46,11 +64,6 @@ function AttendanceTable({ rows, selectedSessionId, onSelect }) {
                 <td>{formatAcademyDate(session.session_date)}</td>
                 <td><span className={`ops-status session-${session.status}`}>{SESSION_STATUS_LABELS[session.status] || session.status}</span></td>
                 <td><strong>{session.recorded_attendance_count} / {session.expected_roster_count}</strong><br /><span>{ATTENDANCE_STATUS_LABELS[session.attendance_state] || session.attendance_state}</span></td>
-                <td>
-                  <button type="button" className="admin-button admin-button--secondary" onClick={() => onSelect(session.id)} disabled={selectedSessionId === session.id}>
-                    {selectedSessionId === session.id ? 'Selected' : 'Open'}
-                  </button>
-                </td>
               </tr>
             ))}
           </tbody>

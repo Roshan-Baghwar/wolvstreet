@@ -34,3 +34,36 @@ test('sessions and attendance pages expose supported filters, summary states and
   assert.match(attendance, /Present|Late|Absent|Excused/)
   assert.match(css, /attendance-.+|session-/)
 })
+
+test('dashboard and attendance surfaces stretch only while side by side', async () => {
+  const [dashboard, dashboardCss, attendance, css] = await Promise.all([
+    source('pages/admin/Dashboard.jsx'),
+    source('pages/admin/Dashboard.css'),
+    source('pages/admin/Attendance.jsx'),
+    source('pages/admin/Operations.css'),
+  ])
+
+  assert.match(dashboard, /className="dashboard-grid admin-section"/)
+  assert.match(dashboardCss, /\.dashboard-grid \{[^}]*align-items: stretch/)
+  assert.match(dashboardCss, /@media \(max-width: 980px\)[\s\S]*\.dashboard-panel \{ min-height: 0; \}/)
+  assert.match(css, /\.operations-layout \{[^}]*align-items: stretch/)
+  assert.match(css, /\.operations-layout-column \{[^}]*display: flex/)
+  assert.match(css, /@media \(max-width: 1180px\)[\s\S]*\.operations-layout-column \{ display: block; \}/)
+  assert.match(attendance, /className="attendance-session-row"/)
+})
+
+test('attendance sessions select accessibly without an action column', async () => {
+  const [attendance, css] = await Promise.all([source('pages/admin/Attendance.jsx'), source('styles/admin-patterns.css')])
+
+  assert.doesNotMatch(attendance, /<th scope="col">Action<\/th>/)
+  assert.doesNotMatch(attendance, />Open<\/button>/)
+  assert.match(attendance, /tabIndex=\{0\}/)
+  assert.match(attendance, /aria-selected=\{selectedSessionId === session\.id\}/)
+  assert.match(attendance, /event\.key === 'Enter' \|\| event\.key === ' '/)
+  assert.match(attendance, /event\.preventDefault\(\)/)
+  assert.match(attendance, /onSelect\(session\.id\)/)
+  assert.match(attendance, /aria-label=\{`Open attendance for/)
+  assert.match(attendance, /closest\('a, button, input, select, textarea, \[role="button"\]/)
+  assert.match(css, /attendance-session-row\[aria-selected="true"\]/)
+  assert.match(css, /attendance-session-row \{ cursor: pointer; \}/)
+})
