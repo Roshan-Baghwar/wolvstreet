@@ -95,6 +95,11 @@ const navigationGroups = [
         path: '/admin/sessions',
         icon: CalendarClock,
       },
+      {
+        label: 'Attendance',
+        path: '/admin/attendance',
+        icon: Users,
+      },
     ],
   },
   {

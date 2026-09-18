@@ -29,7 +29,7 @@ export default function Sessions() {
   function submit(event) { event.preventDefault(); setOffset(0); setFilters(draft) }
   function reset() { setDraft(EMPTY_FILTERS); setFilters(EMPTY_FILTERS); setOffset(0) }
   const filtered = Object.values(filters).some(Boolean)
-  return <div className="operations-page"><header className="operations-header"><div><span className="operations-kicker">ACADEMY OPERATIONS</span><h1>Sessions</h1><p>Find sessions, review timing, and open attendance.</p></div></header>
+  return <div className="operations-page"><header className="operations-header"><div><span className="operations-kicker">ACADEMY OPERATIONS</span><h1>Sessions</h1><p>Find sessions, review timing, and open attendance.</p></div><Link className="admin-button admin-button--secondary" to="/admin/cohorts">Create Session</Link></header>
     {cohortError && <p role="alert">{cohortError}</p>}
     <section className="operations-filter-panel"><form className="operations-filters" onSubmit={submit}>
       <label><span>Search</span><input value={draft.search} onChange={(event) => setDraft({ ...draft, search: event.target.value })} placeholder="Session or cohort" /></label>

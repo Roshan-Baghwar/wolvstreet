@@ -20,6 +20,8 @@ const routeTitles = [
   [/^\/admin\/payments/, 'Collections'],
   [/^\/admin\/subscriptions/, 'Subscriptions'],
   [/^\/admin\/operations/, 'Operations'],
+  [/^\/admin\/attendance\//, 'Attendance'],
+  [/^\/admin\/attendance/, 'Attendance'],
   [/^\/admin\/sessions\//, 'Session workspace'],
   [/^\/admin\/sessions/, 'Sessions'],
 ]

@@ -141,6 +141,19 @@ UI-3A deliberately leaves Operations/Sessions and Attendance for UI-3B. It does 
 
 UI-3B remains responsible for Operations/Sessions, Attendance, Academy enrollment detail migration and any further legacy compatibility cleanup.
 
+## UI-3C operations, sessions and attendance patterns
+
+Batch UI-3C resolves the admin operations information architecture without changing the backend API surface or business rules. The session and attendance modules now sit under a single operations axis in the admin sidebar and route headers, with the attendance page acting as the review and recording workspace for the current session roster.
+
+- Sidebar and route labels stay in the existing admin pattern: Operations, Sessions and Attendance.
+- The route-aware header continues to reflect the current page and preserves browser refresh and direct deep links.
+- Session views continue to use backend-supported filters for search, session status, attendance state and date windows, and only display real pagination when the response includes it.
+- Attendance work is intentionally limited to backend-supported status enum values and roster-backed recording. No fabricated attendance percentages, capacity figures, reminders or instructor metadata are introduced.
+- Empty, loading, retry and read-only states explain the next valid action without implying unsupported automation.
+- Mobile layouts keep filters stacked, tables in scrollable containers and dialogs within the viewport. Focus rings and keyboard flow stay visible throughout the session and attendance interactions.
+
+This remains a frontend refinement batch. It does not broaden the scope into backend feature work, product operations or new public-site content.
+
 ## UI-3B enrollment workspace pattern
 
 Batch UI-3B refines the Student Enrollment Workspace without changing its authenticated API calls or backend enforcement:
