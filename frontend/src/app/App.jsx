@@ -25,6 +25,7 @@ import PublicLayout from '../pages/public/PublicLayout'
 import Home from '../pages/public/Home'
 import Academy from '../pages/public/Academy'
 import Floor from '../pages/public/Floor'
+import Mind from '../pages/public/Mind'
 import Lab from '../pages/public/Lab'
 import Desk from '../pages/public/Desk'
 import Careers from '../pages/public/Careers'
@@ -48,6 +49,7 @@ function AppRouter() {
         <Route path="/" element={<Home />} />
         <Route path="/academy" element={<Academy />} />
         <Route path="/floor" element={<Floor />} />
+        <Route path="/mind" element={<Mind />} />
         <Route path="/lab" element={<Lab />} />
         <Route path="/desk" element={<Desk />} />
         <Route path="/careers" element={<Careers />} />

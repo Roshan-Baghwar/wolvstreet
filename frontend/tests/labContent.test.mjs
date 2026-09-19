@@ -25,7 +25,7 @@ test('Lab content, homepage architecture and shared navigation support the stand
     const home = await render('Home')
     assert.equal((home.match(/class="pub-product /g) || []).length, 4)
     const cards = [...home.matchAll(/<a(?=[^>]*class="pub-product )[^>]*>/g)].map(([tag]) => tag.match(/href="([^"]+)"/)[1])
-    assert.deepEqual(cards, ['/academy', '/lab', '/floor', '/desk'])
+    assert.deepEqual(cards, ['/academy', '/lab', '/floor', '/mind'])
     assert.match(await render('Academy'), /href="\/lab"/)
     assert.ok(headerLinks.some(([path, label]) => path === '/lab' && label === 'Lab'))
     assert.ok(footerGroups.flatMap(([, links]) => links).some(([path]) => path === '/lab'))

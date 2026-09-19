@@ -136,7 +136,7 @@
 .pub-site .pub-action:disabled .pub-arrow-head { transform: none; }
 .pub-site .pub-action:disabled .pub-action-label { transform: none; }
 
-.pub-product, .pub-product.pub-cool {
+.pub-product, .pub-product.pub-cool, .pub-product.pub-mind {
   background: var(--pub-surface);
   isolation: isolate;
   overflow: hidden;
@@ -156,6 +156,7 @@
   pointer-events: none;
 }
 .pub-product.pub-cool::before { background: radial-gradient(ellipse at center, var(--pub-floor-soft), transparent 65%); }
+.pub-product.pub-mind::before { background: radial-gradient(ellipse at center, var(--pub-mind-soft), transparent 65%); }
 .pub-product:focus-visible::before { opacity: 1; }
 .pub-card-art {
   transform: translate(var(--depth-x, 0px), var(--depth-y, 0px));
@@ -198,6 +199,9 @@
   box-shadow: 0 0 18px var(--pub-floor-border);
 }
 .pub-product.pub-cool .pub-status { border-color: var(--pub-floor-border); background: var(--pub-floor-soft); }
+.pub-product.pub-mind .pub-status { border-color: var(--pub-mind-border); background: var(--pub-mind-soft); }
+.pub-product.pub-mind .pub-floor-grid { background-image: linear-gradient(var(--pub-mind-border) 1px, transparent 1px), linear-gradient(90deg, var(--pub-mind-border) 1px, transparent 1px); }
+.pub-product.pub-mind .pub-floor-grid::after { box-shadow: 0 0 18px var(--pub-mind-border); }
 
 .pub-route-card {
   position: relative;

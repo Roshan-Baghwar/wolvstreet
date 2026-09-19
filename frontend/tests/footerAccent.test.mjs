@@ -15,8 +15,9 @@ test('footer interactions use the shared pathname-derived route palette', async 
     publicRouteAccent('/academy'),
     publicRouteAccent('/lab'),
     publicRouteAccent('/floor'),
+    publicRouteAccent('/mind'),
     publicRouteAccent('/desk'),
-  ], ['academy', 'lab', 'floor', 'desk'])
+  ], ['academy', 'lab', 'floor', 'mind', 'desk'])
   for (const pathname of ['/', '/about', '/faq', '/careers', '/contact', '/privacy-policy', '/missing']) {
     assert.equal(publicRouteAccent(pathname), 'default', pathname)
   }
@@ -27,6 +28,7 @@ test('footer interactions use the shared pathname-derived route palette', async 
   assert.match(baseCss, /data-route-accent='academy'\],\.pub-site\[data-route-accent='desk'\][^}]*--pub-route-highlight:var\(--pub-academy-accent\)/)
   assert.match(baseCss, /data-route-accent='lab'[^}]*--pub-route-highlight:var\(--pub-lab-accent\)/)
   assert.match(baseCss, /data-route-accent='floor'[^}]*--pub-route-highlight:var\(--pub-floor-accent\)/)
+  assert.match(baseCss, /data-route-accent='mind'[^}]*--pub-route-highlight:var\(--pub-mind-accent\)/)
   assert.match(motionCss, /\.pub-footer a:is\(:hover, :focus-visible\) \{ color: var\(--pub-route-highlight\); \}/)
   assert.match(motionCss, /\.pub-footer a:focus-visible \{ outline-color: var\(--pub-route-highlight\); \}/)
   assert.doesNotMatch(`${baseCss}\n${motionCss}`, /\.pub-footer[^}]*:hover[^}]*var\(--pub-accent\)/)

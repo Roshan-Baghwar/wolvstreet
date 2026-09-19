@@ -28,7 +28,7 @@ export function MarketGeometry({ floor = false }) {
   </div>
 }
 
-export function ProductCard({ floor = false, lab = false, desk = false }) {
+export function ProductCard({ floor = false, lab = false, mind = false, desk = false }) {
   const ref = useRef(null)
   const frame = useRef(null)
   useEffect(() => () => cancelAnimationFrame(frame.current), [])
@@ -40,7 +40,7 @@ export function ProductCard({ floor = false, lab = false, desk = false }) {
       const box = ref.current.getBoundingClientRect()
       const x = Math.max(0, Math.min(1, (clientX - box.left) / box.width)) - 0.5
       const y = Math.max(0, Math.min(1, (clientY - box.top) / box.height)) - 0.5
-      const range = floor || desk ? 4 : 3
+      const range = floor || mind || desk ? 4 : 3
       ref.current.style.setProperty('--light-x', `${x * 180}px`)
       ref.current.style.setProperty('--light-y', `${y * 150}px`)
       ref.current.style.setProperty('--tilt-x', `${-y * range}deg`)
@@ -53,12 +53,12 @@ export function ProductCard({ floor = false, lab = false, desk = false }) {
     cancelAnimationFrame(frame.current)
     ref.current.removeAttribute('style')
   }
-  return <Link ref={ref} to={desk ? '/desk' : lab ? '/lab' : floor ? '/floor' : '/academy'} className={`pub-product ${desk ? 'pub-desk' : lab ? 'pub-lab' : floor ? 'pub-cool' : ''}`} onPointerMove={move} onPointerLeave={reset} onPointerCancel={reset} onBlur={reset}>
-    <div className="pub-card-top"><span className="pub-eyebrow">{desk ? '04 / Internal operation' : lab ? '02 / Funded trader preparation' : floor ? '03 / Guided trading' : '01 / Education'}</span><span className="pub-status">{desk ? 'Planned / Internal' : lab ? labPrice : floor ? 'Coming soon' : 'Three-month programme'}</span></div>
-    <div className="pub-card-art" aria-hidden="true">{floor || desk ? <div className="pub-floor-grid" /> : [1, 2, 3].map(n => <span key={n}><small>0{n}</small></span>)}<b>{desk ? 'CONTROL.' : lab ? 'REFINE.' : floor ? 'FOCUS.' : 'EVOLVE.'}</b></div>
-    <h3>WOLVS <span>{desk ? 'Desk' : lab ? 'Lab' : floor ? 'Floor' : 'Academy'}</span></h3>
-    <p>{desk ? 'A planned internal operation and career pathway for selected professional traders under company risk controls—not a customer product.' : lab ? 'For current Academy students and graduates: risk systems, accountability and payout readiness for independent third-party evaluations.' : floor ? 'A guided trading environment for traders seeking structure, accountability, disciplined execution, and consistency.' : 'A structured three-month programme designed to develop trading knowledge, risk discipline, execution, and professional habits.'}</p>
-    <div className="pub-card-link"><span className="pub-action-label">{desk ? 'Explore WOLVS Desk' : lab ? 'Explore WOLVS Lab' : floor ? 'Discover the Floor' : 'Explore Academy'}</span><InteractionArrow /></div>
+  return <Link ref={ref} to={desk ? '/desk' : mind ? '/mind' : lab ? '/lab' : floor ? '/floor' : '/academy'} className={`pub-product ${desk ? 'pub-desk' : mind ? 'pub-mind' : lab ? 'pub-lab' : floor ? 'pub-cool' : ''}`} onPointerMove={move} onPointerLeave={reset} onPointerCancel={reset} onBlur={reset}>
+    <div className="pub-card-top"><span className="pub-eyebrow">{desk ? '04 / Internal operation' : mind ? '04 / Trader mindset' : lab ? '02 / Funded trader preparation' : floor ? '03 / Guided trading' : '01 / Education'}</span><span className="pub-status">{desk ? 'Planned / Internal' : mind || floor ? 'Coming soon' : lab ? labPrice : 'Three-month programme'}</span></div>
+    <div className="pub-card-art" aria-hidden="true">{floor || mind || desk ? <div className="pub-floor-grid" /> : [1, 2, 3].map(n => <span key={n}><small>0{n}</small></span>)}<b>{desk ? 'CONTROL.' : mind ? 'CLARITY.' : lab ? 'REFINE.' : floor ? 'FOCUS.' : 'EVOLVE.'}</b></div>
+    <h3>WOLVS <span>{desk ? 'Desk' : mind ? 'Mind' : lab ? 'Lab' : floor ? 'Floor' : 'Academy'}</span></h3>
+    <p>{desk ? 'A planned internal operation and career pathway for selected professional traders under company risk controls-not a customer product.' : mind ? 'A planned environment for building composure, clarity, and deliberate decision-making around the trading process.' : lab ? 'For current Academy students and graduates: risk systems, accountability and payout readiness for independent third-party evaluations.' : floor ? 'A guided trading environment for traders seeking structure, accountability, disciplined execution, and consistency.' : 'A structured three-month programme designed to develop trading knowledge, risk discipline, execution, and professional habits.'}</p>
+    <div className="pub-card-link"><span className="pub-action-label">{desk ? 'Explore WOLVS Desk' : mind ? 'Discover WOLVS Mind' : lab ? 'Explore WOLVS Lab' : floor ? 'Discover the Floor' : 'Explore Academy'}</span><InteractionArrow /></div>
   </Link>
 }
 
@@ -114,7 +114,7 @@ export default function PublicLayout() {
     document.addEventListener('visibilitychange', update)
     return () => document.removeEventListener('visibilitychange', update)
   }, [])
-  return <div ref={site} className={`pub-site ${location.pathname === '/floor' ? 'pub-cool' : ''}`} data-route-accent={publicRouteAccent(location.pathname)}>
+  return <div ref={site} className={`pub-site ${location.pathname === '/floor' ? 'pub-cool' : location.pathname === '/mind' ? 'pub-mind' : ''}`} data-route-accent={publicRouteAccent(location.pathname)}>
     <a className="pub-skip" href="#public-main">Skip to content</a>
     <header className={`pub-header ${scrolled ? 'pub-header-scrolled' : ''}`} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(false) }} onKeyDown={event => { if (event.key === 'Escape' && menu) { setMenu(false); menuButton.current?.focus() } }}>
       <div className="pub-nav-row"><BrandWordmark />
