@@ -14,6 +14,17 @@
 > the legacy migration strategy are separate follow-up tasks (§27–§28). Nothing
 > in this document changes production behaviour.
 
+> **Clean-slate amendment (Phase 2, Task 09).** WOLVSTREET is pre-production and
+> V2 is authoritative. Per
+> [WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md),
+> the legacy paid-programme model (`Student`, `Cohort`, `Enrollment`,
+> `AcademyEnrollmentTerm`, legacy sessions/attendance, course-fee billing, the
+> Academy `Product`, per-enrollment consent) is **retired completely**. It is not
+> preserved as history and has no compatibility obligation. Where this
+> specification originally said "DEPRECATE", "read-mostly legacy history" or
+> "preserved", the amended wording below applies. The v2 Academy product
+> behaviour in §2–§21 and §24–§25 is unchanged.
+
 ### How to read decision labels
 
 Every non-trivial statement is tagged with where its authority comes from:
@@ -693,17 +704,15 @@ Using it as the v2 participant would:
 Therefore **[assumption, consistent with the committed future direction]**:
 
 - **v2 Academy participation = a new Academy-owned participant record keyed by `user_id`.**
-- **`Student` becomes read-mostly legacy history** (DEPRECATE): no new
-  functionality; existing reads, reconciliation and legacy lifecycle continue
-  until the migration task decides otherwise.
-- The mapping between a v2 participant and any legacy `Student` is the
-  **existing** `Student.user_id` link — it is **not copied or duplicated** onto
-  the new record. Where both exist for the same identity, "the participant's
-  legacy history" = `Student WHERE user_id = participant.user_id`. **[repo; business rule BR-12]**
-- `Student.id` foreign keys are untouched. Retiring `Student` is out of scope. **[repo]**
+- **`Student` is retired completely** (Clean-Slate Decisions D4). It is not a
+  historical anchor, and the v2 participant has no link to it. `student.user_id`,
+  the `academy_participants` reconciliation service and its CLI retire with it.
+- The v2 Academy is not architecturally dependent on
+  `Student → Enrollment → AcademyEnrollmentTerm`. Legacy rows are
+  development/test data, and no v2 view or rule reads them.
+- The exact participant schema is decided by the Academy domain-design task.
 
-This is flagged for human review in §26 (OQ-13) because it is the single most
-consequential modelling choice in this spec.
+OQ-13 (§26) is resolved in favour of the new record by the clean-slate decisions.
 
 ### 12.3 Participant attributes (conceptual)
 
@@ -813,7 +822,7 @@ Numbered for reference by the database/API design task and tests.
 
 - **BR-10** Only `PUBLISHED` events are publicly visible as open; `DRAFT` events are invisible to non-admins. **[assumption]**
 - **BR-11** An event cannot be published without at least one `SCHEDULED` session. **[assumption]**
-- **BR-12** Existing `Student.user_id` links are not duplicated or copied; legacy history is resolved through that link. **[repo]**
+- **BR-12** The v2 Academy participant has no dependency on, link to, or copy of legacy `Student` data; `Student` is retired (Clean-Slate D4). *(Amended in Task 09; originally: legacy history resolved through `Student.user_id`.)*
 - **BR-13** `CANCELLED` and `COMPLETED` events accept no ordinary new registrations or re-activations. **[task brief; assumption]**
 - **BR-14** Cancelling an event cancels its `SCHEDULED` sessions atomically and retains all registration and attendance history. **[assumption]**
 - **BR-15** An event can be `COMPLETED` only when none of its sessions is `SCHEDULED`. **[assumption]**
@@ -925,7 +934,7 @@ Delivered inside the **existing admin console and authentication** (`/admin`,
 ### 18.4 Participants
 
 - Participant directory: name/email (from identity), joined date, registrations count, attendance summary.
-- Participant detail: registrations, attendance history, legacy Student link if present (read-only).
+- Participant detail: registrations, attendance history, identity link (no legacy `Student` link; `Student` is retired).
 - Suspend / reinstate Academy participation (reason required).
 
 ### 18.5 Attendance
@@ -973,9 +982,11 @@ participation → resource rules** ([authorization-boundaries.md](authorization-
 Notes:
 
 - The Academy access module is `app/core/academy_access.py`. **[repo]** Today
-  `require_academy_participant` resolves the **legacy `Student`**. The v2 design
-  task must decide how this evolves (e.g. a v2 participant dependency alongside
-  a renamed legacy one) without breaking the Task 04 tests. **[implementation dependency §27]**
+  `require_academy_participant` resolves the **legacy `Student`**. Under the
+  clean-slate decisions that resolution **retires**. The module is rebuilt over
+  the v2 participant record, and the Task 04 participant tests that pin `Student`
+  are replaced by v2 equivalents. No legacy dependency is kept alongside it.
+  **[implementation dependency §27]**
 - Registration endpoints must **not** use a "require participant" guard, because
   the first registration creates the participant.
 - **Operations are ADMIN-only in V1**, matching every current operational route. **[repo]**
@@ -1016,8 +1027,9 @@ Consequences for Academy V1:
   attendance must never make someone "Lab eligible".
 - Replacing Lab's eligibility policy is a **Lab** task (Lab Product
   Specification / Lab V1 membership), not an Academy task.
-- Until Lab is redesigned, the legacy Academy enrollment data it reads must stay
-  intact (another reason `Enrollment`/`AcademyEnrollmentTerm` are DEPRECATE, not REPLACE-and-remove).
+- The legacy Lab eligibility rule and the Academy enrollment data it reads are
+  **retired together** in the clean-slate implementation (Clean-Slate D5, D6).
+  No Academy data is kept intact for the Lab's sake.
 
 ---
 
@@ -1034,8 +1046,10 @@ Consequences for Academy V1:
 - Educational resources attached to events/sessions
 - Academy reporting derived from the above
 - Academy audit trail of its own state transitions
-- Legacy Academy history (Student, Academy enrollments, Academy terms, Academy
-  sessions/attendance, Academy course-fee billing) **as read-mostly legacy**
+
+The legacy Academy tables (Student, Academy enrollments, terms, legacy
+sessions/attendance, course-fee billing) are **not** owned as history. They
+retire (§23).
 
 ### 21.2 Academy does NOT own
 
@@ -1104,7 +1118,7 @@ tested — but it is the **legacy model** that v2 intentionally moves away from.
 |---|---|---|
 | `core/deps.py` | Authentication, `require_role`, `require_any_role`, `get_current_admin` | Reused as-is |
 | `core/academy_access.py` | `require_academy_participant` (resolves legacy `Student` by `user_id`), `ensure_own_student` | Pattern reused; target record changes (§19) |
-| `services/academy_participants.py` | Student ↔ identity resolution/reconciliation (Task 03) | Still needed for legacy history mapping |
+| `services/academy_participants.py` | Student ↔ identity resolution/reconciliation (Task 03) | Retires with `Student` (Clean-Slate D4) |
 | `services/identity.py` | Account provisioning (invite-only, no public signup) | Dependency: account acquisition for public registrants (OQ-1) |
 | `services/academy_lifecycle.py`, `enrollment_activation.py`, `enrollment_guards.py` | Term creation, activation, completion, withdrawal, guards | Paid-programme lifecycle |
 | `services/academy_billing.py`, `course_payment.py` | Course-fee orders, settlement, reconciliation | Paid-programme billing |
@@ -1138,8 +1152,9 @@ the only public write paths are `POST /leads` and `POST /waitlist`. **[repo, aut
 
 `bootstrap_database.py`, `seed_academy_demo.py`, `create_admin.py`,
 `reconcile_academy_*`, `reconcile_student_identities.py`, and PostgreSQL
-verifiers operate on the legacy model. They remain valid for legacy data and
-must not be extended for v2 Academy except where a later task says so.
+verifiers operate on the legacy model. The legacy-specific ones retire in the
+clean-slate implementation. `bootstrap_database.py` and `create_admin.py` are
+retained infrastructure (Legacy Retirement Inventory §9.3).
 
 ### 22.5 Tests (backend `tests/`)
 
@@ -1151,8 +1166,10 @@ Legacy Academy behaviour is pinned by, among others:
 `test_student_identity_boundary.py`, `test_authorization_boundaries.py`,
 `test_leads.py`, `test_admission_appointments.py`, `test_lab_foundation.py`
 (Academy-based Lab eligibility), and the PostgreSQL migration tests.
-These stay untouched; v2 Academy adds new test modules. Removing a legacy test
-is only permissible in the task that deliberately removes the behaviour it pins.
+These are removed together with the legacy behaviour they pin, in the
+clean-slate implementation. Retained infrastructure tests are re-pointed away
+from legacy models and routes, and count-based route assertions are replaced by
+behavioural guarantees (Clean-Slate D11). v2 Academy adds new test modules.
 
 ### 22.6 Frontend (`frontend/src`)
 
@@ -1179,15 +1196,29 @@ This task does not edit those documents (scope); updates are listed as follow-up
 
 ---
 
-## 23. Keep / Modify / Replace / Deprecate / Future
+## 23. Keep / Modify / Replace / Retire / Future
 
-Definitions per the task brief: **KEEP** valid as-is · **MODIFY** survives with
-architectural change · **REPLACE** superseded by the v2 model ·
-**DEPRECATE** stays temporarily for compatibility, no new functionality ·
-**FUTURE** valid later, not Academy V1.
+> **Clean-slate amendment (Task 09).** This section originally classified legacy
+> components as DEPRECATE ("stays temporarily for compatibility") and preserved
+> legacy rows as history. Under the pre-production clean-slate decisions
+> ([WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md),
+> D1–D6), there is **no compatibility period and no historical preservation**
+> for the legacy Academy model. Components previously marked DEPRECATE are now
+> **RETIRE**: they are removed completely in the clean-slate implementation.
+> Git history is the only historical record. The component-level retirement map
+> is [WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md).
 
-> "REPLACE" never means "drop now". No table is removed by this spec; the
-> migration task decides sequencing, data preservation and eventual retirement.
+Definitions:
+
+- **KEEP**: valid as-is.
+- **MODIFY**: survives with architectural change.
+- **REPLACE**: superseded by a v2 concept; the legacy implementation is removed.
+- **RETIRE**: obsolete; removed completely, with no v2 successor needed.
+- **FUTURE**: valid later, not Academy V1.
+
+Nothing is removed *by this specification*. Removal happens in the clean-slate
+implementation tasks, and the migration lineage is reset to a fresh V2 baseline
+(Clean-Slate Decisions D3).
 
 ### 23.1 Classification
 
@@ -1195,34 +1226,33 @@ architectural change · **REPLACE** superseded by the v2 model ·
 |---|---|---|
 | `UserAccount`, `UserRole`, `AccountStatus`, `IdentityRole` | **KEEP** | Canonical identity and roles; no Academy-specific roles added |
 | `core/deps.py` auth/role dependencies | **KEEP** | Reused unchanged |
-| Admin console shell, auth context, API client, admin design system | **KEEP** | v2 Academy admin lives inside it |
-| `Student.user_id` link + `academy_participants` reconciliation service/CLI | **KEEP** | The only mapping from identities to legacy Academy history (BR-12) |
-| Lifecycle/audit-log pattern (`AcademyLifecycleEvent` style: append-only, server actor/time) | **KEEP** (pattern) | Reuse the pattern for v2 Academy audit; not the table |
-| Row-lock serialisation pattern (Lab creation) | **KEEP** (pattern) | Capacity enforcement (BR-21) |
-| UTC instant + IANA display timezone convention (admission appointments) | **KEEP** (pattern) | Session times (BR-18) |
-| `core/academy_access.py` | **MODIFY** | Keep module and ownership pattern; add v2 participant resolution; legacy `Student` resolution kept for legacy endpoints (§19, §27) |
-| Admin dashboard / operations summaries (`admin.py`, `operations.py`) | **MODIFY** | Later sourced from v2 events/sessions/attendance; legacy counts remain while legacy data is live |
-| `Lead` + public `POST /leads` | **MODIFY** | Keep as general CRM/enquiry (Lab, Floor, careers, general). Remove "enquire about Academy" as the primary Academy action; `interested_in=academy` remains a valid enquiry |
+| Admin console shell, auth context, API client, admin design system | **KEEP** | v2 Academy admin lives inside it (after legacy navigation/content is removed) |
+| Lifecycle/audit-log pattern (`AcademyLifecycleEvent` style: append-only, server actor/time) | **KEEP** (pattern only) | Reuse the pattern for v2 Academy audit; the table retires |
+| Row-lock serialisation pattern | **KEEP** (pattern only) | Capacity enforcement (BR-21) |
+| UTC instant + IANA display timezone convention | **KEEP** (pattern only) | Session times (BR-18) |
+| `core/academy_access.py` | **REPLACE** | The domain-access *pattern* stays. The module is rebuilt over the v2 participant record; `Student` resolution retires |
+| Admin dashboard / operations summaries (`admin.py`, `operations.py`) | **REPLACE** | Rebuilt from v2 events/sessions/attendance; legacy counts retire |
+| `Lead` + public `POST /leads` | **MODIFY** (working decision) | Possible neutral CRM enquiry, fully detached from `Student`, Enrollment and `ProductType`; exact shape is open (Clean-Slate D7) |
 | Public enquiry form (Academy variant) | **MODIFY** | Academy CTA becomes "browse / register for events" (frontend task) |
 | Public Academy page + `academyContent.js` + `publicConfig.js` Academy meta | **REPLACE** | Paid 3-month / funded-evaluation positioning contradicts v2; replace with free, event-led Academy (frontend task) |
-| `Cohort` | **REPLACE** → `Event` (for Academy use) · legacy rows **DEPRECATE** | A multi-week programme becomes an Event with sessions. Cohort rows stay for legacy enrollments/terms/sessions. Lab cohorts are a separate, Lab-owned concept — do not reuse `Cohort` for Lab either |
-| `AcademySession` | **REPLACE** → v2 Session · legacy **DEPRECATE** | Parent changes from Cohort to Event; timezone-naive date/time → UTC instant + IANA tz; add delivery details |
-| `Attendance` (legacy table) | **REPLACE** → v2 session attendance · legacy **DEPRECATE** | Keyed to registration instead of enrollment; statuses ATTENDED/PARTIAL/ABSENT |
-| `Student` (as participant anchor) | **DEPRECATE** | Superseded by v2 Academy participant record keyed by `user_id` (§12.2). Row data, `Student.id` FKs and reads preserved |
-| `Enrollment` (Academy product rows) | **DEPRECATE** (for Academy) | Paid-course relationship; not a registration. No new Academy enrollments once v2 Academy launches (OQ-17). Lab rows: Lab spec decides |
-| `AcademyEnrollmentTerm`, `AcademyLifecycleEvent` | **DEPRECATE** | Paid-term access; retained for legacy students and for Lab's legacy eligibility read |
-| `Product` rows of type `ACADEMY`, `ProductType.ACADEMY` | **DEPRECATE** | Academy is free; there is no Academy catalog product in v2 |
-| `BillingOrderPurpose.ACADEMY_COURSE_FEE`, `academy_billing` service/routes, Academy use of `Payment`, `course_payment.py` | **DEPRECATE** | Financial history preserved (immutable finance guards stay); no new Academy charges |
-| Academy consent document types (`ENROLLMENT_AGREEMENT`, `RISK_DISCLOSURE`, `PROGRAMME_POLICIES`) and the per-enrollment consent workflow for Academy | **DEPRECATE** (for Academy) | Signed-PDF verification is disproportionate for free events. Consent infrastructure itself stays (Lab). Lightweight terms acknowledgement is OQ-4 |
-| `academy_lifecycle`, `enrollment_activation`, `enrollment_guards` services & routes | **DEPRECATE** | Serve legacy enrollments until they complete/withdraw |
-| `students.py`, `cohorts.py`, `enrollments.py`, `academy_operations.py`, `academy_lifecycle.py`, `academy_billing.py` routes | **DEPRECATE** | Keep working for legacy data; no new features. `POST /leads/{id}/convert` (→ Student) likewise DEPRECATE for Academy |
-| Admin frontend Students / Cohorts / Enrollments / Sessions / Attendance / student workspace pages | **DEPRECATE** | Replaced by v2 Academy admin screens (§18) in a frontend task |
-| `AdmissionAppointment` | **DEPRECATE** (for Academy) | Counselling-before-admission belongs to the paid model. Retain as CRM tooling if Lab/Floor enquiries still use it (Lab spec decides) |
-| `core/product_operations.py` Academy policy entry | **DEPRECATE** | v2 Academy has no commercial operation; legacy entry protects legacy write paths |
-| `services/lab_eligibility.py`, `/students/{id}/lab-eligibility` | **DEPRECATE** (Lab-owned) | Academy-gated Lab eligibility conflicts with v2; replacement belongs to Lab |
-| Evaluation / Reward models, routes, archive | **DEPRECATE** (already retired/archived) | Not Academy; history only **[v2 §41.8]** |
-| `Subscription` | **DEPRECATE** (already legacy) | Not Academy |
-| `waitlist.py` in-memory router | **DEPRECATE** (not Academy) | Unrelated placeholder; must not be mistaken for Academy event waitlists. Report as debt |
+| `Cohort` | **REPLACE** → `Event` (for Academy use); table **RETIRE** | A multi-week programme becomes an Event with sessions. Lab cohorts are a separate, Lab-owned concept; `Cohort` is not reused for Lab |
+| `AcademySession` | **REPLACE** → v2 Session; table **RETIRE** | Parent becomes Event; UTC instant + IANA tz; delivery details |
+| `Attendance` (legacy table) | **REPLACE** → v2 session attendance; table **RETIRE** | Keyed to registration; statuses ATTENDED/PARTIAL/ABSENT |
+| `Student` (and `student.user_id`, `academy_participants` service, `reconcile_student_identities` CLI) | **RETIRE** | Not a historical anchor (Clean-Slate D4). v2 participant keyed by `user_id` (§12.2) |
+| `Enrollment` | **RETIRE** | Paid-course relationship; not a registration. The Lab use of it retires too (Lab spec §29) |
+| `AcademyEnrollmentTerm`, `AcademyLifecycleEvent` | **RETIRE** | Paid-term access; no v2 equivalent |
+| `Product` / `ProductType.ACADEMY` | **RETIRE** | Academy is free; there is no Academy catalog product in v2 |
+| `BillingOrderPurpose.ACADEMY_COURSE_FEE`, `academy_billing` service/routes, Academy use of `Payment`, `course_payment.py` | **RETIRE** | No Academy charges in v2; no financial history to preserve (pre-production) |
+| Academy consent document types (`ENROLLMENT_AGREEMENT`, `RISK_DISCLOSURE`, `PROGRAMME_POLICIES`) and the per-enrollment consent workflow | **RETIRE** | Disproportionate for free events. Lightweight terms acknowledgement is OQ-4. The document-security pipeline is a retirement candidate (Clean-Slate D9) |
+| `academy_lifecycle`, `enrollment_activation`, `enrollment_guards` services & routes | **RETIRE** | Serve only the legacy paid programme |
+| `students.py`, `cohorts.py`, `enrollments.py`, `academy_operations.py`, `academy_lifecycle.py`, `academy_billing.py` routes; `POST /leads/{id}/convert` | **RETIRE** | Legacy paid programme |
+| Admin frontend Students / Cohorts / Enrollments / Sessions / Attendance / student workspace pages | **RETIRE** | v2 Academy admin screens (§18) are built fresh in a frontend task |
+| `AdmissionAppointment` | **RETIRE** (candidate) | Counselling-before-admission belongs to the paid model; retained only if a V2 requirement asks for scheduling (Clean-Slate D8) |
+| `core/product_operations.py` | **RETIRE** | Product-type write-path policy of the legacy model |
+| `services/lab_eligibility.py`, `/students/{id}/lab-eligibility` | **RETIRE** (Lab-owned) | Academy-gated Lab eligibility conflicts with v2 (Lab spec §24) |
+| Evaluation / Reward models, routes, archive | **RETIRE** | Not Academy **[v2 §41.8]** |
+| `Subscription` | **RETIRE** | Not Academy |
+| `waitlist.py` in-memory router | **RETIRE** | Unrelated placeholder; must not be mistaken for Academy event waitlists |
 | Financial Centre / venue entity | **FUTURE** | V1 uses free-text venue **[v2 §5, §29]** |
 | Session-level registration, session capacity | **FUTURE** | Only if programmes need pick-and-choose sessions |
 | Automatic waitlist promotion, reminders, confirmation emails | **FUTURE** / OQ-5 | Needs notification infrastructure |
@@ -1236,10 +1266,10 @@ architectural change · **REPLACE** superseded by the v2 model ·
 
 | Class | Components |
 |---|---|
-| KEEP | Identity & roles, auth/role dependencies, admin shell, `Student.user_id` link + reconciliation, audit/row-lock/timezone patterns |
-| MODIFY | `academy_access.py`, dashboard/operations summaries, `Lead`/enquiry flow |
-| REPLACE | Public Academy page/content; `Cohort`→Event, `AcademySession`→Session, `Attendance`→session attendance (legacy rows DEPRECATE) |
-| DEPRECATE | `Student` as anchor, Academy `Enrollment`, `AcademyEnrollmentTerm`/lifecycle, Academy `Product`, Academy billing/payment, Academy consent workflow, legacy Academy routes/services/admin pages, admission appointments (for Academy), Academy product-operation policy, Academy-gated Lab eligibility, evaluation/reward, `Subscription`, in-memory waitlist |
+| KEEP | Identity & roles, auth/role dependencies, admin shell, audit/row-lock/timezone patterns |
+| MODIFY | `Lead`/enquiry flow (working decision) |
+| REPLACE | `academy_access.py`, dashboard/operations summaries, public Academy page/content; `Cohort`→Event, `AcademySession`→Session, `Attendance`→session attendance (legacy tables retire) |
+| RETIRE | `Student` (+ `user_id` link and reconciliation), `Enrollment`, `AcademyEnrollmentTerm`/lifecycle, Academy `Product`, Academy billing/payment, Academy consent workflow, legacy Academy routes/services/admin pages, admission appointments (candidate), product-operation policy, Academy-gated Lab eligibility, evaluation/reward, `Subscription`, in-memory waitlist |
 | FUTURE | Venues/Financial Centres, session-level registration, notifications/automation, automated attendance, content library, certificates, host permissions, Academy cohorts/community |
 
 ---
@@ -1297,7 +1327,7 @@ Academy V1 includes exactly:
 
 (Changeable in review without contradicting v2; tagged **[assumption]** inline.)
 
-- New Academy participant record keyed by `user_id`; `Student` becomes legacy history (§12.2) — **also OQ-13 for explicit sign-off**.
+- New Academy participant record keyed by `user_id`; `Student` is retired (§12.2). This is now **settled** by Clean-Slate D4, and OQ-13 is resolved.
 - Registration is event-level; one row per (event, participant); re-activation reuses the row.
 - States: Event DRAFT/PUBLISHED/CANCELLED/COMPLETED; Session SCHEDULED/COMPLETED/CANCELLED; Registration CONFIRMED/WAITLISTED/CANCELLED; Attendance ATTENDED/PARTIAL/ABSENT.
 - No PENDING/approval registration state; no EXCUSED/LATE attendance.
@@ -1325,11 +1355,11 @@ Academy V1 includes exactly:
 | **OQ-10** | Should sessions auto-complete after `ends_at` (reconciliation job) or stay manual? | Operational hygiene; the codebase uses operator-run reconciliation commands, no schedulers. | Manual in V1; optional dry-run/apply command later. |
 | **OQ-11** | Resource files: external links only, or WOLVSTREET-hosted uploads (reusing the private storage/scanning pipeline)? | Storage provider, malware scanning and retention are unresolved production decisions already. | External URLs in V1. |
 | **OQ-12** | Do registrants retain access to REGISTRANTS resources after cancelling / after the event? | Access semantics. | Attended participants keep access; others lose it on cancellation. |
-| **OQ-13** | **Confirm the participant model**: new Academy participant record keyed by `user_id` (recommended) vs. evolving legacy `Student` into the v2 participant. | Most consequential modelling decision; drives the migration task. | New record; `Student` → legacy history (§12.2). |
+| **OQ-13** | **Confirm the participant model**: new Academy participant record keyed by `user_id` (recommended) vs. evolving legacy `Student` into the v2 participant. | Most consequential modelling decision. | **RESOLVED (Task 09, Clean-Slate D4):** new record keyed by `user_id`; `Student` retired completely. The exact schema belongs to the domain-design task. |
 | **OQ-14** | Is a phone number (or city) required for physical events? | Privacy/data minimisation vs. operations. | Optional Academy-owned field, collected only for physical/hybrid events if operations require it. |
 | **OQ-15** | Should hosts/mentors manage their own sessions (roster, attendance, resources)? | Needs host-scoped authorisation in the Academy access module. | Not in V1. |
 | **OQ-16** | Should STAFF (not only ADMIN) operate Academy? | Existing debt: every operational route is ADMIN-only. | Decide with the admin role split; V1 stays ADMIN. |
-| **OQ-17** | **Legacy paid Academy cut-over**: does the paid three-month course (a) stop taking new students when v2 Academy launches, or (b) continue alongside free events as a separately named programme (possibly Lab-adjacent)? Are there live paying students/enrollments, and how are they honoured to completion? | Business, legal and customer-commitment decision; gates DEPRECATE→retire, the Lab spec, and the public copy/legal-content change (which needs compliance sign-off). Option (b) would still keep the paid course **outside** the free Academy event model (no fees on events). | (a): honour all existing enrollments to completion/withdrawal; stop new paid Academy enrollments when v2 Academy launches; migration task designs the freeze. |
+| **OQ-17** | **Legacy paid Academy cut-over**: does the paid three-month course (a) stop taking new students when v2 Academy launches, or (b) continue alongside free events as a separately named programme (possibly Lab-adjacent)? Are there live paying students/enrollments, and how are they honoured to completion? | Business, legal and customer-commitment decision; gates DEPRECATE→retire, the Lab spec, and the public copy/legal-content change (which needs compliance sign-off). Option (b) would still keep the paid course **outside** the free Academy event model (no fees on events). | **RESOLVED (Task 09, Clean-Slate D1/D5):** WOLVSTREET is pre-production, so there are no live paying students or enrollments to honour. The paid course is retired completely; there is no freeze or cut-over period. Public/legal copy replacement still needs product/legal sign-off (Lab LOQ-28). |
 | **OQ-18** | Timezone and locale: Academy is India-first (IST) today. Are events expected across timezones? | Display defaults. | Store UTC + IANA tz per event/session; default `Asia/Kolkata`. |
 | **OQ-19** | Should participants be able to see who else is registered (community) or host names only? | Privacy. | No attendee visibility in V1. |
 | **OQ-20** | Data retention for registrations/attendance of free events. | Privacy/legal; retention is already an open platform decision. | Follow the platform retention decision when made. |
@@ -1340,16 +1370,16 @@ Academy V1 includes exactly:
 
 | # | Dependency | Owner | Blocks |
 |---|---|---|---|
-| D1 | Decision on OQ-13 (participant model) and OQ-17 (legacy cut-over) | Product/human review | Academy domain model, migration strategy |
+| D1 | ~~Decision on OQ-13 and OQ-17~~ — resolved by the Clean-Slate Decisions (Task 09) | — | — |
 | D2 | Account acquisition for public registrants (OQ-1) | Identity domain task | Self-service registration launch (admin-registered flow can proceed) |
-| D3 | Academy access module evolution: v2 participant resolution in `app/core/academy_access.py` while keeping legacy `Student` resolution for legacy routes; keep Task 04 tests green | Academy domain/API task | Participant APIs |
+| D3 | Academy access module rebuilt over the v2 participant record in `app/core/academy_access.py`; legacy `Student` resolution and its tests retire (Clean-Slate D4, D11) | Academy domain/API task | Participant APIs |
 | D4 | **Table/enum naming**: legacy tables `academysession` and `attendance` and enums `AcademySessionStatus`, `AttendanceStatus` already exist. v2 tables/enums need distinct names (e.g. `academy_event`, `academy_event_session`, `academy_registration`, `academy_session_attendance`, `academy_resource`, `academy_participant`) | Academy domain model task | Migrations |
-| D5 | Additive Alembic migration(s) from head `b8d3e6f1a2c5` creating v2 Academy tables; no legacy table changes | Academy implementation task | Everything v2 |
+| D5 | v2 Academy tables are created on the **fresh V2 migration baseline** (Clean-Slate D3), not as additive revisions on the legacy chain from `b8d3e6f1a2c5`. Legacy tables are dropped by the reset | Migration-baseline task, then Academy implementation task | Everything v2 |
 | D6 | Timezone convention (UTC-naive persistence + IANA display tz, as admission appointments) applied to sessions | Academy domain model task | Sessions |
 | D7 | Notification capability (OQ-5) | Platform task | Automatic promotion, reminders |
 | D8 | Legal copy for registration acknowledgement (OQ-4) | Legal/product | Registration acknowledgement field |
 | D9 | Frontend: public Academy pages, participant "My Academy", admin Academy screens | Frontend tasks (Phase 2.4) | User-visible launch |
-| D10 | Lab redesign removing Academy-based eligibility | Lab spec / Lab V1 tasks | Full removal of Academy→Lab legacy coupling |
+| D10 | Removal of the legacy Lab implementation, including Academy-based eligibility (Clean-Slate D6) | Clean-slate implementation task | Full removal of Academy→Lab legacy coupling |
 
 ---
 
@@ -1357,23 +1387,24 @@ Academy V1 includes exactly:
 
 Each is a separate, narrowly scoped task; none is started by this spec.
 
-1. **Human/product review of this spec**, resolving at least OQ-1, OQ-4, OQ-13, OQ-17 (D1).
+1. **Human/product review of this spec**, resolving at least OQ-1 and OQ-4 (OQ-13 and OQ-17 are resolved by the Clean-Slate Decisions).
 2. **WOLVS Lab Product Specification** (v2 §58 step 3) — including Lab's own
    membership/eligibility independent of Academy, and the fate of the current
    Lab enrollment/billing/consent machinery.
 3. **Academy V1 domain model & API design** — tables, constraints, indexes,
    enums (distinct names, D4), service boundaries, endpoint contracts, error
    reason codes, access-module changes (D3), audit trail shape.
-4. **Legacy Academy migration & freeze strategy** — how legacy paid enrollments
-   are honoured and frozen (OQ-17), what "DEPRECATE" means per route, labelling
-   legacy docs, and eventual retirement criteria (no destructive migration).
-5. **Academy V1 backend implementation** — additive migration(s), models,
+4. ~~Legacy Academy migration & freeze strategy~~ — **superseded (Task 09)**.
+   There is no freeze or honouring of legacy enrollments. The legacy Academy is
+   removed by the clean-slate implementation and the migration lineage is reset
+   to a fresh V2 baseline (Clean-Slate Decisions D1, D3, D5).
+5. **Academy V1 backend implementation** — V2 migration(s) on the fresh baseline, models,
    services, public/participant/admin routes, tests for §15 rules and §19
    boundaries (including an explicit "Academy registration does not change Lab
    eligibility or membership" test).
 6. **Identity: public account acquisition** (OQ-1) if confirmed.
 7. **Frontend (Phase 2.4)** — replace the public Academy page, add "My Academy",
-   add admin Academy screens; retire legacy admin pages per step 4.
+   add admin Academy screens. Legacy admin pages are removed by the clean-slate implementation.
 8. **Documentation follow-ups** — mark `architecture/target-architecture.md` as
    superseded by v2; label Academy legacy docs; update Lab docs after the Lab spec.
 

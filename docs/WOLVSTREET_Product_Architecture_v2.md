@@ -1082,6 +1082,13 @@ and not:
 
 > existing code → add features.
 
+> **Engineering note (Phase 2, Task 09 — clarification, not a product-direction
+> change).** WOLVSTREET is pre-production. Existing software that conflicts with
+> this architecture is **not preserved for backward compatibility**. Obsolete
+> legacy business models, data structures and flows may be removed completely,
+> while valid shared infrastructure is retained. See
+> [WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md).
+
 ---
 
 # 43. Backend Domain Direction

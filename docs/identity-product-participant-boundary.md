@@ -5,6 +5,18 @@ Technical note for Phase 2 Task 03. Product intent lives in
 identity itself is described in
 [identity-and-authentication.md](identity-and-authentication.md).
 
+> **Clean-slate amendment (Phase 2, Task 09).** The **rule** below (identity ≠
+> product participation; each product domain owns its participant record keyed
+> by `user_id`; no `ProductMembership`) remains in force. The **`Student`
+> mechanism** this note describes is legacy and is **settled for complete
+> retirement** ([WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md) D4).
+> That covers `student.user_id`, the backfill, `academy_participants`, and
+> `reconcile_student_identities`. WOLVSTREET is pre-production, so `Student` is
+> not a historical anchor, its rows need no preservation, and no v2 participant
+> links to it. The sections "Why `Student` is not deleted or renamed yet" and
+> "Future direction" are superseded as amended below. The rest of this note
+> describes the current code until the clean-slate implementation removes it.
+
 ## Rule
 
 ```text
@@ -120,7 +132,12 @@ Lab-eligibility APIs is a **legacy Academy-domain identifier**, not the
 canonical WOLVSTREET identity identifier (`UserAccount.id`). Those APIs keep
 using it during the transition.
 
-## Why `Student` is not deleted or renamed yet
+## Why `Student` was not deleted in Task 03 (superseded)
+
+> Superseded by the Clean-Slate Decisions (Task 09). These were Task 03's
+> reasons for keeping `Student` at the time. Because WOLVSTREET is pre-production
+> and its rows are test data, they no longer apply. `Student` and every table
+> keyed through it are retired together in the clean-slate implementation.
 
 - Every enrollment and, through it, consent, payment, billing, membership
   period, term, attendance and archived evaluation row references
@@ -135,16 +152,16 @@ using it during the transition.
   that this boundary does not encode or extend; a test asserts linking does
   not change Lab eligibility.
 
-## Future direction
+## Future direction (amended in Task 09)
 
-1. Provision participant identities (invite-only, `create_user(..., roles=[MEMBER])`)
-   and reconcile Academy records against them.
+1. The legacy `Student` mechanism (`student.user_id`, backfill, reconciliation
+   service and CLI) retires completely in the clean-slate implementation. It is
+   not reconciled, migrated, or kept as history.
 2. Academy v2 introduces its own participant/registration records keyed by
-   `user_id`; legacy `Student` becomes a read-mostly history record mapped via
-   `student.user_id`.
-3. Lab V1 introduces a Lab-owned member record keyed by `user_id`, with its
-   own eligibility policy (to be redesigned independently of Academy).
+   `user_id` on the fresh V2 migration baseline, with no link to `Student`.
+3. Lab V1 introduces a Lab-owned member record keyed by `user_id`, with its own
+   admission policy and no Academy input.
 4. Floor and Mind follow the same pattern when built.
-5. Only after all live paths use domain records keyed by identity should
-   `student_id` foreign keys be migrated or `Student` retired, in separate,
-   reviewed migrations.
+5. Identities are provisioned through the identity domain
+   (`create_user(..., roles=[MEMBER])` today; public signup is an open decision,
+   Academy OQ-1).
