@@ -460,9 +460,11 @@ Rules:
 
 V1 default **[assumption; LOQ-8]**:
 
-1. A prospective member enquires (existing public `POST /leads` with
-   `interested_in = lab`) or is otherwise identified. Lead handling and optional
-   admission appointments are CRM, not membership. **[repo]**
+1. A prospective member enquires or is otherwise identified. Enquiry handling
+   is CRM, not membership. (The legacy public `POST /leads` and admission
+   appointments were retired in Task 10; today enquiries arrive through a
+   temporary email fallback, and any future neutral enquiry capability is open,
+   Clean-Slate D7.) **[repo; open]**
 2. An admin admits them by creating a Lab member record for an **existing
    `UserAccount`** (accounts are invite-only today; public self-signup is an
    identity-domain decision shared with Academy OQ-1). Status: `PENDING`.

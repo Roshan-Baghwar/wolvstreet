@@ -44,6 +44,11 @@ python -m app.scripts.bootstrap_database
 
 ## Existing V2 database
 
+This applies only to a database that was provisioned on the V2 lineage (its
+`alembic current` reports a V2 revision such as `67d220efa493`). It is how later
+additive V2 revisions are applied. It is **not** a path for a database holding
+the retired pre-V2 schema — recreate that one as described above.
+
 Keep its current `DATABASE_URL`. From `backend` with the virtualenv activated:
 
 ```powershell
@@ -79,10 +84,11 @@ exists and never creates tables; it creates a `useraccount` identity holding
 the ADMIN role (see [identity-and-authentication.md](identity-and-authentication.md)).
 Start the API normally after creating the admin.
 
-`python -m app.scripts.bootstrap_database` is an optional guarded equivalent of
-`alembic upgrade head` for new databases. It accepts PostgreSQL only, refuses
-any database whose public schema already contains objects, and holds an
-advisory lock so two provisioning runs cannot race.
+`python -m app.scripts.bootstrap_database` is the guarded way to provision a
+new, empty V2 database. It accepts PostgreSQL only, refuses any database whose
+public schema already contains objects (including a retired pre-V2 database,
+which must be recreated), and holds an advisory lock so two provisioning runs
+cannot race.
 
 ## Automated PostgreSQL migration tests
 

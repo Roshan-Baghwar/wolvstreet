@@ -229,10 +229,10 @@ record. The component-level map remains the
 | Billing / payments | `BillingOrder`, `Payment`, `payments`/`gateway`/`subscriptions`/`finance` routes, `POST /webhooks/razorpay`, `core/razorpay_client.py`, the `razorpay` package and `RAZORPAY_*` settings (Clean-Slate D10) |
 | Evaluation / reward | `EvaluationCycle`, `EvaluationAttempt`, `EvaluationRetryPayment`, `Reward`, evaluation/reward/legacy-archive routes, `core/evaluation_policy.py`, `core/legacy_retirement.py` |
 | Document security | `consent_storage`, `document_security`, `pdf_security`, `malware_scanner`, `consent_security_reconciliation`, the `pypdf` package, `CONSENT_*`/`CLAMAV_*` settings, and the staging/production consent-storage startup requirement (Clean-Slate D9; used only by the retired consent workflow) |
-| CRM | `Lead` (typed by the retiring `ProductType` enum, with Student-conversion semantics) and `AdmissionAppointment` with their routes, services, schemas and tests (Clean-Slate D7/D8). A neutral V2 enquiry model may be designed later |
+| CRM | `Lead` (typed by the retiring `ProductType` enum, with Student-conversion semantics) and `AdmissionAppointment` with their routes, services, schemas and tests (Clean-Slate D7/D8). **Legacy Lead: retired.** A future neutral enquiry/Lead capability is **open** (not designed, no schema) |
 | Other | in-memory `/waitlist`, legacy admin dashboard/operations endpoints, 12 legacy reconciliation/verification/seed scripts, `verify_payment_locks`, `backend/pytest_results.txt` |
 | Admin frontend | every legacy admin page, component and API module; the admin console is a neutral shell (Dashboard placeholder, single sidebar entry) until V2 admin screens exist |
-| Public frontend | the enquiry form's submission to `POST /leads`; the enquiry sections now point to the WOLVSTREET mailbox. Public positioning copy is otherwise unchanged (see §6.4) |
+| Public frontend | the enquiry form's submission to `POST /leads`; the enquiry sections now point to the WOLVSTREET mailbox as a **temporary contact fallback, not a V2 Lead implementation**. Public positioning copy is otherwise unchanged (see §6.4) |
 
 ### 6.3 Retained foundation
 
