@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
-from app.models import AdminUser, Enrollment, EvaluationAttempt, EvaluationCycle, EvaluationRetryPayment, Reward, Student
+from app.models import UserAccount, Enrollment, EvaluationAttempt, EvaluationCycle, EvaluationRetryPayment, Reward, Student
 from app.models.enums import EvaluationRetryPaymentStatus
 from app.schemas.legacy_archive import (
     LegacyAttemptArchive, LegacyCycleList, LegacyEvaluationCycleArchive,
@@ -44,7 +44,7 @@ def list_legacy_cycles(
     historical_status: str | None = None, created_from: datetime | None = None,
     created_to: datetime | None = None, limit: int = Query(25, ge=1, le=100),
     offset: int = Query(0, ge=0), session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ):
     query = select(EvaluationCycle).join(Enrollment, Enrollment.id == EvaluationCycle.enrollment_id)
     if student_id: query = query.where(Enrollment.student_id == student_id)
@@ -57,7 +57,7 @@ def list_legacy_cycles(
 
 
 @router.get("/evaluation-cycles/{cycle_id}", response_model=LegacyEvaluationCycleArchive, deprecated=True)
-def get_legacy_cycle(cycle_id: UUID, session: Session = Depends(get_session), _admin: AdminUser = Depends(get_current_admin)):
+def get_legacy_cycle(cycle_id: UUID, session: Session = Depends(get_session), _admin: UserAccount = Depends(get_current_admin)):
     cycle = session.get(EvaluationCycle, cycle_id)
     if cycle is None: raise HTTPException(404, "Legacy evaluation cycle not found.")
     return _cycle_row(session, cycle)
@@ -77,7 +77,7 @@ def list_legacy_rewards(
     student_id: UUID | None = None, enrollment_id: UUID | None = None, historical_status: str | None = None,
     received_from: datetime | None = None, received_to: datetime | None = None,
     limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0),
-    session: Session = Depends(get_session), _admin: AdminUser = Depends(get_current_admin),
+    session: Session = Depends(get_session), _admin: UserAccount = Depends(get_current_admin),
 ):
     query = select(Reward).join(EvaluationCycle, EvaluationCycle.id == Reward.evaluation_cycle_id).join(Enrollment, Enrollment.id == EvaluationCycle.enrollment_id)
     if student_id: query = query.where(Enrollment.student_id == student_id)
@@ -90,7 +90,7 @@ def list_legacy_rewards(
 
 
 @router.get("/rewards/{reward_id}", response_model=LegacyRewardArchive, deprecated=True)
-def get_legacy_reward(reward_id: UUID, session: Session = Depends(get_session), _admin: AdminUser = Depends(get_current_admin)):
+def get_legacy_reward(reward_id: UUID, session: Session = Depends(get_session), _admin: UserAccount = Depends(get_current_admin)):
     reward = session.get(Reward, reward_id)
     if reward is None: raise HTTPException(404, "Legacy reward not found.")
     return _reward_row(session, reward)
@@ -108,7 +108,7 @@ def list_legacy_payments(
     payment_status: EvaluationRetryPaymentStatus | None = Query(None, alias="status"),
     paid_from: datetime | None = None, paid_to: datetime | None = None,
     limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0),
-    session: Session = Depends(get_session), _admin: AdminUser = Depends(get_current_admin),
+    session: Session = Depends(get_session), _admin: UserAccount = Depends(get_current_admin),
 ):
     query = select(EvaluationRetryPayment).join(Enrollment, Enrollment.id == EvaluationRetryPayment.enrollment_id)
     if student_id: query = query.where(Enrollment.student_id == student_id)
@@ -121,7 +121,7 @@ def list_legacy_payments(
 
 
 @router.get("/evaluation-payments/{payment_id}", response_model=LegacyEvaluationPaymentArchive, deprecated=True)
-def get_legacy_payment(payment_id: UUID, session: Session = Depends(get_session), _admin: AdminUser = Depends(get_current_admin)):
+def get_legacy_payment(payment_id: UUID, session: Session = Depends(get_session), _admin: UserAccount = Depends(get_current_admin)):
     payment = session.get(EvaluationRetryPayment, payment_id)
     if payment is None: raise HTTPException(404, "Legacy evaluation payment not found.")
     return _payment_row(session, payment)

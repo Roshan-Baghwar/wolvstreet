@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
-from app.models import AdminUser, Enrollment, Product, Subscription
+from app.models import UserAccount, Enrollment, Product, Subscription
 from app.core.product_operations import ProductOperation, require_operation
 from app.schemas.gateway import PaymentLinkResponse
 from app.schemas.subscription import SubscriptionResponse, SubscriptionStatusUpdateRequest
@@ -27,7 +27,7 @@ def _get_enrollment_or_404(enrollment_id: UUID, session: Session) -> Enrollment:
 def create_subscription(
     enrollment_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Subscription:
     enrollment = _get_enrollment_or_404(enrollment_id, session)
 
@@ -42,7 +42,7 @@ def create_subscription(
 def get_subscription(
     enrollment_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Subscription:
     _get_enrollment_or_404(enrollment_id, session)
     subscription = session.exec(
@@ -58,7 +58,7 @@ def update_subscription_status(
     subscription_id: UUID,
     payload: SubscriptionStatusUpdateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Subscription:
     subscription = session.get(Subscription, subscription_id)
     if subscription is None:
@@ -79,7 +79,7 @@ def update_subscription_status(
 def generate_cycle_payment_link(
     subscription_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> PaymentLinkResponse:
     """Compatibility route; current products use purpose-aware orders."""
     subscription = session.get(Subscription, subscription_id)

@@ -7,7 +7,7 @@ from sqlalchemy import or_
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
-from app.models import AdminUser, Cohort, Enrollment, EvaluationAttempt, EvaluationCycle, EvaluationRetryPayment, Product, Reward, Student
+from app.models import UserAccount, Cohort, Enrollment, EvaluationAttempt, EvaluationCycle, EvaluationRetryPayment, Product, Reward, Student
 from app.models.enums import EnrollmentStatus, EvaluationStatus, ProductType
 from app.schemas.evaluation_lifecycle import AcademyCompletionResponse, EvaluationRegistryResponse, EvaluationRegistryRow
 from app.services.evaluation_lifecycle import academy_today, build_lifecycle, evaluation_lifecycle
@@ -18,7 +18,7 @@ router = APIRouter(tags=["evaluations"])
 
 @router.post("/enrollments/{enrollment_id}/complete", response_model=AcademyCompletionResponse)
 def complete_academy(enrollment_id: UUID, session: Session = Depends(get_session),
-                     _admin: AdminUser = Depends(get_current_admin)):
+                     _admin: UserAccount = Depends(get_current_admin)):
     complete_academy_term(session, enrollment_id, actor_admin_id=_admin.id if _admin else None)
     session.commit()
     return AcademyCompletionResponse(mode="normal", lifecycle=evaluation_lifecycle(session, enrollment_id))
@@ -32,7 +32,7 @@ def evaluation_registry(
     available: bool | None = None, early_completion_eligible: bool | None = None,
     product_id: UUID | None = None, cohort_id: UUID | None = None,
     limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0),
-    session: Session = Depends(get_session), _admin: AdminUser = Depends(get_current_admin),
+    session: Session = Depends(get_session), _admin: UserAccount = Depends(get_current_admin),
 ):
     query = (select(Enrollment, Student, Product, Cohort)
              .join(Student, Student.id == Enrollment.student_id)

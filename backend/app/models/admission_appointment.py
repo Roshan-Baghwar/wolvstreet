@@ -16,7 +16,7 @@ class AdmissionAppointment(SQLModel, table=True):
         ),
         ForeignKeyConstraint(
             ["created_by_admin_id"],
-            ["adminuser.id"],
+            ["useraccount.id"],
             name="fk_admissionappointment_created_by_admin_id_adminuser",
         ),
         ForeignKeyConstraint(

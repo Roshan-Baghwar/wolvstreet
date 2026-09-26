@@ -6,7 +6,7 @@ from sqlalchemy import case, func
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
-from app.models import AdminUser, Enrollment, EnrollmentStatus, Product
+from app.models import UserAccount, Enrollment, EnrollmentStatus, Product
 from app.models import EvaluationCycle, EvaluationRetryPayment
 from app.models.enums import ProductType, BillingCycle
 from app.core.lab_policy import LAB_LAUNCH_PRICE
@@ -24,7 +24,7 @@ router = APIRouter(prefix="/products", tags=["products"])
 def create_product(
     payload: ProductCreateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Product:
     product = Product(
         name=payload.name,
@@ -43,7 +43,7 @@ def create_product(
 @router.get("", response_model=List[ProductResponse])
 def list_products(
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> List[Product]:
     return list(session.exec(select(Product)))
 
@@ -51,7 +51,7 @@ def list_products(
 @router.get("/management/summaries", response_model=List[ProductSummaryResponse])
 def get_product_management_summaries(
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> List[ProductSummaryResponse]:
     counts = {
         product_id: (int(total or 0), int(active or 0))
@@ -77,7 +77,7 @@ def get_product_management_summaries(
 def get_product(
     product_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Product:
     product = session.get(Product, product_id)
     if product is None:
@@ -90,7 +90,7 @@ def update_product(
     product_id: UUID,
     payload: ProductUpdateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Product:
     product = session.get(Product, product_id)
     if product is None:
@@ -128,7 +128,7 @@ def update_product(
 def get_product_summary(
     product_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> ProductSummaryResponse:
     if session.get(Product, product_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found.")

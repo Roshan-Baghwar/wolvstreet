@@ -12,8 +12,9 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models import AdminUser, Enrollment
+from app.models import Enrollment
 from app.models.enums import EnrollmentStatus
+from tests.identity_helpers import admin_account
 
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -41,7 +42,7 @@ def client():
 @pytest.fixture
 def headers():
     with Session(engine) as session:
-        admin = AdminUser(email="products@example.com", hashed_password=hash_password("password"), full_name="Products Admin")
+        admin = admin_account(email="products@example.com", hashed_password=hash_password("password"), full_name="Products Admin")
         session.add(admin); session.commit(); session.refresh(admin)
         return {"Authorization": f"Bearer {create_access_token(str(admin.id))}"}
 

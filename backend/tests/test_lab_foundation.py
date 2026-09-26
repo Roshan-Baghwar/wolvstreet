@@ -18,10 +18,11 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models import AcademyEnrollmentTerm, AdminUser, AdmissionAppointment, Cohort, Enrollment, EvaluationCycle, Lead, Payment, Product, Reward, Student, Subscription
+from app.models import AcademyEnrollmentTerm, AdmissionAppointment, Cohort, Enrollment, EvaluationCycle, Lead, Payment, Product, Reward, Student, Subscription
 from app.models.enums import AcademyTermSource, BillingCycle, EnrollmentStatus, PaymentSource, PaymentStatus, ProductType
 from app.core.time import utc_now_naive
 from app.services.academy_lifecycle import add_calendar_months
+from tests.identity_helpers import admin_account
 
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -49,7 +50,7 @@ def client():
 @pytest.fixture
 def headers():
     with Session(engine) as session:
-        admin = AdminUser(email="lab-admin@example.com", hashed_password=hash_password("password"), full_name="Lab Admin")
+        admin = admin_account(email="lab-admin@example.com", hashed_password=hash_password("password"), full_name="Lab Admin")
         session.add(admin); session.commit(); session.refresh(admin)
         return {"Authorization": f"Bearer {create_access_token(str(admin.id))}"}
 

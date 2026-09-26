@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
-from app.models import AdminUser, Lead, Student
+from app.models import UserAccount, Lead, Student
 from app.schemas.academy import StudentResponse
 from app.models.enums import LeadStatus
 from app.schemas.lead import LeadCreateRequest, LeadResponse, LeadStatusUpdateRequest
@@ -36,7 +36,7 @@ def create_lead(
 @router.get("", response_model=List[LeadResponse])
 def list_leads(
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> List[Lead]:
     query = select(Lead).order_by(Lead.created_at.desc())
     return list(session.exec(query))
@@ -47,7 +47,7 @@ def update_lead_status(
     lead_id: UUID,
     payload: LeadStatusUpdateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Lead:
     lead = session.exec(select(Lead).where(Lead.id == lead_id).with_for_update()).first()
     if lead is None:
@@ -71,7 +71,7 @@ def update_lead_status(
 def convert_lead_to_student(
     lead_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Student:
     lead = session.exec(select(Lead).where(Lead.id == lead_id).with_for_update()).first()
 

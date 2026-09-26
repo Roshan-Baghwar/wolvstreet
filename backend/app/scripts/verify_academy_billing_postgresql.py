@@ -13,7 +13,7 @@ from sqlalchemy.engine import make_url
 from sqlmodel import Session, SQLModel, select
 
 from app.core.config import get_settings
-from app.models import AdminUser, BillingOrder, Cohort, ConsentArtifact, ConsentTemplateVersion, Enrollment, LegalConsent, MembershipPeriod, Payment, Product, Student
+from app.models import UserAccount, BillingOrder, Cohort, ConsentArtifact, ConsentTemplateVersion, Enrollment, LegalConsent, MembershipPeriod, Payment, Product, Student
 from app.models.enums import BillingCycle, ConsentArtifactSecurityStatus, ConsentDocumentType, ConsentStatus, ConsentTemplateStatus, PaymentSource, ProductType
 from app.services.academy_billing import create_academy_order, settle_academy_order
 
@@ -26,7 +26,7 @@ def main() -> None:
     with engine.connect() as connection:
         assert not compare_metadata(MigrationContext.configure(connection), SQLModel.metadata)
     with Session(engine) as session:
-        admin = AdminUser(email=f"academy6b-{uuid4().hex}@example.invalid", hashed_password="x", full_name="Verifier")
+        admin = UserAccount(email=f"academy6b-{uuid4().hex}@example.invalid", hashed_password="x", full_name="Verifier")
         student = Student(full_name="Academy verifier", email=f"{uuid4().hex}@example.invalid", phone="1")
         product = Product(name="Academy", type=ProductType.ACADEMY, price=Decimal("50000"), billing_cycle=BillingCycle.ONE_TIME, duration_months=3)
         cohort = Cohort(name="Verifier", city="Ranchi", start_date=date(2026, 9, 1), end_date=date(2026, 12, 1))

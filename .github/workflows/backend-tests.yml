@@ -89,7 +89,7 @@ jobs:
           pip install pytest==9.1.1
 
       - name: Build empty PostgreSQL databases from migrations
-        run: pytest -q tests/test_postgres_migrations.py
+        run: pytest -q tests/test_postgres_migrations.py tests/test_postgres_identity_migration.py
 
   frontend-checks:
     name: Frontend lint and build

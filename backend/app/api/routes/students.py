@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
-from app.models import AdminUser, Student
+from app.models import UserAccount, Student
 from app.schemas.academy import StudentCreateRequest, StudentResponse
 from app.schemas.lab import LabEligibilityReason, LabEligibilityResponse
 from app.services.lab_eligibility import evaluate_lab_eligibility
@@ -17,7 +17,7 @@ router = APIRouter(prefix="/students", tags=["students"])
 def create_student(
     payload: StudentCreateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Student:
     existing = session.exec(select(Student).where(Student.email == payload.email)).first()
     if existing:
@@ -35,7 +35,7 @@ def create_student(
 @router.get("", response_model=List[StudentResponse])
 def list_students(
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> List[Student]:
     return list(session.exec(select(Student).order_by(Student.created_at.desc())))
 
@@ -44,7 +44,7 @@ def list_students(
 def get_student(
     student_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Student:
     student = session.get(Student, student_id)
     if student is None:
@@ -60,7 +60,7 @@ def get_student(
 def get_lab_eligibility(
     student_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> LabEligibilityResponse:
     result = evaluate_lab_eligibility(session, student_id)
     if result.reason_code == LabEligibilityReason.STUDENT_NOT_FOUND:

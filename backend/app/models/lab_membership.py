@@ -66,7 +66,7 @@ class BillingOrder(SQLModel, table=True):
     provider_link_id: Optional[str] = Field(default=None, unique=True)
     provider_link_url: Optional[str] = None
     reconciliation_reason: Optional[str] = None
-    created_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    created_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="useraccount.id")
     created_at: datetime = Field(default_factory=utc_now_naive)
     updated_at: datetime = Field(default_factory=utc_now_naive)
 

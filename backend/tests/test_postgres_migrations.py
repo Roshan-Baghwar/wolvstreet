@@ -28,6 +28,7 @@ from sqlmodel import Session, SQLModel
 from app import models
 from app.core.security import hash_password
 from app.scripts.bootstrap_database import BACKEND, bootstrap_database, migration_head
+from tests.identity_helpers import admin_account
 
 
 POSTGRES_URL = os.getenv("WOLVS_TEST_POSTGRES_URL", "")
@@ -228,7 +229,7 @@ def test_application_runs_against_the_migrated_database(migrated_url):
             yield session
 
     with Session(engine) as session:
-        session.add(models.AdminUser(
+        session.add(admin_account(
             email="migration-smoke@example.com",
             hashed_password=hash_password("migration-smoke-password"),
             full_name="Migration Smoke",

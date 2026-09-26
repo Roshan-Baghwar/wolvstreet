@@ -14,7 +14,6 @@ from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
 from app.models import (
-    AdminUser,
     BillingOrder,
     Enrollment,
     LegalConsent,
@@ -34,6 +33,7 @@ from app.models.enums import (
     ProductType,
     SubscriptionStatus,
 )
+from tests.identity_helpers import admin_account
 
 
 engine = create_engine(
@@ -65,7 +65,7 @@ def client():
 @pytest.fixture
 def context():
     with Session(engine) as session:
-        admin = AdminUser(
+        admin = admin_account(
             email="lockdown-admin@example.com",
             hashed_password=hash_password("test-password"),
             full_name="Lockdown Admin",

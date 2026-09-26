@@ -7,7 +7,7 @@ from sqlalchemy import case, func, or_
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
-from app.models import AcademySession, AdminUser, Attendance, Cohort, Enrollment
+from app.models import AcademySession, UserAccount, Attendance, Cohort, Enrollment
 from app.models.enums import AcademySessionStatus, EnrollmentStatus
 from app.schemas.operations import (
     AttendanceAggregateState,
@@ -132,7 +132,7 @@ def _now() -> datetime:
 @router.get("/summary", response_model=OperationsSummaryResponse)
 def get_operations_summary(
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> OperationsSummaryResponse:
     local_now = academy_local_now(_now())
     today = local_now.date()
@@ -199,7 +199,7 @@ def list_operations_sessions(
     limit: int = Query(default=25, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> OperationsSessionPageResponse:
     statement, attendance_state_expression = _aggregate_statement()
     conditions = []

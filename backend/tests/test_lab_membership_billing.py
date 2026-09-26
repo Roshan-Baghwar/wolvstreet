@@ -20,7 +20,6 @@ from app.core.security import create_access_token, hash_password
 from app.main import app
 from app.models import (
     AcademyEnrollmentTerm,
-    AdminUser,
     BillingOrder,
     ConsentArtifact,
     ConsentTemplateVersion,
@@ -57,6 +56,7 @@ from app.services.lab_membership import (
 )
 from app.core.time import utc_now_naive
 from app.services.academy_lifecycle import add_calendar_months
+from tests.identity_helpers import admin_account
 
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -84,7 +84,7 @@ def client():
 @pytest.fixture
 def admin():
     with Session(engine) as session:
-        row = AdminUser(email="billing-admin@example.com", hashed_password=hash_password("password"), full_name="Billing Admin")
+        row = admin_account(email="billing-admin@example.com", hashed_password=hash_password("password"), full_name="Billing Admin")
         session.add(row); session.commit(); session.refresh(row)
         return row
 

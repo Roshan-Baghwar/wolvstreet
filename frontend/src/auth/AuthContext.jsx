@@ -1,8 +1,8 @@
 /* oxlint-disable react/only-export-components -- auth provider and hook form one module */
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { getCurrentAdmin, loginAdmin } from '../api/auth'
+import { TOKEN_KEY, hasAdminAccess, signInAdministrator } from './adminSession'
 
-const TOKEN_KEY = 'wolvs_access_token'
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
@@ -29,7 +29,12 @@ export function AuthProvider({ children }) {
     async function validateSession() {
       try {
         const profile = await getCurrentAdmin()
-        if (isCurrent && localStorage.getItem(TOKEN_KEY) === token) setAdmin(profile)
+        if (!isCurrent || localStorage.getItem(TOKEN_KEY) !== token) return
+        if (hasAdminAccess(profile)) setAdmin(profile)
+        else {
+          localStorage.removeItem(TOKEN_KEY)
+          setAdmin(null)
+        }
       } catch (error) {
         if (isCurrent && error.status === 401 && localStorage.getItem(TOKEN_KEY) === token) {
           localStorage.removeItem(TOKEN_KEY)
@@ -48,16 +53,16 @@ export function AuthProvider({ children }) {
   }, [])
 
   async function login(email, password) {
-    const { access_token: accessToken } = await loginAdmin(email, password)
-    localStorage.setItem(TOKEN_KEY, accessToken)
-
     try {
-      const profile = await getCurrentAdmin()
+      const profile = await signInAdministrator(email, password, {
+        login: loginAdmin,
+        fetchProfile: getCurrentAdmin,
+        storage: localStorage,
+      })
       setAdmin(profile)
       setSessionExpired(false)
       return profile
     } catch (error) {
-      localStorage.removeItem(TOKEN_KEY)
       setAdmin(null)
       throw error
     }

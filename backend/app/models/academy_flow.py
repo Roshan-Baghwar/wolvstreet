@@ -86,11 +86,11 @@ class ConsentTemplateVersion(SQLModel, table=True):
     scanner_version: Optional[str] = Field(default=None, max_length=80)
     scanner_signature_version: Optional[str] = Field(default=None, max_length=80)
     security_reason_code: Optional[str] = Field(default=None, max_length=80)
-    created_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    created_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="useraccount.id")
     created_at: datetime = Field(default_factory=utc_now_naive)
-    published_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    published_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="useraccount.id")
     published_at: Optional[datetime] = None
-    retired_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    retired_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="useraccount.id")
     retired_at: Optional[datetime] = None
     is_legacy_placeholder: bool = Field(default=False)
 
@@ -122,8 +122,8 @@ class LegalConsent(SQLModel, table=True):
     template_version_id: Optional[uuid.UUID] = Field(default=None, foreign_key="consenttemplateversion.id", index=True)
     status: ConsentStatus = Field(default=ConsentStatus.PENDING_VERIFICATION, index=True)
     capture_method: ConsentCaptureMethod = Field(default=ConsentCaptureMethod.SIGNED_PDF_UPLOAD)
-    submitted_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
-    verified_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    submitted_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="useraccount.id")
+    verified_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="useraccount.id")
     verified_at: Optional[datetime] = None
     rejection_reason: Optional[str] = None
     updated_at: datetime = Field(default_factory=utc_now_naive)
@@ -166,7 +166,7 @@ class ConsentArtifact(SQLModel, table=True):
     scanner_version: Optional[str] = Field(default=None, max_length=80)
     scanner_signature_version: Optional[str] = Field(default=None, max_length=80)
     security_reason_code: Optional[str] = Field(default=None, max_length=80)
-    uploaded_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    uploaded_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="useraccount.id")
     uploaded_at: datetime = Field(default_factory=utc_now_naive)
     reconciled_at: Optional[datetime] = None
 
@@ -207,7 +207,7 @@ class ConsentAuditEvent(SQLModel, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     consent_id: uuid.UUID = Field(foreign_key="legalconsent.id", index=True)
     event_type: ConsentAuditEventType = Field(index=True)
-    actor_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    actor_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="useraccount.id")
     occurred_at: datetime = Field(default_factory=utc_now_naive, index=True)
     previous_status: Optional[ConsentStatus] = None
     new_status: Optional[ConsentStatus] = None
@@ -228,7 +228,7 @@ class Payment(SQLModel, table=True):
     gateway_payment_id: Optional[str] = None
     consent_warning: bool = Field(default=False)
     paid_at: Optional[datetime] = None
-    recorded_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    recorded_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="useraccount.id")
 
 
 class EvaluationCycle(SQLModel, table=True):

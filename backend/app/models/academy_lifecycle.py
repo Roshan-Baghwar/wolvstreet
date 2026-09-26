@@ -30,8 +30,8 @@ class AcademyEnrollmentTerm(SQLModel, table=True):
     withdrawn_at: Optional[datetime] = None
     completion_reason: Optional[str] = Field(default=None, max_length=500)
     withdrawal_reason: Optional[str] = Field(default=None, max_length=500)
-    withdrawal_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
-    reconciled_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    withdrawal_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="useraccount.id")
+    reconciled_by_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="useraccount.id")
     reconciliation_notes: Optional[str] = Field(default=None, max_length=1000)
     created_at: datetime = Field(default_factory=utc_now_naive)
     updated_at: datetime = Field(default_factory=utc_now_naive)
@@ -47,7 +47,7 @@ class AcademyLifecycleEvent(SQLModel, table=True):
     enrollment_id: uuid.UUID = Field(foreign_key="enrollment.id", index=True)
     term_id: Optional[uuid.UUID] = Field(default=None, foreign_key="academyenrollmentterm.id", index=True)
     event_type: AcademyLifecycleEventType
-    actor_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="adminuser.id")
+    actor_admin_id: Optional[uuid.UUID] = Field(default=None, foreign_key="useraccount.id")
     occurred_at: datetime = Field(default_factory=utc_now_naive)
     previous_status: Optional[EnrollmentStatus] = None
     new_status: Optional[EnrollmentStatus] = None

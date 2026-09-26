@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
 from app.core.time import utc_now_naive
-from app.models import AdmissionAppointment, AdminUser, Lead
+from app.models import AdmissionAppointment, UserAccount, Lead
 from app.models.enums import AppointmentMode, AppointmentStatus
 from app.schemas.admission_appointment import (
     AdmissionAppointmentPageResponse,
@@ -59,7 +59,7 @@ def create_admission_appointment(
     lead_id: UUID,
     payload: AppointmentScheduleRequest,
     session: Session = Depends(get_session),
-    admin: AdminUser = Depends(get_current_admin),
+    admin: UserAccount = Depends(get_current_admin),
 ) -> AdmissionAppointmentResponse:
     appointment = schedule_appointment(
         session, lead_id=lead_id, admin_id=admin.id, payload=payload
@@ -83,7 +83,7 @@ def list_admission_appointments(
     limit: int = Query(default=25, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> AdmissionAppointmentPageResponse:
     conditions = []
     if lead_id is not None:
@@ -137,7 +137,7 @@ def list_admission_appointments(
 def get_admission_appointment(
     appointment_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> AdmissionAppointmentResponse:
     appointment, lead = _appointment_and_lead(session, appointment_id)
     return _response(appointment, lead)
@@ -153,7 +153,7 @@ def list_lead_appointment_history(
     limit: int = Query(default=25, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> AdmissionAppointmentPageResponse:
     lead = session.get(Lead, lead_id)
     if lead is None:
@@ -182,7 +182,7 @@ def update_admission_appointment_status(
     appointment_id: UUID,
     payload: AppointmentStatusUpdateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> AdmissionAppointmentResponse:
     appointment = transition_appointment(
         session, appointment_id=appointment_id, target=payload.status
@@ -201,7 +201,7 @@ def reschedule_admission_appointment(
     appointment_id: UUID,
     payload: AppointmentScheduleRequest,
     session: Session = Depends(get_session),
-    admin: AdminUser = Depends(get_current_admin),
+    admin: UserAccount = Depends(get_current_admin),
 ) -> AdmissionAppointmentResponse:
     replacement = reschedule_appointment(
         session, appointment_id=appointment_id, admin_id=admin.id, payload=payload

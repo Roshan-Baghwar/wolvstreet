@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
-from app.models import AdminUser, Enrollment, Payment
+from app.models import UserAccount, Enrollment, Payment
 from app.schemas.payment import (
     PaymentCreateRequest,
     PaymentResponse,
@@ -43,7 +43,7 @@ def create_payment(
     enrollment_id: UUID,
     payload: PaymentCreateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Payment:
     """
     Compatibility route retained to return stable product-policy errors.
@@ -66,7 +66,7 @@ def create_payment(
 def list_payments(
     enrollment_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> List[Payment]:
     """List all payments associated with an enrollment."""
 
@@ -89,7 +89,7 @@ def update_payment_status(
     payment_id: UUID,
     payload: PaymentStatusUpdateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Payment:
     """
     Compatibility route; trusted settlement belongs to a BillingOrder.

@@ -1,0 +1,416 @@
+"""Unified identity, authentication and role-authorisation behaviour."""
+import importlib
+import pkgutil
+import re
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi import APIRouter, Depends, FastAPI
+from fastapi.testclient import TestClient
+from jose import jwt
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, SQLModel, create_engine, select
+
+from app.core.config import get_settings
+from app.core.deps import get_current_admin, get_current_user, get_session, require_authenticated_user, require_role
+from app.core.security import create_access_token
+from app.main import app
+from app.models import AccountStatus, IdentityRole, UserAccount, UserRole
+from app.services.identity import authenticate, create_user, grant_role, revoke_role
+from tests.identity_helpers import user_account
+
+
+PASSWORD = "correct-horse-battery"
+engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+
+
+def override_get_session():
+    with Session(engine) as session:
+        yield session
+
+
+@pytest.fixture(autouse=True)
+def database():
+    SQLModel.metadata.drop_all(engine)
+    SQLModel.metadata.create_all(engine)
+    app.dependency_overrides[get_session] = override_get_session
+    yield
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+def make_user(email="member@example.com", *roles, status=AccountStatus.ACTIVE) -> uuid.UUID:
+    with Session(engine) as session:
+        user = create_user(session, email=email, password=PASSWORD, full_name="Test Person", roles=roles)
+        user.status = status
+        session.commit()
+        return user.id
+
+
+def login(client, email, password=PASSWORD):
+    return client.post("/api/v1/auth/login", json={"email": email, "password": password})
+
+
+def bearer(client, email) -> dict:
+    response = login(client, email)
+    assert response.status_code == 200, response.text
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+# --- Identity -----------------------------------------------------------------
+
+
+def test_identity_is_created_without_roles_or_product_membership():
+    user_id = make_user("New.Person@Example.com ")
+    with Session(engine) as session:
+        user = session.get(UserAccount, user_id)
+        assert user.email == "new.person@example.com"
+        assert user.status == AccountStatus.ACTIVE
+        assert user.roles == set()
+        assert user.created_at is not None and user.updated_at is not None
+        assert user.hashed_password != PASSWORD and user.hashed_password.startswith("$2")
+    columns = set(UserAccount.__table__.columns.keys())
+    assert columns == {"id", "email", "hashed_password", "full_name", "status", "created_at", "updated_at"}
+
+
+def test_email_is_a_unique_case_insensitive_login_identifier():
+    make_user("person@example.com")
+    with Session(engine) as session:
+        create_user(session, email="PERSON@example.com", password=PASSWORD, full_name="Duplicate")
+        with pytest.raises(IntegrityError):
+            session.commit()
+    with Session(engine) as session:
+        session.add(UserAccount(email="Mixed@Example.com", hashed_password="x", full_name="Bypass"))
+        with pytest.raises(IntegrityError):  # ck_useraccount_email_lowercase
+            session.commit()
+
+
+def test_a_user_may_hold_several_roles_and_roles_are_unique_per_user():
+    user_id = make_user("mentor@example.com", IdentityRole.STAFF, IdentityRole.MENTOR, IdentityRole.STAFF)
+    with Session(engine) as session:
+        user = session.get(UserAccount, user_id)
+        assert user.roles == {IdentityRole.STAFF, IdentityRole.MENTOR}
+        grant_role(session, user, IdentityRole.ADMIN)
+        grant_role(session, user, IdentityRole.ADMIN)
+        revoke_role(session, user, IdentityRole.STAFF)
+        session.commit()
+    with Session(engine) as session:
+        assert session.get(UserAccount, user_id).roles == {IdentityRole.MENTOR, IdentityRole.ADMIN}
+        assert len(session.exec(select(UserRole).where(UserRole.user_id == user_id)).all()) == 2
+        session.add(UserRole(user_id=user_id, role=IdentityRole.ADMIN))
+        with pytest.raises(IntegrityError):
+            session.commit()
+
+
+# --- Authentication -----------------------------------------------------------
+
+
+def test_authenticate_accepts_only_active_matching_credentials():
+    make_user("active@example.com")
+    make_user("disabled@example.com", status=AccountStatus.DISABLED)
+    with Session(engine) as session:
+        assert authenticate(session, " ACTIVE@example.com", PASSWORD).email == "active@example.com"
+        assert authenticate(session, "active@example.com", "wrong-password") is None
+        assert authenticate(session, "missing@example.com", PASSWORD) is None
+        assert authenticate(session, "disabled@example.com", PASSWORD) is None
+
+
+def test_member_can_log_in_and_resolve_their_identity(client):
+    user_id = make_user("member@example.com", IdentityRole.MEMBER)
+    for response in (
+        login(client, "Member@Example.com"),
+        client.post("/api/v1/auth/token", data={"username": "member@example.com", "password": PASSWORD}),
+    ):
+        assert response.status_code == 200
+        assert response.json()["token_type"] == "bearer"
+    me = client.get("/api/v1/auth/me", headers=bearer(client, "member@example.com"))
+    assert me.status_code == 200
+    assert me.json() == {
+        "id": str(user_id), "email": "member@example.com", "full_name": "Test Person",
+        "status": "active", "roles": ["member"],
+    }
+    assert "hashed_password" not in me.text
+
+
+@pytest.mark.parametrize("case", ["wrong_password", "unknown", "disabled"])
+def test_login_failures_are_indistinguishable(client, case):
+    make_user("member@example.com", IdentityRole.MEMBER)
+    make_user("disabled@example.com", IdentityRole.ADMIN, status=AccountStatus.DISABLED)
+    email, password = {
+        "wrong_password": ("member@example.com", "not-the-password"),
+        "unknown": ("nobody@example.com", PASSWORD),
+        "disabled": ("disabled@example.com", PASSWORD),
+    }[case]
+    response = login(client, email, password)
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Incorrect email or password"}
+
+
+def test_token_carries_identity_only(client):
+    user_id = make_user("admin@example.com", IdentityRole.ADMIN)
+    token = login(client, "admin@example.com").json()["access_token"]
+    settings = get_settings()
+    claims = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    assert set(claims) == {"sub", "exp"}
+    assert claims["sub"] == str(user_id)
+
+
+@pytest.mark.parametrize("token_kind", ["missing", "malformed", "expired", "unknown_subject", "non_uuid_subject", "wrong_key"])
+def test_invalid_tokens_are_rejected_with_401(client, token_kind):
+    make_user("member@example.com", IdentityRole.MEMBER)
+    settings = get_settings()
+    past = datetime.now(timezone.utc) - timedelta(minutes=1)
+    token = {
+        "missing": None,
+        "malformed": "not-a-jwt",
+        "expired": jwt.encode({"sub": str(uuid.uuid4()), "exp": past}, settings.JWT_SECRET_KEY, algorithm="HS256"),
+        "unknown_subject": create_access_token(str(uuid.uuid4())),
+        "non_uuid_subject": create_access_token("member@example.com"),
+        "wrong_key": jwt.encode({"sub": str(uuid.uuid4()), "exp": past + timedelta(hours=1)}, "another-secret", algorithm="HS256"),
+    }[token_kind]
+    headers = {} if token is None else {"Authorization": f"Bearer {token}"}
+    response = client.get("/api/v1/auth/me", headers=headers)
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_disabling_an_account_revokes_its_existing_tokens(client):
+    user_id = make_user("admin@example.com", IdentityRole.ADMIN)
+    headers = bearer(client, "admin@example.com")
+    with Session(engine) as session:
+        user = session.get(UserAccount, user_id)
+        user.status = AccountStatus.DISABLED
+        session.commit()
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+    assert client.get("/api/v1/admin/dashboard/summary", headers=headers).status_code == 401
+
+
+# --- Authorisation ------------------------------------------------------------
+
+
+def test_authentication_and_admin_authorisation_are_distinct(client):
+    make_user("member@example.com", IdentityRole.MEMBER)
+    make_user("admin@example.com", IdentityRole.ADMIN)
+    path = "/api/v1/admin/dashboard/summary"
+    assert client.get(path).status_code == 401
+    member = bearer(client, "member@example.com")
+    assert client.get("/api/v1/auth/me", headers=member).status_code == 200
+    denied = client.get(path, headers=member)
+    assert denied.status_code == 403
+    assert denied.json() == {"detail": "You do not have access to this resource."}
+    assert client.get(path, headers=bearer(client, "admin@example.com")).status_code == 200
+
+
+@pytest.mark.parametrize("roles", [(), (IdentityRole.MEMBER,), (IdentityRole.STAFF,), (IdentityRole.MENTOR,),
+                                   (IdentityRole.STAFF, IdentityRole.MENTOR, IdentityRole.MEMBER)])
+def test_non_admin_roles_cannot_use_the_admin_application(client, roles):
+    make_user("person@example.com", *roles)
+    headers = bearer(client, "person@example.com")
+    for path in ("/api/v1/admin/dashboard/summary", "/api/v1/students", "/api/v1/leads", "/api/v1/admin/finance/summary"):
+        assert client.get(path, headers=headers).status_code == 403, path
+
+
+def test_revoking_admin_role_takes_effect_on_the_next_request(client):
+    user_id = make_user("admin@example.com", IdentityRole.ADMIN, IdentityRole.MEMBER)
+    headers = bearer(client, "admin@example.com")
+    assert client.get("/api/v1/students", headers=headers).status_code == 200
+    with Session(engine) as session:
+        revoke_role(session, session.get(UserAccount, user_id), IdentityRole.ADMIN)
+        session.commit()
+    assert client.get("/api/v1/students", headers=headers).status_code == 403
+    assert client.get("/api/v1/auth/me", headers=headers).json()["roles"] == ["member"]
+
+
+def _admin_routes():
+    """(path, route) for every mounted API route that depends on get_current_admin."""
+    import app.api.routes as routes_package
+    from fastapi.routing import APIRoute
+
+    def depends_on_admin(dependant) -> bool:
+        return any(dep.call is get_current_admin or depends_on_admin(dep) for dep in dependant.dependencies)
+
+    found = {}
+    for module_info in pkgutil.iter_modules(routes_package.__path__):
+        module = importlib.import_module(f"{routes_package.__name__}.{module_info.name}")
+        for router in (value for value in vars(module).values() if isinstance(value, APIRouter)):
+            for route in router.routes:
+                if isinstance(route, APIRoute) and depends_on_admin(route.dependant):
+                    found[(route.path, tuple(sorted(route.methods)))] = route
+    return [(get_settings().API_V1_PREFIX + route.path, route) for route in found.values()]
+
+
+def test_every_admin_route_rejects_an_authenticated_member(client):
+    """Guards against any route regressing to 'authenticated == admin'."""
+    make_user("member@example.com", IdentityRole.MEMBER, IdentityRole.STAFF, IdentityRole.MENTOR)
+    headers = bearer(client, "member@example.com")
+    routes = _admin_routes()
+    assert len(routes) > 80
+    for route_path, route in routes:
+        path = re.sub(r"\{[^}]+\}", str(uuid.uuid4()), route_path)
+        for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
+            response = client.request(method, path, headers=headers)
+            assert response.status_code == 403, (method, route.path, response.status_code)
+
+
+def test_role_primitives_compose_for_future_product_apis():
+    probe = FastAPI()
+    router = APIRouter()
+
+    @router.get("/any")
+    def any_user(user: UserAccount = Depends(require_authenticated_user)):
+        return {"email": user.email}
+
+    @router.get("/staff")
+    def staff_only(user: UserAccount = Depends(require_role(IdentityRole.STAFF))):
+        return {"ok": True}
+
+    @router.get("/mentoring")
+    def mentor_or_admin(user: UserAccount = Depends(require_role(IdentityRole.MENTOR, IdentityRole.ADMIN))):
+        return {"ok": True}
+
+    probe.include_router(router)
+    probe.dependency_overrides[get_session] = override_get_session
+    probe_client = TestClient(probe)
+    make_user("member@example.com", IdentityRole.MEMBER)
+    make_user("staff@example.com", IdentityRole.STAFF)
+    make_user("mentor@example.com", IdentityRole.MENTOR)
+    make_user("admin@example.com", IdentityRole.ADMIN)
+    tokens = {name: bearer(TestClient(app), f"{name}@example.com") for name in ("member", "staff", "mentor", "admin")}
+
+    expected = {
+        "/any": {"member": 200, "staff": 200, "mentor": 200, "admin": 200},
+        "/staff": {"member": 403, "staff": 200, "mentor": 403, "admin": 403},
+        "/mentoring": {"member": 403, "staff": 403, "mentor": 200, "admin": 200},
+    }
+    for path, outcomes in expected.items():
+        assert probe_client.get(path).status_code == 401
+        for name, status_code in outcomes.items():
+            assert probe_client.get(path, headers=tokens[name]).status_code == status_code, (path, name)
+    assert require_authenticated_user is get_current_user
+    with pytest.raises(ValueError):
+        require_role()
+
+
+def test_current_user_resolves_identities_with_reserved_email_domains(client):
+    """Stored identities (e.g. verifier accounts at example.invalid) must not 500 on /auth/me."""
+    with Session(engine) as session:  # verifier scripts write such rows directly, bypassing create_user
+        user = user_account(IdentityRole.ADMIN, email="verifier@example.invalid", hashed_password="x", full_name="Verifier")
+        session.add(user)
+        session.commit()
+        user_id = user.id
+    headers = {"Authorization": f"Bearer {create_access_token(str(user_id))}"}
+    me = client.get("/api/v1/auth/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["email"] == "verifier@example.invalid"
+
+
+
+# --- Hardening: status, roles, email, route inventory -------------------------
+
+
+@pytest.mark.parametrize("status", list(AccountStatus))
+def test_only_the_active_status_counts_as_active(status):
+    assert UserAccount(email="x@example.com", hashed_password="x", full_name="X", status=status).is_active is (status == AccountStatus.ACTIVE)
+
+
+def test_status_is_required_at_the_database_level():
+    column = UserAccount.__table__.c.status
+    assert column.nullable is False and column.server_default is None  # no DB-side path to an implicit status
+    assert UserAccount(email="x@example.com", hashed_password="x", full_name="X").status == AccountStatus.ACTIVE
+
+
+def test_disabled_users_are_rejected_by_every_identity_dependency(client):
+    user_id = make_user("staff@example.com", IdentityRole.ADMIN, IdentityRole.STAFF, IdentityRole.MEMBER)
+    token = create_access_token(str(user_id))
+    with Session(engine) as session:
+        session.get(UserAccount, user_id).status = AccountStatus.DISABLED
+        session.commit()
+
+    probe = FastAPI()
+    for path, dependency in (("/user", get_current_user), ("/role", require_role(IdentityRole.STAFF)), ("/admin", get_current_admin)):
+        probe.add_api_route(path, lambda user=Depends(dependency): {"ok": True})
+    probe.dependency_overrides[get_session] = override_get_session
+    probe_client = TestClient(probe)
+    for path in ("/user", "/role", "/admin"):
+        assert probe_client.get(path, headers={"Authorization": f"Bearer {token}"}).status_code == 401, path
+    assert login(client, "staff@example.com").status_code == 401
+
+
+def test_an_identity_may_exist_without_any_role_and_is_not_an_administrator(client):
+    make_user("person@example.com")
+    headers = bearer(client, "person@example.com")
+    me = client.get("/api/v1/auth/me", headers=headers)
+    assert me.status_code == 200 and me.json()["roles"] == []
+    assert client.get("/api/v1/students", headers=headers).status_code == 403
+
+
+def test_member_role_is_granted_only_explicitly():
+    with Session(engine) as session:
+        plain = create_user(session, email="plain@example.com", password=PASSWORD, full_name="Plain")
+        member = create_user(session, email="member@example.com", password=PASSWORD, full_name="Member", roles=[IdentityRole.MEMBER])
+        session.commit()
+        assert plain.roles == set()
+        assert member.roles == {IdentityRole.MEMBER}
+        assert session.exec(select(UserRole).where(UserRole.role == IdentityRole.ADMIN)).all() == []
+
+
+@pytest.mark.parametrize("email", ["not-an-email", "someone@example.invalid", "someone@localhost", ""])
+def test_provisioning_rejects_invalid_or_reserved_email_addresses(email):
+    with Session(engine) as session:
+        with pytest.raises(ValueError):
+            create_user(session, email=email, password=PASSWORD, full_name="Invalid")
+
+
+# Every mounted API route must be ADMIN-guarded unless it is listed here.
+NON_ADMIN_ROUTES = {
+    ("GET", "/auth/me"): "identity",
+    ("POST", "/auth/login"): "public",
+    ("POST", "/auth/token"): "public",
+    ("GET", "/health"): "public",
+    ("GET", "/ready"): "public",
+    ("POST", "/leads"): "public",
+    ("POST", "/waitlist"): "public",
+    ("GET", "/waitlist/count"): "public",
+    ("POST", "/webhooks/razorpay"): "public",  # authenticated by Razorpay signature
+}
+
+
+def test_route_inventory_every_non_public_route_keeps_its_admin_guard():
+    import app.api.routes as routes_package
+    from fastapi.routing import APIRoute
+
+    def depends_on(dependant, call) -> bool:
+        return any(dep.call is call or depends_on(dep, call) for dep in dependant.dependencies)
+
+    admin_routes, other_routes = set(), {}
+    for module_info in pkgutil.iter_modules(routes_package.__path__):
+        module = importlib.import_module(f"{routes_package.__name__}.{module_info.name}")
+        for router in (value for value in vars(module).values() if isinstance(value, APIRouter)):
+            for route in (r for r in router.routes if isinstance(r, APIRoute)):
+                for method in route.methods - {"HEAD", "OPTIONS"}:
+                    key = (method, route.path)
+                    if depends_on(route.dependant, get_current_admin):
+                        admin_routes.add(key)
+                    else:
+                        other_routes[key] = "identity" if depends_on(route.dependant, get_current_user) else "public"
+    assert other_routes == NON_ADMIN_ROUTES
+    assert len(admin_routes) == 114
+
+
+@pytest.mark.parametrize("path", ["/api/v1/auth/login", "/api/v1/auth/token"])
+def test_placeholder_password_hashes_fail_like_any_bad_credential(client, path):
+    """Verifier rows store hashed_password='x'; that must be a 401, not a 500 that reveals the account."""
+    with Session(engine) as session:
+        session.add(user_account(IdentityRole.ADMIN, email="verifier@example.com", hashed_password="x", full_name="Verifier"))
+        session.commit()
+    credentials = {"email": "verifier@example.com", "password": "x"}
+    response = (client.post(path, json=credentials) if path.endswith("login")
+                else client.post(path, data={"username": credentials["email"], "password": "x"}))
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Incorrect email or password"}

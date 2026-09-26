@@ -8,7 +8,7 @@ from sqlalchemy import case, func, or_
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
-from app.models import AdminUser, Cohort, ConsentArtifact, Enrollment, LegalConsent, Payment, Product, Student
+from app.models import UserAccount, Cohort, ConsentArtifact, Enrollment, LegalConsent, Payment, Product, Student
 from app.models.enums import ConsentArtifactSecurityStatus, ConsentStatus, EnrollmentStatus, PaymentStatus
 from app.services.enrollment_guards import lock_enrollment
 from app.models.enums import ProductType, BillingCycle
@@ -41,7 +41,7 @@ def list_enrollment_management(
     product_id: Optional[UUID] = None,
     cohort_id: Optional[UUID] = None,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> List[EnrollmentManagementResponse]:
     query = (
         select(Enrollment, Student, Product, Cohort)
@@ -141,7 +141,7 @@ def list_enrollment_management(
 def create_enrollment(
     payload: EnrollmentCreateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Enrollment:
     student = session.get(Student, payload.student_id)
     if student is None:
@@ -223,7 +223,7 @@ def list_enrollments(
     student_id: Optional[UUID] = None,
     cohort_id: Optional[UUID] = None,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> List[Enrollment]:
     query = select(Enrollment)
 
@@ -242,7 +242,7 @@ def list_enrollments(
 def get_enrollment(
     enrollment_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Enrollment:
     enrollment = session.get(Enrollment, enrollment_id)
 
@@ -259,7 +259,7 @@ def get_enrollment(
 def get_enrollment_readiness(
     enrollment_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ):
     try:
         return enrollment_readiness(session, enrollment_id)
@@ -275,7 +275,7 @@ def update_enrollment_status(
     enrollment_id: UUID,
     payload: EnrollmentStatusUpdateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Enrollment:
     enrollment = session.get(Enrollment, enrollment_id)
 

@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
 from app.models import (
-    AdminUser,
+    UserAccount,
     Enrollment,
     EvaluationAttempt,
     EvaluationCycle,
@@ -49,7 +49,7 @@ def _commit(session):
 
 @router.get("/enrollments/{enrollment_id}/evaluation-lifecycle", response_model=EvaluationLifecycle, deprecated=True)
 def read_evaluation_lifecycle(enrollment_id: UUID, session: Session = Depends(get_session),
-                              _admin: AdminUser = Depends(get_current_admin)):
+                              _admin: UserAccount = Depends(get_current_admin)):
     return evaluation_lifecycle(session, enrollment_id)
 
 
@@ -57,7 +57,7 @@ def read_evaluation_lifecycle(enrollment_id: UUID, session: Session = Depends(ge
              response_model=EvaluationRetryPaymentResponse, status_code=201)
 def create_opportunity_payment(enrollment_id: UUID, opportunity_number: int,
                                session: Session = Depends(get_session),
-                               _admin: AdminUser = Depends(get_current_admin)):
+                               _admin: UserAccount = Depends(get_current_admin)):
     return _create_payment(enrollment_id, opportunity_number, session)
 
 
@@ -78,7 +78,7 @@ def _create_payment(enrollment_id, number, session, retry_of_cycle_id=None):
              response_model=EvaluationCycleResponse, status_code=201)
 def create_opportunity_cycle(enrollment_id: UUID, opportunity_number: int,
                              session: Session = Depends(get_session),
-                             _admin: AdminUser = Depends(get_current_admin)):
+                             _admin: UserAccount = Depends(get_current_admin)):
     return _create_cycle(enrollment_id, opportunity_number, session)
 
 
@@ -225,7 +225,7 @@ def create_evaluation_cycle(
     enrollment_id: UUID,
     payload: EvaluationCycleCreateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> EvaluationCycle:
     retired(LegacyRetirementCode.EVALUATION)
     _get_enrollment_or_404(enrollment_id, session)
@@ -255,7 +255,7 @@ def create_evaluation_cycle(
 def list_evaluation_cycles(
     enrollment_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> List[EvaluationCycle]:
     _get_enrollment_or_404(
         enrollment_id,
@@ -289,7 +289,7 @@ def create_evaluation_attempt(
     cycle_id: UUID,
     payload: EvaluationAttemptCreateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> EvaluationAttempt:
     retired(LegacyRetirementCode.EVALUATION)
     cycle = _get_cycle_or_404(
@@ -407,7 +407,7 @@ def create_evaluation_attempt(
 def list_evaluation_attempts(
     cycle_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> List[EvaluationAttempt]:
     _get_cycle_or_404(
         cycle_id,
@@ -435,7 +435,7 @@ def update_evaluation_attempt_status(
     attempt_id: UUID,
     payload: EvaluationAttemptStatusUpdateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> EvaluationAttempt:
     retired(LegacyRetirementCode.EVALUATION)
     existing = session.get(EvaluationAttempt, attempt_id)
@@ -501,7 +501,7 @@ def update_evaluation_attempt_status(
 def create_evaluation_retry_payment(
     cycle_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> EvaluationRetryPayment:
     retired(LegacyRetirementCode.PAYMENT)
     """Deprecated wrapper: next milestone after a known failed milestone."""
@@ -523,7 +523,7 @@ def update_evaluation_retry_payment_status(
     payment_id: UUID,
     payload: EvaluationRetryPaymentStatusUpdateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> EvaluationRetryPayment:
     retired(LegacyRetirementCode.PAYMENT)
     existing = session.get(EvaluationRetryPayment, payment_id)

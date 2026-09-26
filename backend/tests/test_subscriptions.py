@@ -16,9 +16,10 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models import AdminUser, Enrollment, Product, Student, Subscription
+from app.models import Enrollment, Product, Student, Subscription
 from app.models.enums import BillingCycle, ProductType, SubscriptionStatus
 from app.services.subscription import add_one_month, advance_subscription_if_recurring
+from tests.identity_helpers import admin_account
 
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -46,7 +47,7 @@ def client():
 @pytest.fixture
 def headers():
     with Session(engine) as session:
-        admin = AdminUser(
+        admin = admin_account(
             email=f"{uuid4().hex}@example.com",
             hashed_password=hash_password("password"),
             full_name="Subscription Archive Admin",

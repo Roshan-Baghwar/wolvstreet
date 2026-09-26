@@ -7,7 +7,7 @@ from sqlalchemy import func, update
 
 from app.core.deps import get_current_admin, get_session
 from app.models import (
-    AdminUser,
+    UserAccount,
     EvaluationAttempt,
     EvaluationCycle,
     Reward,
@@ -33,7 +33,7 @@ def create_reward(
     cycle_id: UUID,
     payload: RewardCreateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Reward:
     retired(LegacyRetirementCode.REWARD)
     cycle = session.get(EvaluationCycle, cycle_id)
@@ -125,7 +125,7 @@ def create_reward(
 def get_reward(
     cycle_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Reward:
     reward = session.exec(
         select(Reward).where(
@@ -150,7 +150,7 @@ def disburse_reward(
     reward_id: UUID,
     payload: RewardDisburseRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Reward:
     retired(LegacyRetirementCode.REWARD)
     existing = session.get(Reward, reward_id)

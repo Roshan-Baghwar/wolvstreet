@@ -10,7 +10,7 @@ from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
 from app.models import (
-    AdminUser, BillingOrder, Enrollment, EvaluationCycle, EvaluationRetryPayment, Payment,
+    UserAccount, BillingOrder, Enrollment, EvaluationCycle, EvaluationRetryPayment, Payment,
     Product, Reward, Student, Subscription,
 )
 from app.models.enums import (
@@ -57,7 +57,7 @@ def _category(order: BillingOrder | None, product: Product) -> str:
 @router.get("/summary", response_model=FinanceSummaryResponse)
 def get_finance_summary(
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> FinanceSummaryResponse:
     now = datetime.now(timezone.utc)
     month_start, next_month_start = _month_bounds(now)
@@ -131,7 +131,7 @@ def list_finance_payments(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> FinancePaymentsResponse:
     conditions = []
     if search and (term := search.strip()):
@@ -199,7 +199,7 @@ def list_finance_collections(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> FinanceCollectionsResponse:
     rows: list[FinanceCollectionRow] = []
     payment_rows = session.exec(
@@ -263,7 +263,7 @@ def list_finance_subscriptions(
     due_within_days: Optional[int] = Query(default=None, ge=0, le=365),
     billing_date_passed: Optional[bool] = None,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> list[FinanceSubscriptionRow]:
     ranked_payments = (
         select(
@@ -342,7 +342,7 @@ def list_finance_rewards(
     disbursed_from: Optional[date] = None,
     disbursed_to: Optional[date] = None,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> list[FinanceRewardRow]:
     conditions = []
     if search and (term := search.strip()):

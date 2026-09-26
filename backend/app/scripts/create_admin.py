@@ -1,4 +1,4 @@
-"""Create an admin account. Run manually, once, from the server / your machine:
+"""Create an administrator identity (a UserAccount holding the ADMIN role). Run manually, once, from the server / your machine:
 
     python -m app.scripts.create_admin
 
@@ -12,18 +12,18 @@ from pydantic import EmailStr, TypeAdapter, ValidationError
 
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, create_engine, select
+from sqlmodel import Session, create_engine
 
 from app.core.config import get_settings
-from app.core.security import hash_password
-from app.models import AdminUser
+from app.models import IdentityRole
+from app.services.identity import create_user, find_user_by_email
 
 settings = get_settings()
 
 
 def main() -> None:
     engine = create_engine(settings.DATABASE_URL)
-    if not inspect(engine).has_table("alembic_version") or not inspect(engine).has_table("adminuser"):
+    if not inspect(engine).has_table("alembic_version") or not inspect(engine).has_table("userrole"):
         raise RuntimeError("Provision the database first; see docs/academy-database-provisioning.md.")
 
     email = input("Admin email: ").strip().lower()
@@ -47,12 +47,11 @@ def main() -> None:
         raise SystemExit("Production admin passwords require at least 12 characters.")
 
     with Session(engine) as session:
-        existing = session.exec(select(AdminUser).where(AdminUser.email == email)).first()
-        if existing:
-            raise SystemExit("An admin with that email already exists. Aborting.")
+        # An existing identity is never silently promoted to administrator.
+        if find_user_by_email(session, email):
+            raise SystemExit("An account with that email already exists. Aborting.")
 
-        admin = AdminUser(email=email, full_name=full_name, hashed_password=hash_password(password))
-        session.add(admin)
+        create_user(session, email=email, password=password, full_name=full_name, roles=[IdentityRole.ADMIN])
         try:
             session.commit()
         except IntegrityError:

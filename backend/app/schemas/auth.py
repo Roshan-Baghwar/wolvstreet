@@ -1,4 +1,8 @@
+from uuid import UUID
+
 from pydantic import BaseModel, EmailStr
+
+from app.models.enums import AccountStatus, IdentityRole
 
 
 class LoginRequest(BaseModel):
@@ -11,6 +15,9 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
 
 
-class AdminProfileResponse(BaseModel):
-    email: EmailStr
+class CurrentUserResponse(BaseModel):
+    id: UUID
+    email: str  # stored identity is authoritative; not re-validated on output
     full_name: str
+    status: AccountStatus
+    roles: list[IdentityRole]
