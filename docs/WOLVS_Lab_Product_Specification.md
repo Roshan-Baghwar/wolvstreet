@@ -16,6 +16,18 @@
 > billing redesign and the legacy migration are separate follow-up tasks
 > (§33). Nothing in this document changes production behaviour.
 
+> **Clean-slate amendment (Phase 2, Task 09).** WOLVSTREET is pre-production and
+> V2 is authoritative. Per
+> [WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md),
+> the legacy Lab implementation is **retired completely**, together with any
+> dependency on `Student`/Academy `Enrollment`. That covers Lab-as-`Enrollment`,
+> Academy-based eligibility, `Subscription`, the legacy billing activation flow,
+> funded-provider framing and evaluation/reward. Nothing is migrated,
+> re-anchored or preserved for compatibility. The V2 Lab product behaviour in
+> §2–§28 and §30–§31 is unchanged. Where §6, §24, §28, §29, §31 and §33
+> originally described preserving or re-anchoring legacy code or rows, the
+> amended wording applies.
+
 ### How to read decision labels
 
 Same convention as the Academy specification:
@@ -42,8 +54,8 @@ Business rules are numbered **LB-n** (§28). Open questions are numbered **LOQ-n
 3. Define V1 narrowly: membership, onboarding, diagnostic, development profile,
    curriculum, practice, assignments, journal, calendar, cohorts, instructor
    feedback and milestones. **[v2 §25, §45]**
-4. Map every existing Lab-related component to KEEP / MODIFY / REPLACE /
-   DEPRECATE / MIGRATE-HISTORICAL / FUTURE (§29), including the legacy
+4. Map every existing Lab-related component (§29, amended in Task 09 to
+   KEEP / REPLACE / RETIRE / FUTURE under the clean-slate decisions), including the legacy
    Academy-based eligibility rule.
 
 ---
@@ -220,15 +232,26 @@ participation table. Lab owns its own membership lifecycle. **[repo]**
 **Current conflict:** the legacy implementation hard-codes the price in a
 database check constraint (`ck_billingorder_purpose_amount`: Lab orders must
 equal `4999.00`), in `core/lab_policy.py`, in product/enrollment validation, and
-in the frontend. This spec requires that to change in the Lab billing redesign
-(§29, §32 C3). Existing financial rows are never rewritten.
+in the frontend. That legacy implementation is retired (§29, §32 C3). Its rows
+are development/test data and are not preserved (Clean-Slate D1).
 
-What *is* kept from the legacy billing design (it is good and tested): trusted,
-purpose-aware billing orders; exact-decimal amounts; one settlement per order;
-idempotent webhook handling; immutable half-open paid entitlement periods
-`[starts_at, ends_at)`; calendar-month clamping; early renewal from the paid
-end; no back-filling of unpaid gaps; cancellation at period end without refund;
-dry-run/apply reconciliation. **[repo]** Tax/GST, invoices, refunds and
+The V2 Lab billing design **requires these behaviours**, which the legacy design
+demonstrated well:
+
+- trusted, purpose-aware billing orders;
+- exact-decimal amounts;
+- one settlement per order;
+- idempotent webhook handling;
+- immutable half-open paid entitlement periods `[starts_at, ends_at)`;
+- calendar-month clamping;
+- early renewal from the paid end;
+- no back-filling of unpaid gaps;
+- cancellation at period end without refund;
+- dry-run/apply reconciliation.
+
+They are rebuilt in the V2 Lab domain. The legacy code and tables are not
+reused (Clean-Slate D6), and the payment provider is chosen after the billing
+model (Clean-Slate D10). **[v2 requirement; repo evidence]** Tax/GST, invoices, refunds and
 automatic recurring charges remain unresolved (LOQ-1). **[repo; open]**
 
 ---
@@ -1236,20 +1259,22 @@ It is called by:
   after a verified payment** (the payment is recorded with a reconciliation
   reason instead).
 
-Required future direction (Lab implementation task, not this task):
+Required direction (amended in Task 09 under Clean-Slate D6):
 
-1. Introduce the Lab member record keyed by `user_id` and a Lab-owned admission
-   policy with **no Academy input**.
-2. Remove the eligibility call from Lab billing/settlement so a paid order
-   depends only on Lab membership state and agreement acceptance.
-3. Freeze legacy Lab enrollment creation; retire the `lab-eligibility` route
-   after its consumers (admin student workspace) move to the Lab member screens.
-4. Replace `test_lab_foundation.py`'s Academy-eligibility tests with tests that
-   pin **independence** (e.g. "an identity with no Academy records can become an
-   active Lab member"; "Academy completion does not create or change Lab
-   membership").
-5. Keep the legacy Academy data intact until then (the Academy spec already
-   depends on this).
+1. **Retire** the legacy Lab implementation and every coupling site (Legacy
+   Retirement Inventory §6.2) in the clean-slate implementation. This covers
+   `lab_eligibility.py`, the `lab-eligibility` route, the Lab enrollment branch,
+   and the eligibility calls in billing/settlement and in the Academy lifecycle
+   projection. Nothing is frozen, refactored or kept for compatibility.
+2. Build the V2 Lab member record keyed by `user_id` and a Lab-owned admission
+   policy with **no Academy input**, fresh from this specification.
+3. A V2 paid order depends only on Lab membership state and agreement acceptance.
+4. Retire `test_lab_foundation.py` with the behaviour it pins. The V2 Lab adds
+   tests that pin **independence** (e.g. "an identity with no Academy records can
+   become an active Lab member"; "Academy completion does not create or change
+   Lab membership").
+5. No legacy Academy data is kept intact for the Lab. The legacy Academy and the
+   legacy Lab retire together (Clean-Slate D5, D6).
 
 ---
 
@@ -1291,7 +1316,7 @@ must not collide with legacy names (`cohort`, `subscription`,
 | **LabMember** | "This identity is a Lab member"; anchor for all Lab data | Lab; unique `user_id` | §9.3 | 1:1 UserAccount; 1:N everything below | V1 |
 | **Membership event log** | Append-only transitions | Lab | append-only | N:1 LabMember | V1 |
 | **Entitlement period** | Time-bounded right to Lab | Lab (commercial sub-domain) | immutable | N:1 LabMember; optional 1:1 billing order | V1 |
-| **Lab billing order / payment** | Commercial obligation and settlement | Lab commercial sub-domain | legacy pattern, re-anchored | → entitlement period | V1 (redesign task) |
+| **Lab billing order / payment** | Commercial obligation and settlement | Lab commercial sub-domain | built fresh (legacy retired) | → entitlement period | V1 (redesign task) |
 | **Agreement acceptance** | Versioned agreement/risk acknowledgement | Lab (+ consent infrastructure) | per version | N:1 LabMember | V1 (mechanism LOQ-2) |
 | **Onboarding** | Starting context | Lab; 1 per member | §10.2 | 1:1 LabMember | V1 |
 | **Diagnostic form (version)** | Baseline instrument content | Lab content | draft/published/retired; immutable once used | 1:N items | V1 |
@@ -1445,7 +1470,7 @@ Numbered for reference by the design task and future tests.
 ### Historical records
 
 - **LB-58** Lab records are never hard-deleted by ordinary operations (the only member-initiated exception is journal deletion per LOQ-12). **[P8]**
-- **LB-59** Legacy Lab financial rows (billing orders, payments, periods, subscriptions) are never rewritten by the migration; re-anchoring is additive. **[repo]**
+- **LB-59** V2 Lab financial records (billing orders, payments, entitlement periods) are append-oriented and never rewritten by ordinary operations. Legacy Lab financial rows are development/test data and are **not** preserved or re-anchored; they retire with the legacy model (Clean-Slate D1, D6). *(Amended in Task 09.)* **[assumption]**
 
 ### Future boundaries
 
@@ -1456,100 +1481,113 @@ Numbered for reference by the design task and future tests.
 
 ## 29. Legacy Implementation Mapping
 
+> **Clean-slate amendment (Task 09).** This section originally re-anchored and
+> preserved parts of the legacy Lab: MODIFY for its billing core, and
+> MIGRATE/HISTORICAL for Lab enrollments, subscriptions and financial rows.
+> Under the pre-production clean-slate decisions
+> ([WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md),
+> D1–D3, D6), the legacy Lab implementation is **retired completely**. There are
+> no live members or payments to migrate, no legacy row is preserved, and nothing
+> is re-anchored. The V2 Lab is built fresh from this specification on the fresh
+> V2 migration baseline. The component-level retirement map is
+> [WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md) §5–§6.
+
 Inspected on `dev` at `44c25ee`. The current Lab implementation is a **paid
 monthly "funded-trader preparation / payout-readiness" membership for current
-Academy students and graduates**, modelled as an `Enrollment` of a legacy
+Academy students and graduates**. It is modelled as an `Enrollment` of a legacy
 `Student` in a `LAB` `Product`, gated by Academy enrollment status, with signed
-Lab consent PDFs and a well-built billing core (`BillingOrder` → `Payment` →
-`MembershipPeriod`, `Subscription` as the period container). It is legacy
-evidence to be mapped, not the target architecture. **[v2 §42]**
+Lab consent PDFs and a billing core (`BillingOrder` → `Payment` →
+`MembershipPeriod`, with `Subscription` as the period container). It is legacy
+evidence, not the target architecture. **[v2 §42]**
 
-Classes: **KEEP** valid as-is · **MODIFY** survives with change ·
-**REPLACE** superseded by a v2 Lab concept · **DEPRECATE** stays temporarily,
-no new functionality · **MIGRATE/HISTORICAL** existing rows preserved as
-history and/or migrated to the new anchor · **FUTURE** later phase.
-No table is removed by this spec.
+Classes:
+
+- **KEEP**: valid infrastructure.
+- **REPLACE**: superseded by a V2 Lab concept; the legacy code/table is removed
+  and the V2 concept is built fresh.
+- **RETIRE**: removed completely.
+- **FUTURE**: later phase.
+
+Where the legacy billing core embodied good *behaviours*, those behaviours are
+already specified as V2 requirements (§6, §9). They are rebuilt, not carried as
+code.
 
 ### 29.1 Models and schema
 
 | Component | Today | Class | Direction |
 |---|---|---|---|
 | `UserAccount`, `UserRole`, `IdentityRole` (`MENTOR` etc.) | Canonical identity and roles | **KEEP** | Lab keys on `user_id`; uses `MENTOR`/`ADMIN`; no new role |
-| `Student` (as Lab anchor) | Lab enrollments hang off Academy-domain `Student` | **REPLACE** (as Lab anchor) | New Lab member record keyed by `user_id`. `Student` remains Academy legacy history |
-| `Enrollment` rows of `ProductType.LAB` | The Lab relationship (PENDING/ACTIVE/COMPLETED/WITHDRAWN) | **MIGRATE/HISTORICAL** | Map to Lab member via `Student.user_id` where resolved; unresolved rows need identity reconciliation first; no new Lab enrollments after Lab V1 |
-| `Product` row type `LAB` + fixed-price validation | Catalog anchor enforcing ₹4,999/monthly | **DEPRECATE** (as membership anchor) | Price becomes Lab commercial configuration snapshotted on orders |
-| `ProductType.LAB` enum value | Product type, and `Lead.interested_in` | **KEEP** (for leads/legacy) | Not used to decide membership |
-| `BillingOrder` (Lab purposes `LAB_INITIAL_MEMBERSHIP`, `LAB_MEMBERSHIP_RENEWAL`) | Trusted, purpose-aware order keyed to `enrollment_id` | **MODIFY** | Keep design; re-anchor to Lab member; **drop reliance on `ck_billingorder_purpose_amount` (= 4999.00)** in a new additive migration; historical rows preserved |
-| `Payment` | Settlement record keyed to `enrollment_id` | **MODIFY** | Re-anchor for new Lab payments; history preserved |
-| `MembershipPeriod` | Immutable half-open paid interval keyed to `subscription_id` | **MODIFY** (concept KEEP) | Becomes/informs the entitlement period keyed to Lab member (§9.2) |
-| `Subscription` (Lab usage) | Period container + `cancel_at_period_end` + reconciled status; docstring calls it "preserved legacy" | **REPLACE** → Lab member lifecycle; rows **MIGRATE/HISTORICAL** | Cancellation flag and status move to the Lab member record |
-| `LegalConsent` / `ConsentTemplateVersion` / artifacts for `LAB_MEMBERSHIP_AGREEMENT`, `LAB_RISK_ACKNOWLEDGEMENT` | Signed-PDF, admin-verified consent per enrollment | **MODIFY** | Re-anchor to Lab member; mechanism LOQ-2; risk acknowledgement text rewritten (§32 C5); existing records historical |
-| Consent template storage `storage/consents/templates/lab_risk_acknowledgement/` | Published template artifacts | **MIGRATE/HISTORICAL** | New version needed with v2 wording |
-| `EvaluationCycle`, `EvaluationAttempt`, `EvaluationRetryPayment`, `Reward` | Retired, archived, DB-frozen on PostgreSQL | **MIGRATE/HISTORICAL** (already) | Never part of Lab; no Lab concept (milestone, diagnostic) derives from or resembles them |
-| Legacy `Cohort` | Academy training batch | **DEPRECATE** (not for Lab) | Lab cohorts are a new Lab-owned concept |
-| `Lead` (`interested_in = lab`), public `POST /leads` | Enquiry-only Lab "Apply" | **KEEP** | CRM only; creates no member |
-| `AdmissionAppointment` | Admin-scheduled counselling for leads | **KEEP** (optional CRM) | May support Lab enquiries; never a membership prerequisite (answers Academy spec §23 "Lab spec decides") |
-| Alembic `4a9f2c7d8e31_add_lab_product_type`, `8b6e1d4f2a90_add_lab_membership_billing` | Applied history | **KEEP** | Never edited; new Lab migrations are additive from head |
+| `Student` (as Lab anchor) | Lab enrollments hang off Academy-domain `Student` | **RETIRE** | `Student` is retired entirely (Clean-Slate D4). The Lab member record is keyed by `user_id` |
+| `Enrollment` rows of `ProductType.LAB` | The Lab relationship (PENDING/ACTIVE/COMPLETED/WITHDRAWN) | **RETIRE** | Development/test data only; nothing is migrated |
+| `Product` row type `LAB` + fixed-price validation | Catalog anchor enforcing ₹4,999/monthly | **RETIRE** | Price becomes Lab commercial configuration snapshotted on orders (§6) |
+| `ProductType.LAB` enum value | Product type, and `Lead.interested_in` | **RETIRE** | Any future Lead gets its own interest vocabulary (Clean-Slate D7) |
+| `BillingOrder` (Lab purposes), `ck_billingorder_purpose_amount` (= 4999.00) and billing triggers | Purpose-aware order keyed to `enrollment_id` | **REPLACE** | Lab-owned billing order keyed to the Lab member, with a price snapshot and no hard-coded amount; designed with LOQ-1 |
+| `Payment` | Settlement record keyed to `enrollment_id` | **REPLACE** | Lab-owned settlement record; designed with LOQ-1 |
+| `MembershipPeriod` | Immutable half-open paid interval keyed to `subscription_id` | **REPLACE** | Lab entitlement period keyed to the Lab member (§9.2) |
+| `Subscription` (Lab usage) | Period container + `cancel_at_period_end` + reconciled status | **RETIRE** | Cancellation flag and status belong to the Lab member record (§9) |
+| `LegalConsent` / `ConsentTemplateVersion` / artifacts for `LAB_MEMBERSHIP_AGREEMENT`, `LAB_RISK_ACKNOWLEDGEMENT` | Signed-PDF, admin-verified consent per enrollment | **RETIRE** | Lab agreement acceptance is designed fresh (LOQ-2). The document-security pipeline is a retirement candidate (Clean-Slate D9) |
+| Consent template storage `storage/consents/templates/lab_risk_acknowledgement/` | Local published template artifact | **RETIRE** | Local dev data; the v2 agreement text is written fresh (§32 C5) |
+| `EvaluationCycle`, `EvaluationAttempt`, `EvaluationRetryPayment`, `Reward` | Retired, archived, DB-frozen on PostgreSQL | **RETIRE** | Never part of Lab; no Lab concept (milestone, diagnostic) derives from or resembles them |
+| Legacy `Cohort` | Academy training batch | **RETIRE** | Lab cohorts are a new Lab-owned concept |
+| `Lead` (`interested_in = lab`), public `POST /leads` | Enquiry-only Lab "Apply" | Working decision (Clean-Slate D7) | A neutral CRM enquiry may remain, detached from `Student`/Enrollment/`ProductType`; it creates no member |
+| `AdmissionAppointment` | Admin-scheduled counselling for leads | **RETIRE** (candidate, Clean-Slate D8) | Not a membership prerequisite; retained only if a V2 requirement asks for scheduling |
+| Alembic `4a9f2c7d8e31_add_lab_product_type`, `8b6e1d4f2a90_add_lab_membership_billing` | Legacy chain | **RETIRE** | The active lineage is reset to a fresh V2 baseline (Clean-Slate D3); Git history keeps the files |
 
 ### 29.2 Services, core and scripts
 
 | Component | Today | Class | Direction |
 |---|---|---|---|
-| `services/lab_eligibility.py` (`evaluate_lab_eligibility`) | Eligibility from Academy `Enrollment` + `AcademyEnrollmentTerm` | **REPLACE**, then **DEPRECATE** | Lab-owned admission policy with no Academy input (§24.1). Not modified by this task |
-| `schemas/lab.py` (`LabEligibilityReason`, `LabEligibilityResponse`) | Academy-based reason codes | **REPLACE** | New Lab membership reason codes (e.g. `lab_membership_not_active`) |
-| `services/lab_membership.py` | Orders, settlement, periods, cancellation, reconciliation; calls Academy eligibility | **MODIFY** | Keep: settlement, locking, half-open periods, calendar-month clamp, idempotency, dry-run reconciliation. Remove: eligibility calls, `Enrollment`/`Subscription` anchoring |
-| `core/lab_policy.py` `LAB_LAUNCH_PRICE` | Hard-coded Decimal price | **MODIFY** | Price → configuration, snapshotted |
-| `core/lab_policy.py` `LAB_BILLING_UNAVAILABLE` (used by `enrollment_guards.require_lab_finance_supported`) | Message "not configured in Batch 4A" — stale wording for a guard that blocks *generic* finance paths | **MODIFY** (debt) | Reword when touched |
-| `core/product_operations.py` Lab policy entry | Routes Lab writes to Lab billing | **MODIFY** → **DEPRECATE** | Lab V1 membership writes do not go through the product-type policy |
-| `services/consent.py` `LAB_REQUIRED_CONSENT_TYPES` | Two required Lab documents per enrollment | **MODIFY** | Per Lab member, per LOQ-2 |
-| `services/enrollment_guards.py` Lab branches | Guards on enrollment-keyed Lab | **DEPRECATE** | With legacy Lab enrollments |
-| `scripts/reconcile_lab_memberships.py` | Dry-run/apply expiry reconciliation | **MODIFY** | Same operator pattern for the new lifecycle (LB-16) |
-| `scripts/verify_lab_postgresql.py`, `verify_lab_billing_postgresql.py` | PostgreSQL verification | **MODIFY** | Updated with the new schema |
-| `scripts/seed_academy_demo.py` `_ensure_lab_product` | Seeds ₹4,999 Lab product | **MODIFY** | Seed Lab configuration/content instead |
-| `core/academy_access.py` | Academy participant resolution | **KEEP** (not used by Lab) | Lab gets its own access module (§23.3) |
-| `core/legacy_retirement.py`, `core/evaluation_policy.py` | 410 responses for retired evaluation/reward writes | **KEEP** | Unrelated to Lab V1 |
+| `services/lab_eligibility.py` (`evaluate_lab_eligibility`) | Eligibility from Academy `Enrollment` + `AcademyEnrollmentTerm` | **RETIRE** | V2 Lab admission policy has no Academy input (§9.4, §24.1) |
+| `schemas/lab.py` (`LabEligibilityReason`, `LabEligibilityResponse`) | Academy-based reason codes | **RETIRE** | New Lab membership reason codes (e.g. `lab_membership_not_active`) are defined with the V2 API |
+| `services/lab_membership.py` | Orders, settlement, periods, cancellation, reconciliation; calls Academy eligibility | **REPLACE** | V2 Lab membership/billing services are built fresh. The behaviours in §6/§9 are requirements; the code is not reused |
+| `core/lab_policy.py` (`LAB_LAUNCH_PRICE`, `LAB_BILLING_UNAVAILABLE`) | Hard-coded price; stale guard message | **RETIRE** | Price → configuration |
+| `core/product_operations.py` | Product-type write-path policy | **RETIRE** | Obsolete once `Product`/`Enrollment` retire |
+| `services/consent.py` `LAB_REQUIRED_CONSENT_TYPES` | Two required Lab documents per enrollment | **RETIRE** | Replaced by the LOQ-2 decision |
+| `services/enrollment_guards.py`, `enrollment_activation.py` Lab branches | Enrollment-keyed Lab guards/activation | **RETIRE** | — |
+| `scripts/reconcile_lab_memberships.py` | Dry-run/apply expiry reconciliation | **RETIRE** | The V2 reconciliation follows the same operator *pattern* (LB-16) and is written fresh |
+| `scripts/verify_lab_postgresql.py`, `verify_lab_billing_postgresql.py` | PostgreSQL verification | **RETIRE** | — |
+| `scripts/seed_academy_demo.py` `_ensure_lab_product` | Seeds ₹4,999 Lab product | **RETIRE** | V2 seeds are written with the V2 domain |
+| `core/academy_access.py` | Academy participant resolution | Not used by Lab | Lab gets its own access module (§23.3) |
+| `core/legacy_retirement.py`, `core/evaluation_policy.py` | 410 responses for retired evaluation/reward writes | **RETIRE** | Unneeded once the routes are removed |
 
 ### 29.3 API routes
 
 | Route(s) | Today | Class | Direction |
 |---|---|---|---|
-| `GET /students/{id}/lab-eligibility` | Admin; Academy-based eligibility | **DEPRECATE** → remove after consumers move | Replaced by Lab member admin views |
-| `POST /enrollments` Lab branch | Creates PENDING Lab enrollment after Academy eligibility | **DEPRECATE** | Replaced by Lab member admission |
+| `GET /students/{id}/lab-eligibility` | Admin; Academy-based eligibility | **RETIRE** | — |
+| `POST /enrollments` Lab branch | Creates PENDING Lab enrollment after Academy eligibility | **RETIRE** | V2 Lab member admission |
 | `GET /enrollments/{id}/lab-membership` | Admin membership projection | **REPLACE** | Lab-member-keyed admin projection |
-| `POST /enrollments/{id}/lab-billing-orders/initial` \| `/renewal` | Admin order creation | **MODIFY** | Keyed to Lab member; no eligibility call |
-| `POST /lab-billing-orders/{id}/manual-settlement`, `/payment-link` | Settlement / Razorpay link | **MODIFY** | Keep semantics |
+| `POST /enrollments/{id}/lab-billing-orders/initial` \| `/renewal`; `POST /lab-billing-orders/{id}/manual-settlement`, `/payment-link` | Enrollment-keyed billing | **REPLACE** | V2 Lab billing API, designed with LOQ-1 |
 | `GET /lab-subscriptions/{id}/periods`, `POST …/cancel-at-period-end`, `…/undo-cancellation` | Subscription-keyed | **REPLACE** | Lab-member-keyed |
-| `POST /admin/lab-memberships/reconcile` | Admin reconciliation | **MODIFY** | New lifecycle |
-| `GET /admin/billing-orders` | Order list | **KEEP** | Shared finance view |
-| Razorpay webhook (`webhooks.py`) → `settle_billing_order` | Trusted settlement | **MODIFY** | Follows billing re-anchor |
-| Dashboard/finance Lab collection totals (`admin.py`, `finance.py`) | Purpose-led Lab revenue | **KEEP** | Must keep counting historical and new Lab orders |
-| Generic payment/subscription routes returning `lab_billing_order_required` / `lab_membership_action_required` | Lockdown of generic paths | **KEEP** | Still correct |
+| `POST /admin/lab-memberships/reconcile` | Admin reconciliation | **REPLACE** | V2 lifecycle reconciliation |
+| `GET /admin/billing-orders`; dashboard/finance Lab collection totals (`admin.py`, `finance.py`) | Legacy finance views | **RETIRE** | V2 finance reporting is designed with the V2 billing model |
+| Razorpay webhook (`webhooks.py`) → `settle_billing_order` | Trusted settlement | **RETIRE** | Gateway selected after the V2 billing model (Clean-Slate D10) |
+| Generic payment/subscription lockdown routes | Lockdown of generic paths | **RETIRE** | Obsolete with the legacy model |
 | Member-facing Lab API | **Does not exist** | **FUTURE** (Lab V1 implementation) | §23 |
 
 ### 29.4 Tests
 
 | Test | Pins | Class |
 |---|---|---|
-| `tests/test_lab_foundation.py` | Academy-based eligibility, fixed price, no-cohort Lab enrollments, isolation from evaluation/finance, enquiry-only apply | **REPLACE** in the Lab implementation task (keep the isolation and enquiry-only assertions; replace Academy eligibility with independence tests) |
-| `tests/test_lab_membership_billing.py` | Consent, orders, settlement, periods, webhook idempotency, cancellation, reconciliation | **MODIFY** (re-anchor; behaviour largely kept) |
-| `tests/test_student_identity_boundary.py::test_identity_link_does_not_create_lab_eligibility` | Linking a Student to an identity doesn't change Lab eligibility | **MODIFY** → "identity link does not create Lab membership" |
-| `tests/test_authorization_boundaries.py` (Lab routes admin-only; identity layer never imports Lab) | Boundaries | **KEEP** |
-| `tests/test_subscriptions.py` (Lab generic subscription lockdown), `tests/test_postgres_migrations.py` | Lockdown, schema parity | **KEEP** / extend |
-| `frontend/tests/labContent.test.mjs`, `labAdminCompatibility.test.mjs` | Current Lab copy/admin compatibility | **REPLACE** with the frontend tasks |
+| `tests/test_lab_foundation.py` | Academy-based eligibility, fixed price, no-cohort Lab enrollments | **RETIRE**. The V2 Lab adds independence tests (e.g. "an identity with no Academy records can become an active Lab member"; "Academy completion does not create or change Lab membership") |
+| `tests/test_lab_membership_billing.py` | Legacy consent, orders, settlement, periods, webhook, cancellation, reconciliation | **RETIRE**. V2 billing tests are written with the V2 billing model |
+| `tests/test_student_identity_boundary.py` | Student link and Lab eligibility | **RETIRE**. Its identity-layer source-scan test moves to a retained file |
+| `tests/test_authorization_boundaries.py` | Boundaries | **KEEP** the role/authentication/import-boundary guarantees; retire the `Student` participant tests (Clean-Slate D11) |
+| `tests/test_subscriptions.py`, legacy parts of `tests/test_postgres_migrations.py` | Lockdown, snapshot, legacy smoke routes | **RETIRE** / rewrite for the V2 baseline |
+| `frontend/tests/labContent.test.mjs`, `labAdminCompatibility.test.mjs` | Current Lab copy/admin compatibility | **RETIRE** (replaced when V2 Lab UI and copy exist) |
 
-Legacy tests are changed only by the task that deliberately changes the
-behaviour they pin. **[repo; Academy §22.5]**
+Legacy tests are removed together with the behaviour they pin, and count-based
+route assertions are replaced by behavioural guarantees (Clean-Slate D11).
 
 ### 29.5 Frontend and docs
 
 | Component | Today | Class |
 |---|---|---|
 | `frontend/src/pages/public/Lab.jsx`, `labContent.js` | "Funded Trader Preparation", evaluation-rule mapping, payout readiness, Academy-only eligibility, ₹4,999 hard-coded | **REPLACE** (frontend task, with legal/compliance review) |
-| `frontend/src/api/labMemberships.js`, Lab sections of `components/Students/StudentEnrollmentWorkspace.jsx` | Admin Lab billing inside the Academy student workspace | **REPLACE** with Lab member admin screens |
+| `frontend/src/api/labMemberships.js`, Lab sections of `components/Students/StudentEnrollmentWorkspace.jsx` | Admin Lab billing inside the Academy student workspace | **RETIRE**; V2 Lab member admin screens are built fresh |
 | Member-facing Lab UI | Does not exist | **FUTURE** |
-| `docs/wolvs-lab-foundation.md`, `docs/wolvs-lab-membership-lifecycle.md` | Academy-gated, payout-readiness Lab; billing operations | **DEPRECATE** (label as legacy; billing operating content carries forward into the billing redesign doc) |
-| `docs/wolvs-lab-frontend-handoff.md` | Lab public-page handoff incl. funded-account positioning | **DEPRECATE** (legacy label) |
-| `docs/product-write-path-policy.md` Lab rows | "Academy-student/graduate eligibility" | **MODIFY** when Lab V1 lands |
+| `docs/wolvs-lab-foundation.md`, `docs/wolvs-lab-membership-lifecycle.md`, `docs/wolvs-lab-frontend-handoff.md` | Academy-gated, payout-readiness Lab | **RETIRE** (Git history retains them) |
+| `docs/product-write-path-policy.md` | Legacy product write paths | **RETIRE** |
 
 ---
 
@@ -1558,7 +1596,7 @@ behaviour they pin. **[repo; Academy §22.5]**
 | V1 — build now | Later — future phases | Out of scope — Lab is not this |
 |---|---|---|
 | Lab member record keyed by `user_id`; lifecycle PENDING/ACTIVE/LAPSED/SUSPENDED/ENDED; reactivation | Membership pause (LOQ-7) | Brokerage integration |
-| Entitlement periods; re-anchored Lab billing (orders, settlement, manual + gateway link, cancellation at period end, reconciliation) | Automatic recurring charges, trials, coupons, proration, tax/GST invoicing (LOQ-1) | Exchange execution |
+| Entitlement periods; Lab-owned billing built fresh (orders, settlement, manual + gateway link, cancellation at period end, reconciliation) | Automatic recurring charges, trials, coupons, proration, tax/GST invoicing (LOQ-1) | Exchange execution |
 | Versioned agreement / risk acknowledgement | Membership tiers (LOQ-15) | Live order routing |
 | Onboarding (minimal required fields) | Self-serve join-and-pay (LOQ-8) | Funded-account management / evaluations |
 | Baseline diagnostic with instructor review | Repeat diagnostics (LOQ-9) | Payout processing / rewards / profit share |
@@ -1625,7 +1663,7 @@ last column is a recommended default (working direction), **not** a decision.
 
 | ID | OPEN QUESTION | Why it matters | Recommended default (not locked) |
 |---|---|---|---|
-| **LOQ-1** | **Exact commercial/billing model:** final price, recurring auto-charge vs manual renewal, trials, discounts, GST/tax and invoices, refunds (incl. on termination), treatment of an already-paid future period when cancelling. | Drives the billing redesign; legal/finance. | Keep the legacy manual-renewal model (no auto-charge, no refunds in-system) re-anchored to Lab member; price as configuration; tax/invoice as a separate finance decision. |
+| **LOQ-1** | **Exact commercial/billing model:** final price, recurring auto-charge vs manual renewal, trials, discounts, GST/tax and invoices, refunds (incl. on termination), treatment of an already-paid future period when cancelling. | Drives the billing redesign; legal/finance. | A manual-renewal model (no auto-charge, no refunds in-system), like the retired legacy flow but built fresh on the Lab member; price as configuration; tax/invoice as a separate finance decision. |
 | **LOQ-2** | **Agreement mechanism:** keep admin-verified signed PDFs, or a versioned click-through acceptance recorded on the member? Final text of the agreement and the (rewritten) risk acknowledgement. | Compliance; onboarding friction; operational load. | Versioned click-through acceptance for self-service; retain the PDF infrastructure for any document legal requires in signed form. Needs legal sign-off. |
 | **LOQ-3** | Are admin **complimentary grants** (entitlement without payment — pilots, scholarships, staff) allowed in V1? | Operational flexibility vs revenue control/audit. | Allowed for ADMIN with required reason, fully audited. |
 | **LOQ-4** | **Diagnostic scoring vs qualitative assessment:** are four qualitative levels right? Should knowledge-check results be shown to the member as numbers? | Avoid "IQ-like score" (v2 §13) while staying useful. | Four qualitative levels with rationale; per-item correctness only; no totals. |
@@ -1651,7 +1689,7 @@ last column is a recommended default (working direction), **not** a decision.
 | **LOQ-24** | **Future Floor relationship:** may Floor later use Lab data (tenure, milestones) for eligibility or recommendation? | v2 §28 leaves Floor eligibility to "future rules". | Only by an explicit Floor decision with member consent; Lab exposes nothing by default. |
 | **LOQ-25** | **Future Mind relationship:** may Lab surface Mind resources (e.g. after repeated loss-related journal observations)? | Sensitive; clinical boundary (v2 §37). | Neutral static link only; no data sharing; no behavioural triggers. |
 | **LOQ-26** | **Future Intelligence relationship:** any Lab use of Intelligence research/data? | Product separation (v2 §31). | None planned; would be a content link, not a data dependency. |
-| **LOQ-27** | **Legacy Lab cut-over:** are there live Lab enrollments/paid periods today? How are they honoured and migrated (especially rows whose `Student` has no `user_id`)? Does current Academy-gated Lab stop admitting before Lab V1 launches? | Customer commitments; migration design. | Honour all paid periods; migrate resolved rows to Lab members; unresolved rows stay historical until identity reconciliation; freeze new legacy Lab enrollments at Lab V1 launch. |
+| **LOQ-27** | **Legacy Lab cut-over:** are there live Lab enrollments/paid periods today? How are they honoured and migrated (especially rows whose `Student` has no `user_id`)? Does current Academy-gated Lab stop admitting before Lab V1 launches? | Customer commitments; migration design. | **RESOLVED (Task 09, Clean-Slate D1/D6):** WOLVSTREET is pre-production, so there are no live Lab members or paid periods. Legacy Lab rows are development/test data; nothing is honoured, migrated or frozen, and the legacy Lab is retired completely. |
 | **LOQ-28** | Public Lab positioning and legal copy (replacing "funded trader preparation") — who approves and when? | Compliance (v2 §54). | Product + legal sign-off before the public page changes (frontend task). |
 
 ---
@@ -1663,7 +1701,7 @@ last column is a recommended default (working direction), **not** a decision.
 | C1 | Lab eligibility, enrollment creation, order creation, renewal and **post-payment activation** all depend on Academy `Enrollment`/`AcademyEnrollmentTerm`. | `services/lab_eligibility.py`, `api/routes/enrollments.py`, `services/lab_membership.py`, `api/routes/students.py` | Contradicts v2 §28 and the identity boundary. Replaced by Lab-owned admission (§9.4, §24.1, LB-19). Not changed here. |
 | C2 | Public Lab page, content and legacy docs position Lab as "Funded Trader Preparation", "payout readiness", "evaluation rule mapping", exclusive to Academy students/graduates. | `frontend/src/pages/public/Lab.jsx`, `labContent.js`, `docs/wolvs-lab-*.md` | Contradicts v2 §8–§10, §41.8. REPLACE (§29.5, LOQ-28). |
 | C3 | Price hard-coded as a DB check constraint (`ck_billingorder_purpose_amount`), in `LAB_LAUNCH_PRICE`, in product/enrollment validation, seed data and frontend copy. | `models/lab_membership.py`, `core/lab_policy.py`, `api/routes/products.py`, `api/routes/enrollments.py`, `scripts/seed_academy_demo.py`, `labContent.js` | v2 §9 says ₹4,999 is not final. Price becomes configuration (§6, LB-17). |
-| C4 | Lab relationship anchored on Academy-domain `Student`/`Enrollment` instead of identity. | `Enrollment`, `Subscription`, `BillingOrder`, `Payment`, `LegalConsent` | New Lab member keyed by `user_id`; legacy rows MIGRATE/HISTORICAL (§29.1). |
+| C4 | Lab relationship anchored on Academy-domain `Student`/`Enrollment` instead of identity. | `Enrollment`, `Subscription`, `BillingOrder`, `Payment`, `LegalConsent` | New Lab member keyed by `user_id`; legacy rows retire (§29.1, amended Task 09). |
 | C5 | Lab risk document is a "Third-Party **Provider** Acknowledgement" — funded-account framing. | `ConsentDocumentType.LAB_RISK_ACKNOWLEDGEMENT`, template artifacts | Keep the requirement; rewrite the content (§9.8, LOQ-2). |
 | C6 | `Subscription` is documented as "preserved legacy" but is the live container for Lab periods and cancellation. | `models/subscription.py` | Internal inconsistency; resolved by moving lifecycle to the Lab member (§29.1). |
 | C7 | `LAB_BILLING_UNAVAILABLE` says Lab billing is "not configured in Batch 4A" while Lab billing exists. | `core/lab_policy.py`, `services/enrollment_guards.py` | Stale wording on a generic-finance guard; debt (§29.2). |
@@ -1679,13 +1717,13 @@ last column is a recommended default (working direction), **not** a decision.
 
 | # | Dependency | Owner | Blocks |
 |---|---|---|---|
-| D1 | Decisions on LOQ-1, LOQ-2, LOQ-8, LOQ-11, LOQ-12, LOQ-27 | Product / legal / human review | Lab domain model, billing redesign, migration |
+| D1 | Decisions on LOQ-1, LOQ-2, LOQ-8, LOQ-11, LOQ-12 (LOQ-27 resolved by the Clean-Slate Decisions) | Product / legal / human review | Lab domain model, billing design |
 | D2 | Public account acquisition (shared with Academy OQ-1) | Identity domain task | Self-serve admission only |
 | D3 | Lab access module (`lab_access.py`-style): resolve member, require active member, require assigned instructor; keep Task 03/04 boundary tests green | Lab implementation task | Member and instructor APIs |
-| D4 | **Naming:** legacy tables/enums `cohort`, `subscription`, `membershipperiod`, `enrollment`, `SubscriptionStatus`, `EnrollmentStatus` exist; Lab V1 names must be distinct (e.g. `lab_member`, `lab_entitlement_period`, `lab_cohort`, `lab_cohort_membership`, `lab_journal_entry`, …) | Lab domain model task | Migrations |
-| D5 | Additive Alembic migration(s) from the current head (`b8d3e6f1a2c5`, verified at `44c25ee`; re-verify at design time) — no legacy table changes except the planned removal of reliance on `ck_billingorder_purpose_amount`, done additively and reviewed | Lab implementation task | Everything |
-| D6 | Lab billing redesign: re-anchor orders/payments/periods to Lab member; price configuration; webhook path | Lab billing task | Paid activation |
-| D7 | Identity reconciliation of legacy Lab `Student` rows (`reconcile_student_identities`) | Operations | Legacy Lab migration |
+| D4 | **Naming:** legacy tables/enums `cohort`, `subscription`, `membershipperiod`, `enrollment`, `SubscriptionStatus`, `EnrollmentStatus` exist today and are removed by the reset; Lab V1 names should still be Lab-prefixed and unambiguous (e.g. `lab_member`, `lab_entitlement_period`, `lab_cohort`, `lab_cohort_membership`, `lab_journal_entry`, …) | Lab domain model task | Migrations |
+| D5 | V2 Lab tables are created on the **fresh V2 migration baseline** (Clean-Slate D3), not as additive revisions on the legacy chain. Legacy tables and constraints (incl. `ck_billingorder_purpose_amount`) disappear with the reset | Migration-baseline task, then Lab implementation task | Everything |
+| D6 | V2 Lab billing design: Lab-owned orders/settlement/entitlement periods keyed to the Lab member; price configuration; payment provider selected after the model (Clean-Slate D10) | Lab billing task | Paid activation |
+| D7 | ~~Identity reconciliation of legacy Lab `Student` rows~~ — **not required** (Clean-Slate D4); `Student` and its reconciliation tooling retire | — | — |
 | D8 | Notification capability (shared with Academy OQ-5) | Platform task | Reminders, review notices |
 | D9 | Storage/scanning decision for attachments (LOQ-16) | Platform/legal | Journal/submission uploads |
 | D10 | Frontend: public Lab page, member workspace, instructor views, admin Lab screens | Frontend tasks | User-visible launch |
@@ -1694,14 +1732,14 @@ last column is a recommended default (working direction), **not** a decision.
 
 Each is a separate, narrowly scoped task; none is started by this spec.
 
-1. **Human/product review of this spec**, resolving at least LOQ-1, LOQ-2, LOQ-8, LOQ-11, LOQ-12 and LOQ-27.
+1. **Human/product review of this spec**, resolving at least LOQ-1, LOQ-2, LOQ-8, LOQ-11 and LOQ-12 (LOQ-27 is resolved by the Clean-Slate Decisions).
 2. **Codebase-wide gap analysis** (v2 §46 Phase 3) consolidating the Academy §23 and Lab §29 classifications.
 3. **Lab V1 domain model & API design** — tables, constraints, enums (D4), services, endpoint contracts, reason codes, access module (D3), audit shape.
-4. **Lab billing redesign** (D6) — re-anchoring, price configuration, migration of legacy periods, operating procedure replacing `wolvs-lab-membership-lifecycle.md`.
-5. **Legacy Lab migration & freeze** (LOQ-27) — map legacy Lab enrollments to Lab members, freeze legacy Lab enrollment creation, retire `lab-eligibility` after consumers move, remove Academy coupling from settlement.
-6. **Lab V1 backend implementation** — additive migrations, models, services, member/instructor/admin routes, tests for §28 (including "an identity with no Academy records becomes an active Lab member" and "Academy completion creates no Lab membership").
+4. **Lab billing design** (D6): the V2 Lab-owned billing model, price configuration, provider selection, and the operating procedure. No legacy periods are migrated.
+5. ~~Legacy Lab migration & freeze~~: **superseded (Task 09)**. The legacy Lab and all Academy coupling are removed by the clean-slate implementation, and the migration lineage is reset to a fresh V2 baseline (Clean-Slate D1, D3, D6).
+6. **Lab V1 backend implementation**: V2 migrations on the fresh baseline, models, services, member/instructor/admin routes, tests for §28 (including "an identity with no Academy records becomes an active Lab member" and "Academy completion creates no Lab membership").
 7. **Frontend** — replace the public Lab page (with legal review), member workspace, instructor views, admin screens.
-8. **Documentation follow-ups** — label `wolvs-lab-foundation.md`, `wolvs-lab-membership-lifecycle.md`, `wolvs-lab-frontend-handoff.md` as legacy; update `product-write-path-policy.md` Lab rows.
+8. **Documentation follow-ups**: retire `wolvs-lab-foundation.md`, `wolvs-lab-membership-lifecycle.md`, `wolvs-lab-frontend-handoff.md` and `product-write-path-policy.md` with the legacy code.
 
 ---
 

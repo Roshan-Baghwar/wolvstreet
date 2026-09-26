@@ -4,6 +4,18 @@
 **Baseline inspected:** `dev` at `bf7e6bf` (after PR #46). Alembic head `b8d3e6f1a2c5`.
 **Scope:** backend (`backend/`), frontend (`frontend/`), migrations, tests, scripts, local storage, CI, docs.
 
+> **Task 09 update.** The approval items in §17, and REVIEW items R1–R4 in §14,
+> are decided in
+> [WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md):
+> - R2 is resolved as a fresh V2 migration baseline (D3).
+> - R1/R5 are working decisions D7/D8.
+> - R3 is D9; R4 is D10.
+> - The spec conflicts listed in §2.1 are corrected.
+>
+> Where this inventory and the decision record differ, the decision record wins.
+> The component classifications below remain the working map for the
+> clean-slate implementation.
+
 ---
 
 ## 1. Purpose

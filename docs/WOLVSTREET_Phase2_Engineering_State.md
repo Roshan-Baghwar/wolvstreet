@@ -1,8 +1,20 @@
 # WOLVSTREET — Phase 2 Engineering State
 
 **Status:** Engineering checkpoint (not a product specification)
-**Checkpoint baseline:** `dev` at `527eea4` (merge of PR #45, Phase 2 Task 06)
-**Alembic head at this checkpoint:** `b8d3e6f1a2c5`
+**Checkpoint baseline:** `dev` at `527eea4` (merge of PR #45, Phase 2 Task 06), amended in Task 09 (`dev` at `051c52d`)
+**Alembic head at this checkpoint:** `b8d3e6f1a2c5` (legacy lineage; to be replaced by a fresh V2 baseline, §6)
+
+> **Clean-slate amendment (Task 09).** WOLVSTREET is **pre-production** and **V2
+> is authoritative**. Obsolete legacy business architecture may be removed
+> completely, `Student` is **not** retained as a historical anchor, legacy
+> migration compatibility is **not** required, and a **clean V2 migration
+> baseline** is the intended strategy. See
+> [WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md).
+> Where the Task 08 inventory
+> ([WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md))
+> left options open, it is superseded by those decisions. Future Academy/Lab
+> engineering is designed from the V2 specifications, not from legacy schema
+> constraints.
 
 ---
 
@@ -42,6 +54,17 @@ v2 Academy or v2 Lab domain has been implemented yet.**
 Task 01 also added `docs/WOLVSTREET_Product_Architecture_v2.md` to the
 repository.
 
+Follow-on documentation tasks:
+
+| Task | Title | Status | Reference |
+|---|---|---|---|
+| — | Phase 2 Engineering State checkpoint (this document) | **COMPLETED** | `4af8998`, PR #46 → `bf7e6bf` |
+| 08 | Pre-Production Legacy Retirement Inventory | **COMPLETED** | `174aeb2`, PR #47 → `051c52d` |
+| 09 | Clean-Slate Decisions + Source-of-Truth Alignment | This change | [WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md) |
+
+No legacy code, schema or test has been removed yet. Removal and the migration
+reset are later engineering tasks (§10).
+
 ---
 
 ## 3. Architecture decisions currently established
@@ -61,7 +84,10 @@ lives in the documents referenced.
 | Domain access is enforced by each domain's own access module layered after authentication and role checks (Academy: `app/core/academy_access.py`; Lab: future Lab-owned module). No policy engine or permission tables. | [authorization-boundaries.md](authorization-boundaries.md) |
 | Academy and Lab are separate products with separate data, lifecycles and rules. | Product Architecture v2 §3, §8, §38 |
 | Academy → Lab is an optional progression, not a dependency, entitlement or mandatory funnel. | Product Architecture v2 §7, §28, §40 |
-| Legacy Academy/Lab structures may remain temporarily as history or transition concerns, but do not define the v2 architecture. | Product Architecture v2 §42; Academy spec §22–§23; Lab spec §29 |
+| WOLVSTREET is pre-production; V2 is authoritative. Obsolete legacy Academy/Lab structures are **retired completely**: not preserved as history, no compatibility layer, no legacy migration compatibility. Valid shared infrastructure is retained. | [Clean-Slate Decisions](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md) D1–D6; Product Architecture v2 §42 |
+| `Student` is not a historical anchor and retires; the future Academy participant is `UserAccount → Academy-owned participant`. | Clean-Slate D4 |
+| The active Alembic lineage is reset to a fresh V2 baseline (execution deferred); Git history preserves the old files. | Clean-Slate D3 |
+| Tests verify behaviour and architectural guarantees, not implementation counts. | Clean-Slate D11 |
 | v2 Lab is a paid professional trader-development platform. It is **not** a signal, brokerage, prop-firm, payout, managed-account, copy-trading, guaranteed-income, or P&L/lifestyle product. | Product Architecture v2 §8–§9, §41; Lab spec §2.2 |
 
 ---
@@ -75,9 +101,10 @@ This section is a summary; the specification governs Academy product behaviour.
 - **Conceptual model:** Participants → Events → Sessions → Registrations →
   Attendance → Resources.
 - **Participant direction:** a new Academy-owned participant record keyed by
-  `user_id`, created on first registration. The legacy `Student` becomes
-  read-mostly history, linked through the existing `student.user_id`
-  (confirmation is still open, OQ-13).
+  `user_id`, created on first registration. The legacy `Student` is **retired
+  completely** and is not linked to or read by the v2 participant (Clean-Slate
+  D4; OQ-13 resolved). The exact schema is decided by the Academy domain-design
+  task.
 - **Events and sessions:** events (open sessions, workshops, weekend and
   intensive bootcamps) with one or more sessions stored as UTC instants plus an
   IANA timezone.
@@ -92,8 +119,8 @@ This section is a summary; the specification governs Academy product behaviour.
   anything that creates, gates or feeds Lab membership.
 - **Unresolved questions that matter for upcoming work:** public account
   acquisition (OQ-1); registration terms acknowledgement (OQ-4); notifications
-  (OQ-5); participant model confirmation (OQ-13); legacy paid-course cut-over
-  (OQ-17); STAFF operations (OQ-16).
+  (OQ-5); STAFF operations (OQ-16). The participant model (OQ-13) and the legacy
+  paid-course cut-over (OQ-17) are resolved by the Clean-Slate Decisions.
 
 ---
 
@@ -140,15 +167,20 @@ This section is a summary; the specification governs Lab product behaviour.
   decision exercises in V2; trade simulation, paper trading, process analytics
   and intelligent development in V3+) is explicitly future work.
 - **Legacy coupling:** the Lab-to-Academy dependency in the current
-  implementation is documented (Lab spec §24.1, §32) but **not yet removed**.
+  implementation is documented (Lab spec §24.1, §32; Inventory §6) but **not yet
+  removed**. It is **settled for retirement** together with the whole legacy Lab
+  (Clean-Slate D6). The V2 Lab is built fresh, not refactored from it.
 
 ---
 
 ## 6. Legacy / transition state
 
-The following are **known migration/refactoring targets, not accidental
-architecture decisions**. They remain in the codebase intentionally until
-scoped tasks replace them. **Do not modify them outside such a task.**
+The following are **settled for retirement** (Clean-Slate D1–D10). They are
+not accidental architecture decisions and not historical anchors. They remain in
+the codebase **only until the clean-slate implementation tasks remove them**.
+They are then deleted, not migrated or preserved; Git history is the only record.
+**Do not modify them outside such a task.** The complete component-level map is
+the [Legacy Retirement Inventory](WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md).
 
 | Area | Legacy state | Reference |
 |---|---|---|
@@ -165,8 +197,9 @@ scoped tasks replace them. **Do not modify them outside such a task.**
 | Legacy docs | `wolvs-lab-foundation.md`, `wolvs-lab-membership-lifecycle.md` and `wolvs-lab-frontend-handoff.md` describe the Academy-gated, payout-readiness Lab. | Lab spec §29.5 |
 
 Legacy tests pin legacy behaviour (e.g. `tests/test_lab_foundation.py` pins
-Academy-based Lab eligibility). They are changed only by the task that
-deliberately changes the behaviour they pin.
+Academy-based Lab eligibility). They are removed together with that behaviour
+in the clean-slate implementation. Retained infrastructure tests are re-pointed
+away from legacy models/routes (Clean-Slate D11).
 
 ---
 
@@ -210,19 +243,28 @@ hard-code them as if they were decided (Lab spec §31; Academy spec §26.2).
 | Decision | Reference |
 |---|---|
 | Public account creation for Academy (and self-serve Lab) participants | Academy OQ-1; Lab LOQ-8 |
-| Transition/freeze of the legacy paid Academy course | Academy OQ-17 |
-| Academy participant record vs historical `Student` | Academy OQ-13 |
 | Lab billing, tax/GST, payment, renewal and refund model | Lab LOQ-1 |
 | Lab admission / joining model | Lab LOQ-8 |
 | Lab agreement / terms mechanism and text | Lab LOQ-2 |
 | Lab instructor/mentor operating model (staffing, review cadence) | Lab LOQ-11 |
-| Migration of existing Lab members (incl. unresolved `Student` identities) | Lab LOQ-27 |
-| Migration of legacy subscription/billing structures to the Lab member anchor | Lab §29.1, §33 D6 |
+| Exact Lead domain shape; whether `AdmissionAppointment` is retired or replaced | Clean-Slate D7, D8 |
+| Whether V2 needs document uploads (fate of the document-security pipeline) | Clean-Slate D9 |
+| Payment provider selection (after the V2 billing model) | Clean-Slate D10; Lab LOQ-1 |
+| Migration reset execution: baseline contents, CI sequencing, dev DB recreation | Clean-Slate D3, §13 |
 | Relationship of future Floor, Mind and Intelligence to Lab | Lab LOQ-24, LOQ-25, LOQ-26 |
 | STAFF (non-admin) operations for Academy and Lab | Academy OQ-16; Lab LOQ-20 |
 | Notifications capability | Academy OQ-5; Lab §33 D8 |
 
 This document does not answer these questions.
+
+**Resolved by the Clean-Slate Decisions (Task 09)**, and no longer open:
+
+- the Academy participant vs historical `Student` question (Academy OQ-13);
+- the freeze of the legacy paid Academy course (OQ-17);
+- the migration of existing Lab members (Lab LOQ-27);
+- the migration of legacy subscription/billing structures.
+
+In each case the legacy structures are retired and nothing is migrated.
 
 ---
 
@@ -242,12 +284,16 @@ This document does not answer these questions.
    existing legacy coupling.
 8. **Preserve domain ownership.** Each product owns its participation records,
    keyed by `user_id`. Identity code never imports product modules.
-9. **Legacy code is not automatically authoritative.** Map it
-   (Keep / Modify / Replace / Deprecate / Migrate / Future) before reusing it.
-10. **Migrations are additive and reviewed.** Applied revisions are never
-    edited, and historical financial or legal rows are never rewritten.
-11. **Tests and CI remain mandatory.** Legacy tests change only with the
-    behaviour they pin.
+9. **Legacy code is not authoritative.** V2 wins every conflict. Obsolete
+   legacy business code is retired, not reused or kept for compatibility. Valid
+   shared infrastructure is retained (Clean-Slate D1, D2).
+10. **Migrations.** The active lineage is reset **once**, to a fresh V2 baseline,
+    during the pre-production clean-slate reset (Clean-Slate D3). From that
+    baseline on, migrations are additive and reviewed and applied revisions are
+    not edited. No legacy (pre-production) rows are preserved.
+11. **Tests and CI remain mandatory.** Tests verify behaviour and architectural
+    guarantees, not implementation counts. Legacy tests are removed with the
+    behaviour they pin (Clean-Slate D11).
 12. **Documentation identifies open decisions** instead of silently inventing
     them.
 
@@ -259,10 +305,17 @@ This is a **working engineering sequence**. It is not a locked roadmap and may
 change after product/architecture review, especially as the open decisions in
 §8.3 are resolved.
 
-1. Academy domain model & persistence design
+0. **Clean-slate implementation:**
+   - Retire the legacy domains, in the working order evaluation/reward → legacy
+     Lab and Academy→Lab coupling → legacy Academy → shell decoupling
+     (Inventory §15).
+   - Reset to a fresh V2 migration baseline (Clean-Slate D3).
+   - Replace count-based tests (D11).
+1. Academy domain model & persistence design (from the Academy spec, on the
+   identity foundation only)
 2. Academy implementation slices
-3. Lab domain model & persistence design (including billing re-anchoring and
-   the legacy Lab migration/freeze)
+3. Lab domain model & persistence design (from the Lab spec, including the V2
+   billing design; no legacy migration)
 4. Lab implementation slices
 5. Experience / frontend integration (public Academy and Lab pages, participant
    and member workspaces, admin screens)
@@ -278,6 +331,8 @@ change after product/architecture review, especially as the open decisions in
 | [WOLVSTREET_Product_Architecture_v2.md](WOLVSTREET_Product_Architecture_v2.md) | Ecosystem and product-architecture source of truth. Changes to product direction happen here first. |
 | [WOLVS_Academy_Product_Specification.md](WOLVS_Academy_Product_Specification.md) | Academy product source of truth |
 | [WOLVS_Lab_Product_Specification.md](WOLVS_Lab_Product_Specification.md) | Lab product source of truth |
+| [WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md) | Clean-slate / legacy-retirement decisions (D1–D11); these override preservation language anywhere else |
+| [WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md) | Component-level retirement map (superseded by the decisions where they differ) |
 | `WOLVSTREET_Phase2_Engineering_State.md` (this document) | Current engineering checkpoint and status |
 | Technical notes (`identity-and-authentication.md`, `identity-product-participant-boundary.md`, `authorization-boundaries.md`, `academy-database-provisioning.md`, …) | How the completed foundation is implemented |
 | Git history | Implementation history |
