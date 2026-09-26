@@ -27,7 +27,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 PRE_IDENTITY_REVISION = "9c4e7a1b3d62"
-IDENTITY_REVISION = "a3f1c9e7b2d4"
 FOUNDER_PASSWORD = "founder-password-2026"
 FOUNDER_ID = uuid.UUID("0b7e5d3a-1111-4c2a-9d3e-000000000001")
 RETIRED_ID = uuid.UUID("0b7e5d3a-2222-4c2a-9d3e-000000000002")
@@ -45,9 +44,12 @@ def run(url, sql, params=None):
 
 
 def admin_foreign_keys(url, table):
+    """Audit FKs into the identity table; role grants and the later Academy
+    participant link (b8d3e6f1a2c5) are identity relationships, not audit."""
     return sorted(row[0] for row in run(url, (
         "SELECT c.conname FROM pg_constraint c WHERE c.contype = 'f' "
-        "AND c.confrelid = to_regclass(:table) AND c.conrelid <> coalesce(to_regclass('userrole'), 0)"
+        "AND c.confrelid = to_regclass(:table) AND c.conrelid <> coalesce(to_regclass('userrole'), 0) "
+        "AND c.conname <> 'fk_student_user_id_useraccount'"
     ), {"table": table}))
 
 
@@ -91,7 +93,7 @@ def test_existing_administrators_migrate_into_unified_identity_with_admin_role()
 
         upgrade_head(url)
 
-        assert catalog(url)["version"] == migration_head() == IDENTITY_REVISION
+        assert catalog(url)["version"] == migration_head()
         tables = {row[0] for row in run(url, "SELECT tablename FROM pg_tables WHERE schemaname = 'public'")}
         assert {"useraccount", "userrole"} <= tables and "adminuser" not in tables
         assert admin_foreign_keys(url, "useraccount") == audit_fks  # every audit FK follows the rename
@@ -170,7 +172,7 @@ def test_downgrade_restores_admin_table_but_refuses_to_promote_non_admins():
         refused = alembic(url, "downgrade", PRE_IDENTITY_REVISION)
         assert refused.returncode != 0
         assert "cannot be represented" in refused.stderr
-        assert catalog(url)["version"] == IDENTITY_REVISION
+        assert catalog(url)["version"] == migration_head()  # the failed downgrade rolled back as a whole
 
 
 def test_fresh_database_supports_members_and_administrators():

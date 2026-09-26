@@ -11,6 +11,11 @@ and how they sign in. Being an Academy participant, Lab member, Floor
 participant or Mind client is owned by each product's domain and must not be
 added to the identity table or to the auth primitives.
 
+How a product domain attaches its own participant record to an identity
+(`student.user_id` for the legacy Academy `Student`) is described in
+[identity-product-participant-boundary.md](identity-product-participant-boundary.md).
+`student_id` is a legacy Academy-domain identifier, not an identity id.
+
 ## Model
 
 | Table | Purpose | Columns |

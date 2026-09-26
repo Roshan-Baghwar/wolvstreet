@@ -8,6 +8,13 @@
 
 **Scope:** this document began as an evidence-and-design audit. Batch 4A implemented the Lab eligibility foundation. Batch 4B adds Lab-only verified consent, trusted purpose-aware billing orders, manual/Razorpay settlement, immutable paid periods, renewal, expiry reconciliation, and cancellation at period end while keeping evaluation, reward, provider-account and Desk workflows disconnected. The 2026-09-07 correction removing all Academy/Lab payout-milestone and student-reward concepts remains the latest business source of truth and supersedes the original brief wherever they conflict.
 
+> **Phase 2 update (2026-09-26):** statements below that there is no identity
+> model or roles are historical. `UserAccount` is now the canonical identity
+> ([identity-and-authentication.md](identity-and-authentication.md)) and the
+> legacy `Student` is an Academy-domain participant record optionally linked to
+> it through `student.user_id`
+> ([identity-product-participant-boundary.md](identity-product-participant-boundary.md)).
+
 ## 1. Executive summary
 
 The released backend is a single FastAPI/SQLModel application backed by PostgreSQL in staging/production and isolated SQLite in its regular test suite. Its admissions foundation is already close to the approved model: a public enquiry creates only a `Lead`; staff creates or converts a `Student`; `Product.price` and `Enrollment.fee_amount` respectively hold the current price and the agreed price snapshot; and monthly products can use `Enrollment` plus `Subscription` plus `Payment`.

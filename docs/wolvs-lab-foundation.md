@@ -19,6 +19,11 @@ INR. There are no taxes, discounts, coupons, proration, or additional tiers.
 
 ## Eligibility and pending enrollment
 
+> Phase 2 note: `student_id` here is the legacy Academy-domain identifier, not
+> the WOLVSTREET identity (`UserAccount.id`). The Academy-based eligibility rule
+> below is legacy behaviour; it is not encoded in, or implied by, the identity
+> model. See [identity-product-participant-boundary.md](identity-product-participant-boundary.md).
+
 `GET /api/v1/students/{student_id}/lab-eligibility` is admin-authenticated and
 derives eligibility only from persisted Academy enrollments and Academy terms. `ACTIVE` with a valid current term produces
 `eligible_active_academy`; `COMPLETED` produces
