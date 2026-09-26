@@ -1,0 +1,1382 @@
+# WOLVS Academy — Product Specification (V1)
+
+**Status:** Product/domain specification — Phase 2, Task 05
+**Derives from:** [WOLVSTREET_Product_Architecture_v2.md](WOLVSTREET_Product_Architecture_v2.md) (source of truth, v2.0)
+**Related:** [identity-and-authentication.md](identity-and-authentication.md),
+[identity-product-participant-boundary.md](identity-product-participant-boundary.md),
+[authorization-boundaries.md](authorization-boundaries.md),
+[product-write-path-policy.md](product-write-path-policy.md)
+**Baseline inspected:** `dev` at `54117bf` (after Phase 2 Tasks 01–04)
+
+> This is a specification, not an implementation. It defines what WOLVS Academy
+> V1 is, who uses it, what it owns, its entities, lifecycles and business rules,
+> and how the existing codebase maps onto it. Database design, API contracts and
+> the legacy migration strategy are separate follow-up tasks (§27–§28). Nothing
+> in this document changes production behaviour.
+
+### How to read decision labels
+
+Every non-trivial statement is tagged with where its authority comes from:
+
+| Tag | Meaning |
+|---|---|
+| **[v2]** | Established by Product Architecture v2. Not open for re-decision here. |
+| **[repo]** | Established by committed Phase 2 decisions / code (Tasks 01–04). |
+| **[assumption]** | A reasonable implementation assumption made by this spec. Can be changed by product review without contradicting v2. |
+| **[open]** | A genuinely unresolved product/business decision, listed in §26. The spec states a recommended default so engineering is not blocked, but it must be confirmed. |
+
+---
+
+## 1. Purpose
+
+1. Define WOLVS Academy V1 precisely enough that a future engineer can design
+   its database model and API without guessing basic product behaviour.
+2. Replace the legacy "paid three-month programme" Academy with the v2 model:
+   **Participants → Events → Sessions → Registrations → Attendance → Resources**. **[v2 §6]**
+3. Classify every existing Academy-related component as Keep / Modify /
+   Replace / Deprecate / Future (§22–§23) so the migration task has a map.
+4. Make the Academy ↔ Lab and identity ↔ participation ↔ authorisation
+   boundaries explicit and testable.
+
+---
+
+## 2. Product Definition
+
+**WOLVS Academy is the open educational layer of WOLVSTREET.** **[v2 §3.2]**
+
+It provides professional financial and market education to the public. It is
+**fundamentally free** and **digital-first**. **[v2 §3.2, §4]**
+
+Academy exists to be WOLVSTREET's:
+
+- public educational institution
+- knowledge-distribution and content engine
+- trust-building mechanism
+- community entry point and long-term public presence
+- talent-discovery mechanism
+- natural (not mandatory) discovery path toward WOLVS Lab **[v2 §3.2, §7, §52]**
+
+Core question Academy answers: **"What should I learn?"** — in contrast to Lab's
+"Can I actually develop the capability to operate professionally?" **[v2 §1, §8]**
+
+Core principle: **"Education should not require someone to buy into WOLVSTREET
+first."** **[v2 §3.2]**
+
+### 2.1 What Academy V1 is, concretely
+
+A system in which WOLVSTREET operations staff publish **educational events**
+(open sessions, workshops, weekend bootcamps, intensive bootcamps), each made
+of one or more scheduled **sessions** delivered online, physically or both.
+People **register** for events for free, **attend** sessions, and access the
+**resources** attached to them. Operations staff run the whole thing from the
+existing admin console.
+
+### 2.2 What Academy is not
+
+Academy must not become **[v2 §2, §41]**:
+
+- a traditional paid coaching institute or Monday–Friday classroom system
+- a conventional LMS or video-course engine
+- a certificate-selling or exam system
+- an aggressive Lab conversion funnel
+- a signal service, brokerage, prop firm, or payout programme
+- a gamified platform (XP, streaks, leaderboards)
+
+---
+
+## 3. Product Principles
+
+| # | Principle | Source |
+|---|---|---|
+| P1 | **Free.** Ordinary Academy participation carries no fee, billing order, payment or subscription. | [v2 §3.2] |
+| P2 | **Open.** Public content (event listings, event details, public resources) needs no account. | [v2 §3.2] |
+| P3 | **Digital-first.** Online delivery is the default; physical delivery is occasional and uses professional infrastructure, not a branch network. | [v2 §4, §5] |
+| P4 | **Events, not classes.** Academy is organised around educational events, not enrolment in a course term. | [v2 §4.2, §6] |
+| P5 | **Registration ≠ attendance.** They are separate facts recorded separately. | [v2 §6] |
+| P6 | **Identity is canonical and external.** Who a person is comes from `UserAccount`; Academy only owns what that person does in Academy. | [repo] |
+| P7 | **No mandatory funnel.** Academy participation creates no Lab/Floor relationship and is not a prerequisite for them. | [v2 §7, §28, §40] |
+| P8 | **Measure engagement, not consumption vanity.** Metrics are participants, attendance, returning participants — not "videos watched". | [v2 §55] |
+| P9 | **Build capability, not dependency.** Content teaches process and risk; nothing in Academy tells people which trade to take. | [v2 §2, §41] |
+| P10 | **Do not build future complexity early.** No LMS, simulation, market data, AI, or certification engine in V1. | [v2 §44, §45] |
+
+---
+
+## 4. Target Users
+
+### 4.1 Personas
+
+| Persona | Description | Authenticated? |
+|---|---|---|
+| **Public visitor** | Anyone browsing WOLVSTREET. Discovers Academy, reads event listings and public material. | No |
+| **Authenticated platform user** | Has an ACTIVE `UserAccount`. May or may not have ever engaged with Academy. | Yes |
+| **Academy participant** | An authenticated user who has an Academy participant record (created on first registration, §12). Registers, attends, accesses registrant resources, sees own history. | Yes |
+| **Academy host / instructor** | The person presenting an event or session. May be WOLVSTREET staff, a mentor, or an external guest speaker. | V1: not required (§12.5, §19) |
+| **Academy operations / admin** | WOLVSTREET staff who create events, manage sessions, registrations, attendance and resources. | Yes (ADMIN) |
+
+### 4.2 Mapping personas to the existing platform architecture
+
+Three independent axes, never collapsed **[repo]**:
+
+```
+Identity        UserAccount (ACTIVE / DISABLED)                 app/models/identity.py
+Authorisation   UserRole: MEMBER | STAFF | MENTOR | ADMIN        app/core/deps.py
+Participation   Academy participant record (Academy-owned)      proposed, §12
+```
+
+| Persona | Identity | Platform role | Academy participation |
+|---|---|---|---|
+| Public visitor | none | none | none |
+| Authenticated platform user | ACTIVE `UserAccount` | any (typically MEMBER) | none required |
+| Academy participant | ACTIVE `UserAccount` | **irrelevant** — roles grant no Academy participation and are not required for it | Academy participant record |
+| Host / instructor | `UserAccount` if internal; free-text name if external guest | none required in V1 (STAFF or MENTOR typical) | host assignment on event/session (§12.5), not participation |
+| Operations / admin | ACTIVE `UserAccount` | **ADMIN** in V1 (see §19 for STAFF) | none |
+
+**No new global platform roles are introduced.** **[assumption]** "Academy
+participant" and "Academy host" are Academy-domain relationships, not platform
+roles. A MEMBER role does not make someone an Academy participant, and an ADMIN
+can also be an Academy participant if they register for an event.
+
+---
+
+## 5. User Journeys
+
+### J1 — Discover and learn publicly (no account)
+
+1. Visitor lands on `/academy` from search, social media, a referral or Academy content.
+2. Browses upcoming published events; filters by type / delivery mode.
+3. Opens an event detail page: description, type, schedule of sessions, delivery
+   mode, host, capacity state ("places available" / "full — join waitlist" /
+   "registration closed"), public resources.
+4. Downloads/reads any **public** resources without signing in.
+
+### J2 — Register for a free event
+
+1. From event detail, visitor chooses **Register**.
+2. If not signed in, they sign in (or obtain an account — see §26 OQ-1).
+3. System checks the event is published, registration window open, not cancelled/completed.
+4. On first ever registration, an Academy participant record is created for the user (§12).
+5. If capacity remains → registration **CONFIRMED**. If full and the event has
+   a waitlist → **WAITLISTED**. Otherwise registration is refused with a clear reason.
+6. Participant sees the event in **My Academy** with session schedule; online
+   join details become visible to them (confirmed registrants only).
+
+### J3 — Attend
+
+1. Participant joins the online session (link) or arrives at the physical venue.
+2. Operations staff record attendance per session (ATTENDED / PARTIAL / ABSENT).
+3. Participant can later see their attendance history.
+
+### J4 — Access post-session resources
+
+1. After a session, staff attach resources (slides, worksheet, recording link).
+2. Resources marked **registrants-only** are visible to that event's confirmed
+   registrants; **public** resources are visible to everyone.
+
+### J5 — Cancel a registration
+
+1. Participant cancels from **My Academy** before the event ends.
+2. Registration becomes **CANCELLED**; the place is freed. Staff may promote a
+   waitlisted participant (§9.5).
+
+### J6 — Multi-session programme (e.g. weekend or intensive bootcamp)
+
+1. One registration covers the whole event and all its sessions.
+2. Attendance is recorded per session; event-level participation is derived
+   (e.g. "attended 4 of 5 sessions").
+
+### J7 — Operations runs an event
+
+1. Staff create an event in **DRAFT**, add sessions, hosts, capacity, delivery details.
+2. Staff **publish** it; it appears publicly.
+3. Staff monitor registrations, manage the waitlist, adjust capacity.
+4. Staff record attendance per session, attach resources.
+5. Staff reschedule or cancel sessions, or cancel the whole event, if required.
+6. After all sessions are completed or cancelled, staff mark the event **COMPLETED**.
+
+### J8 — Natural discovery of Lab (non-mandatory)
+
+1. An Academy participant who wants structured development may follow a
+   neutral informational link to WOLVS Lab.
+2. Nothing in Academy creates, gates, or pre-fills Lab membership. **[v2 §7]**
+
+---
+
+## 6. Academy Information Architecture
+
+### 6.1 Public (unauthenticated)
+
+```
+/academy                         Academy landing: purpose, principles, upcoming events, content pillars
+/academy/events                  Upcoming published events (filter: type, delivery mode, date)
+/academy/events/{slug}           Event detail: sessions, host(s), delivery, capacity state, public resources, Register CTA
+/academy/events/past             (optional) Completed events with public resources/recordings
+```
+
+### 6.2 Authenticated participant ("My Academy")
+
+```
+/academy/me                      Overview: upcoming sessions, active registrations
+/academy/me/events               My registrations (upcoming / past / cancelled)
+/academy/me/events/{id}          My view of an event: schedule, join details, my attendance, registrant resources
+/academy/me/history              Attendance history and events attended
+/academy/me/profile              Academy profile (Academy-owned fields only, §12.3); identity data read from UserAccount
+```
+
+### 6.3 Admin (existing admin console, `/admin/...`)
+
+```
+/admin/academy/events            Event list (all states), create
+/admin/academy/events/{id}       Event workspace: details, publication, sessions, hosts, resources, registrations, attendance, summary
+/admin/academy/sessions/{id}     Session detail: schedule, delivery, attendance roster
+/admin/academy/participants      Participant directory
+/admin/academy/participants/{id} Participant: registrations, attendance history, identity link
+/admin/academy/reports           Basic reporting (§18.7)
+```
+
+Route names are illustrative, not API contracts. Frontend work is out of scope
+for this task. **[assumption]**
+
+---
+
+## 7. Event Model
+
+### 7.1 Definition
+
+An **Event** is a published educational offering: an open session, workshop,
+weekend bootcamp, intensive bootcamp, or other educational programme. **[v2 §4.2, §6]**
+It is the unit people discover, register for, and talk about ("I attended the
+Risk Management Weekend").
+
+An event has **one or more sessions** (§8). A single 90-minute open session is
+an event with exactly one session. A weekend bootcamp is one event with (for
+example) two sessions. There is no event without at least one session at
+publication time.
+
+### 7.2 Attributes (conceptual)
+
+| Attribute | Rule | Tag |
+|---|---|---|
+| `id` | UUID | [assumption] |
+| `slug` | Unique, URL-safe, stable after publication | [assumption] |
+| `title` | Required, ≤ 200 chars | [assumption] |
+| `summary` | Short public description (listing card), ≤ 500 chars | [assumption] |
+| `description` | Long public description (Markdown/plain text) | [assumption] |
+| `event_type` | Enum, §13 | [v2 §4.2] |
+| `status` | Lifecycle, §7.3 | [assumption] |
+| `delivery_mode` | `ONLINE` \| `PHYSICAL` \| `HYBRID` — the event's advertised mode; each session carries its own delivery details | [v2 §4.2 "fully online or occasionally physical"] |
+| `capacity` | Optional positive integer; `NULL` = unlimited. Counts **confirmed** registrations only | [assumption] |
+| `waitlist_enabled` | Boolean; only meaningful with a capacity | [assumption] |
+| `registration_opens_at` | Optional UTC instant; `NULL` = opens on publication | [assumption] |
+| `registration_closes_at` | Optional UTC instant; `NULL` = closes at the start of the first scheduled session | [assumption] |
+| `timezone` | IANA display timezone for the event (e.g. `Asia/Kolkata`); sessions may override | [assumption, consistent with appointments] |
+| `hosts` | Zero or more host assignments (§12.5) | [assumption] |
+| `topic tags` | Optional free classification (Market Education, Risk, Research, Process, Professional Development) | [v2 §51] — see OQ-9 |
+| `published_at`, `cancelled_at`, `completed_at` | Server-derived timestamps | [assumption] |
+| `cancellation_reason` | Required when cancelled, ≤ 500 chars, public-safe | [assumption] |
+| `created_by`, `updated_by` | `UserAccount.id` of the operator | [repo pattern] |
+| `created_at`, `updated_at` | Server-derived | [repo pattern] |
+
+Deliberately **absent**: price, fee, product, billing cycle, cohort, duration
+in months, certificate flag, evaluation linkage. **[v2 §3.2]**
+
+### 7.3 Event lifecycle
+
+```
+            publish                     complete
+  DRAFT ─────────────▶ PUBLISHED ─────────────────▶ COMPLETED   (terminal)
+    ▲        │              │
+    └────────┘              │ cancel
+   unpublish (only if       ▼
+   no registrations ever) CANCELLED                              (terminal)
+    │
+    └── delete (DRAFT only, never published)
+```
+
+| State | Public visibility | Registration | Notes |
+|---|---|---|---|
+| `DRAFT` | Hidden | Closed | Freely editable. May be deleted if never published. |
+| `PUBLISHED` | Visible | Open within the registration window, subject to capacity | Main operating state. |
+| `CANCELLED` | Visible with "Cancelled" and reason (so registrants who follow a link understand) | Closed | Terminal. Registrations/attendance history retained. |
+| `COMPLETED` | Visible as a past event | Closed | Terminal. Allowed only when no session is still `SCHEDULED`. |
+
+**Derived, not stored** **[assumption]**: "upcoming" (published, first session
+in the future), "in progress / ongoing" (published, first session started, not
+completed), "registration open" (published, inside window, not full or
+waitlist available). Storing these would drift from the session schedule.
+
+**Unpublish**: `PUBLISHED → DRAFT` is allowed only while the event has never had
+a registration. Once any registration exists, hiding an event would strand
+registrants; staff must cancel instead. **[assumption]**
+
+**Postponement** is not a separate state. A postponed event keeps its status
+and has its sessions rescheduled (§8.4); if a new date is unknown, sessions are
+cancelled and new ones added later, or the event is cancelled. **[assumption]** — see OQ-8.
+
+### 7.4 Event editing rules
+
+- `DRAFT`: all fields editable.
+- `PUBLISHED`: title, summary, description, hosts, resources, registration
+  window and capacity editable; `event_type` and `delivery_mode` editable only
+  while no registration exists **[assumption]**; `slug` immutable.
+- Capacity may be **increased** at any time. It may be **decreased** only to a
+  value ≥ the current confirmed count (no automatic bumping of confirmed
+  registrants). **[assumption]**
+- `CANCELLED` / `COMPLETED`: read-only, except attaching resources to a
+  completed event (e.g. a recording added afterwards). **[assumption]**
+
+---
+
+## 8. Session Model
+
+### 8.1 Definition
+
+A **Session** is one scheduled occurrence belonging to exactly one event. It
+has a start and an end, a delivery mode and location/join details, optional
+host(s), attendance records, and optional resources. **[v2 §6]**
+
+```
+Event: "Risk Management Weekend" (WEEKEND_BOOTCAMP)
+ ├── Session 1  Sat 10:00–13:00 IST   "Risk per trade & position sizing"
+ └── Session 2  Sun 10:00–13:00 IST   "Drawdown & portfolio risk"
+
+Event: "Understanding Market Structure" (OPEN_SESSION)
+ └── Session 1  Wed 19:00–20:30 IST
+```
+
+A session never exists without an event, and never moves between events.
+**[assumption]**
+
+### 8.2 Attributes (conceptual)
+
+| Attribute | Rule | Tag |
+|---|---|---|
+| `id` | UUID | [assumption] |
+| `event_id` | Required, immutable | [assumption] |
+| `title` | Optional; defaults to event title in display | [assumption] |
+| `description` | Optional agenda | [assumption] |
+| `sequence` | Display order; derived from `starts_at` by default, explicit integer allowed for ties | [assumption] |
+| `starts_at`, `ends_at` | UTC instants; `ends_at > starts_at` (DB check constraint) | [assumption] |
+| `timezone` | IANA display timezone; defaults to the event's | [assumption] |
+| `delivery_mode` | `ONLINE` \| `PHYSICAL` \| `HYBRID`; must be compatible with the event's mode (e.g. an `ONLINE` event cannot contain a `PHYSICAL` session) | [assumption] |
+| `venue_name`, `venue_address` | Required for PHYSICAL/HYBRID; free text in V1 (no Financial Centre entity) | [assumption; v2 §5, §29 → FUTURE] |
+| `join_url` | For ONLINE/HYBRID; **visible only to confirmed registrants and admins** | [assumption] |
+| `join_instructions` | Optional, same visibility as `join_url` | [assumption] |
+| `status` | Lifecycle, §8.3 | [assumption] |
+| `hosts` | Optional session-level host assignments; fall back to event hosts | [assumption] |
+| `cancellation_reason` | Required when cancelled | [assumption] |
+| `created_at`, `updated_at`, `created_by`, `updated_by` | Server-derived | [repo pattern] |
+
+**Session capacity is not modelled in V1.** Registration is event-level (§9.1),
+so the event capacity is the binding constraint; a physical venue smaller than
+the event capacity is handled by setting the event capacity to the smallest
+venue. **[assumption]** — revisit only if session-level registration is introduced (FUTURE).
+
+### 8.3 Session lifecycle
+
+```
+  SCHEDULED ──complete──▶ COMPLETED   (terminal)
+      │
+      └──────cancel─────▶ CANCELLED   (terminal)
+```
+
+| State | Attendance | Notes |
+|---|---|---|
+| `SCHEDULED` | May be recorded once `starts_at` has passed | Times/delivery editable (reschedule) |
+| `COMPLETED` | May still be recorded/corrected (late roster entry) | Times immutable |
+| `CANCELLED` | Cannot be recorded | Reason required; kept for history |
+
+A session is not auto-completed by time; staff complete it (or a later
+reconciliation job may, see OQ-10). Attendance recording before `starts_at` is
+refused. **[assumption]**
+
+### 8.4 Rescheduling
+
+- A `SCHEDULED` session is rescheduled by editing `starts_at`/`ends_at` (and
+  optionally delivery details) **in place**. **[assumption]** Unlike admission
+  appointments (append-only reschedule), a session's identity matters to its
+  attendance and resources; creating a new row would split them.
+- A session that already has attendance recorded cannot be rescheduled. **[assumption]**
+- Rescheduling does not change registrations. Participants who can no longer
+  attend may cancel their registration.
+- Each reschedule is recorded in an Academy audit/event log (actor, old and new
+  times). Whether V1 needs a dedicated table or `updated_*` columns suffice is a
+  design-task decision. **[assumption]**
+- Notifying registrants of a reschedule depends on OQ-5 (notifications).
+
+### 8.5 Event ↔ session consistency rules
+
+- An event cannot be published with zero `SCHEDULED` sessions.
+- Adding sessions to a `PUBLISHED` event is allowed (e.g. a follow-up session).
+- Cancelling the last remaining `SCHEDULED` session of a published event does
+  **not** auto-cancel the event; staff choose to add sessions, complete, or cancel it.
+- Cancelling an event cancels all of its `SCHEDULED` sessions in the same
+  transaction; `COMPLETED` sessions keep their status and attendance.
+- The event's date range shown publicly is derived from its non-cancelled sessions.
+
+---
+
+## 9. Registration Model
+
+### 9.1 Definition and level
+
+A **Registration** records that a participant has signed up for an event.
+Registration is **event-level**: one registration covers every session of that
+event. **[assumption]** This matches v2's entity list ("Registration — a
+person's registration for an event", §6) and keeps single-session events
+(the most common case) trivial. Session-level registration (pick-and-choose
+sessions) is FUTURE.
+
+### 9.2 Who can register
+
+- Any authenticated user with an **ACTIVE** `UserAccount`. **[repo]** (disabled
+  accounts are rejected at authentication, 401.)
+- Platform roles are irrelevant. **[repo]**
+- The event must be `PUBLISHED`, the current time must be inside the
+  registration window, and the event must not be `CANCELLED`/`COMPLETED`.
+- No eligibility, payment, consent PDF, Lab or Floor relationship is required. **[v2 §3.2]**
+- Whether an unauthenticated visitor can register as a guest (email only) is
+  **OQ-1**. Recommended default: **registration requires an account**.
+
+### 9.3 Attributes (conceptual)
+
+| Attribute | Rule |
+|---|---|
+| `id` | UUID |
+| `event_id` | Required |
+| `participant_id` | Required → Academy participant record (§12) |
+| `status` | §9.4 |
+| `registered_at` | First registration instant (server) |
+| `confirmed_at` | When it last became `CONFIRMED` |
+| `waitlisted_at` | When it last became `WAITLISTED` |
+| `cancelled_at` | When it last became `CANCELLED` |
+| `cancelled_by` | `PARTICIPANT` \| `ADMIN` (+ admin `UserAccount.id` when admin) |
+| `cancellation_reason` | Optional (participant), required (admin), ≤ 500 chars |
+| `source` | `SELF_SERVICE` \| `ADMIN` (who created it) |
+| `terms_acknowledged_version` | Only if OQ-4 decides registration requires an acknowledgement |
+| `created_at`, `updated_at` | Server |
+
+**Uniqueness**: exactly **one registration row per (event, participant)**,
+enforced by a database unique constraint. **[assumption]** Re-registering after
+cancellation re-activates the same row (status and the relevant timestamp are
+updated). This makes duplicate behaviour deterministic and avoids counting the
+same person twice. Full per-transition history, if needed, belongs in the
+Academy audit log, not in duplicate registration rows.
+
+### 9.4 Registration lifecycle
+
+```
+                    capacity available
+   (register) ─────────────────────────────▶ CONFIRMED ◀──┐
+       │                                       │   ▲      │ promote (admin,
+       │ full + waitlist_enabled               │   │      │ capacity available)
+       └──────────────▶ WAITLISTED ────────────┼───┘──────┘
+                           │                   │
+                           │ cancel            │ cancel
+                           ▼                   ▼
+                        CANCELLED ◀────────────┘
+                           │
+                           └── re-register (same row) → CONFIRMED or WAITLISTED
+```
+
+| State | Counts against capacity | Sees join details / registrant resources |
+|---|---|---|
+| `CONFIRMED` | Yes | Yes |
+| `WAITLISTED` | No | No (sees event, schedule, own position is optional) |
+| `CANCELLED` | No | No |
+
+A **PENDING / approval** state is deliberately **not** included. Academy is
+open; nothing in v2 requires application review for Academy events. **[assumption]**
+If intensive bootcamps later need selection (OQ-3), add it as an explicit
+event-level registration policy then.
+
+### 9.5 Capacity and waitlist rules
+
+1. Confirmed count ≤ capacity at all times (when capacity is set). Capacity
+   checks and the insert/transition happen in one transaction with the event
+   row locked (`SELECT … FOR UPDATE`), the same serialisation pattern the
+   codebase already uses for Lab enrolment creation. **[repo pattern]**
+2. When full: if `waitlist_enabled`, the new registration is `WAITLISTED`;
+   otherwise it is refused (`409`, reason `academy_event_full`).
+3. When a confirmed registration is cancelled or capacity increases, **no
+   automatic promotion** happens in V1. Staff promote waitlisted participants
+   explicitly (FIFO by `waitlisted_at` is the recommended ordering shown in the
+   admin UI). **[assumption]** — automatic promotion requires notifications (OQ-5).
+4. Staff may add a participant directly (source `ADMIN`); the same capacity rule
+   applies. Exceeding capacity requires raising capacity first (explicit,
+   auditable). **[assumption]**
+
+### 9.6 Duplicate registration behaviour
+
+| Existing row state | New register request | Result |
+|---|---|---|
+| none | register | Create `CONFIRMED` or `WAITLISTED` (or refuse if full without waitlist) |
+| `CONFIRMED` | register | **Idempotent**: return existing registration, `200`, no change |
+| `WAITLISTED` | register | **Idempotent**: return existing registration, `200`, no change |
+| `CANCELLED` | register | Re-activate same row → `CONFIRMED` or `WAITLISTED` by current capacity |
+
+Concurrent duplicate requests are resolved by the unique constraint plus the
+event row lock; the loser returns the winner's row. **[assumption]**
+
+### 9.7 Cancellation and withdrawal
+
+- **Participant cancellation**: allowed while status is `CONFIRMED`/`WAITLISTED`
+  and the event is not `COMPLETED`/`CANCELLED`. "Withdrawal" mid-programme (after
+  some sessions) is the same operation — attendance already recorded is kept. **[assumption]**
+- **Admin removal**: sets `CANCELLED` with `cancelled_by = ADMIN` and a required
+  reason (e.g. conduct). **[assumption]**
+- **Event cancellation**: registrations are **not** individually rewritten; the
+  event's `CANCELLED` status governs. Registrant-facing views show "Event
+  cancelled". **[assumption]** This keeps the registrant's own status truthful
+  ("I was confirmed") and avoids a mass-update.
+- Registrations are never hard-deleted. **[assumption]**
+
+### 9.8 Payment
+
+**There is no payment concept in Academy V1 registration.** No BillingOrder,
+Payment, Product, fee snapshot, refund, or gateway link. **[v2 §3.2]** Existing
+paid-Academy infrastructure is legacy (§22–§23). If WOLVSTREET ever charges for
+a specific Academy programme (OQ-2), that is a new, explicit product decision
+and must not be re-introduced by re-using the legacy course-fee path.
+
+---
+
+## 10. Attendance Model
+
+### 10.1 Definition and level
+
+**Attendance** records whether a registered participant attended a specific
+session. It is recorded **per session, per registration**. **[v2 §6; assumption on level]**
+Event-level participation is **derived** from session attendance, never stored
+separately.
+
+Being registered does not mean attending; the absence of an attendance record
+means "not recorded", not "absent". **[v2 §6, P5]**
+
+### 10.2 Attributes (conceptual)
+
+| Attribute | Rule |
+|---|---|
+| `id` | UUID |
+| `session_id` | Required |
+| `registration_id` | Required; must belong to the session's event |
+| `status` | `ATTENDED` \| `PARTIAL` \| `ABSENT` |
+| `recorded_by` | `UserAccount.id` of the operator |
+| `recorded_at`, `updated_at` | Server |
+| `method` | `MANUAL` in V1 (reserved for future `IMPORTED` from a video platform or `CHECK_IN`) |
+| `notes` | Optional internal note, ≤ 500 chars, admin-only |
+
+Unique: one attendance record per **(session, registration)** (DB constraint).
+Recording again updates the record (correction), audited. **[assumption]**
+
+### 10.3 Status semantics
+
+| Status | Meaning |
+|---|---|
+| `ATTENDED` | Attended the session substantially (online or physical). |
+| `PARTIAL` | Joined late / left early / attended a meaningful part only. |
+| `ABSENT` | Registered (confirmed) but did not attend. |
+
+`EXCUSED` and `LATE` (present in the legacy `AttendanceStatus`) are **not**
+carried forward: for free, optional events "excused" has no consequence, and
+"late" is captured by `PARTIAL`. **[assumption]** — see OQ-7.
+
+### 10.4 Attendance rules
+
+- Only `CONFIRMED` registrations can have attendance recorded. **[assumption]**
+  A walk-in at a physical event is first registered by staff (source `ADMIN`),
+  then marked attended.
+- Attendance cannot be recorded for a `CANCELLED` session or before a session's `starts_at`.
+- A registration cancelled after attendance was recorded keeps that attendance history.
+- Online and physical attendance use the same record; `method` distinguishes
+  capture mechanisms in future. Automatic capture from Zoom/Meet/etc. is FUTURE.
+- Bulk recording (mark all present, then adjust) is an admin UX convenience,
+  not a separate concept.
+
+### 10.5 Derived participation
+
+For display and reporting only:
+
+- **Attended an event**: at least one `ATTENDED` or `PARTIAL` session.
+- **Completed an event**: event is `COMPLETED` and the participant met the
+  completion threshold. The threshold is **OQ-6**; recommended default:
+  attended (ATTENDED or PARTIAL) **all non-cancelled sessions** for
+  single/weekend events, and a stated fraction for intensives.
+- Completion confers **no certificate, credential, or Lab entitlement** in V1. **[v2 §41.6; P7]**
+
+---
+
+## 11. Resource Model
+
+### 11.1 Definition
+
+A **Resource** is educational material associated with Academy events:
+reading material, presentations, recordings, worksheets, exercises, reference
+material, downloadable documents. **[v2 §6]**
+
+### 11.2 Ownership
+
+A resource **belongs to exactly one event** and may optionally be **scoped to
+one session of that event**. **[assumption]**
+
+- `event_id` required; `session_id` nullable; when set, the session must belong
+  to the same event (DB-enforced via composite FK or service check).
+- Event-level resource: pre-reading, programme overview.
+- Session-level resource: that session's slides, worksheet, recording.
+
+A general many-to-many association table is **not** introduced: reusing one
+file across events is done by creating a second resource row pointing to the
+same URL/object. **[assumption]** This avoids a content-library abstraction V1 does not need.
+
+A standalone public content library (v2 "Self-Paced Academy Foundations",
+articles, research) is **not** modelled as event resources — see §25 and OQ-9.
+
+### 11.3 Attributes (conceptual)
+
+| Attribute | Rule |
+|---|---|
+| `id` | UUID |
+| `event_id` | Required |
+| `session_id` | Optional |
+| `title` | Required |
+| `description` | Optional |
+| `resource_type` | `DOCUMENT` \| `PRESENTATION` \| `RECORDING` \| `WORKSHEET` \| `EXERCISE` \| `REFERENCE` \| `LINK` |
+| `visibility` | `PUBLIC` \| `REGISTRANTS` |
+| `location_kind` | `EXTERNAL_URL` (V1) \| `STORED_FILE` (see OQ-11) |
+| `url` / `storage_key` | One of, matching `location_kind` |
+| `sort_order` | Display ordering |
+| `status` | `DRAFT` \| `PUBLISHED` \| `ARCHIVED` (hidden but retained) |
+| `created_by`, `created_at`, `updated_at` | Server |
+
+### 11.4 Visibility rules
+
+| Resource visibility | Public visitor | Authenticated non-registrant | CONFIRMED registrant | WAITLISTED/CANCELLED registrant | Admin |
+|---|---|---|---|---|---|
+| `PUBLIC` (published, event published/completed/cancelled) | ✔ | ✔ | ✔ | ✔ | ✔ |
+| `REGISTRANTS` | ✘ | ✘ | ✔ | ✘ | ✔ |
+| `DRAFT` / `ARCHIVED` | ✘ | ✘ | ✘ | ✘ | ✔ |
+
+- A registrant whose registration was `CONFIRMED` and who then cancelled after
+  the event completed: **OQ-12** (recommended: registrants who attended keep
+  access to `REGISTRANTS` resources of events they attended).
+- Resources of a `DRAFT` event are never public.
+- Recordings are **links to an established video host** in V1; Academy does not
+  host or stream video. **[v2 §44; assumption]**
+
+---
+
+## 12. Participant Model
+
+### 12.1 Who is an Academy participant
+
+An **Academy participant** is a person with a canonical `UserAccount` who has
+an **Academy participant record** — an Academy-owned record meaning "this
+identity participates in WOLVS Academy". **[repo direction: identity-product-participant-boundary.md "Future direction" §2]**
+
+- Created **implicitly on the user's first registration** (or explicitly by
+  staff when registering someone). No separate "join Academy" step or approval. **[assumption]**
+- Never created merely because a `UserAccount` exists, a role is granted, a
+  Lead is submitted, or a Lab/Floor relationship exists. **[repo; P6, P7]**
+- One participant record per identity: **unique `user_id`**. **[assumption]**
+
+### 12.2 Why a new Academy-owned record, not `Student`
+
+`Student` is the legacy Academy participant anchor of the **paid-programme**
+model. **[repo]** It carries its own `email` (unique) and required `phone`,
+duplicating identity data, and it anchors `Enrollment`, consent, payment,
+Academy term and legacy evaluation history — and, today, Lab enrollments too.
+Using it as the v2 participant would:
+
+1. keep duplicating identity fields that `UserAccount` owns;
+2. entangle new free-event data with paid-course, consent and Lab history;
+3. force a required `phone` on every free registrant.
+
+Therefore **[assumption, consistent with the committed future direction]**:
+
+- **v2 Academy participation = a new Academy-owned participant record keyed by `user_id`.**
+- **`Student` becomes read-mostly legacy history** (DEPRECATE): no new
+  functionality; existing reads, reconciliation and legacy lifecycle continue
+  until the migration task decides otherwise.
+- The mapping between a v2 participant and any legacy `Student` is the
+  **existing** `Student.user_id` link — it is **not copied or duplicated** onto
+  the new record. Where both exist for the same identity, "the participant's
+  legacy history" = `Student WHERE user_id = participant.user_id`. **[repo; business rule BR-12]**
+- `Student.id` foreign keys are untouched. Retiring `Student` is out of scope. **[repo]**
+
+This is flagged for human review in §26 (OQ-13) because it is the single most
+consequential modelling choice in this spec.
+
+### 12.3 Participant attributes (conceptual)
+
+| Attribute | Rule |
+|---|---|
+| `id` | UUID (Academy-domain identifier used by registrations) |
+| `user_id` | Required, unique, FK → `useraccount.id` |
+| `status` | `ACTIVE` \| `SUSPENDED` (Academy-level restriction, e.g. conduct; distinct from `UserAccount.status`) |
+| `suspended_reason`, `suspended_at`, `suspended_by` | When suspended |
+| `joined_at` | First registration instant |
+| `phone` | Optional; only if OQ-14 decides physical events need it |
+| `created_at`, `updated_at` | Server |
+
+**Not stored here**: name, email, password, roles, account status — read from
+`UserAccount`. **[repo]** Marketing/communication preferences are OQ-5.
+
+`SUSPENDED` participants cannot create or re-activate registrations; existing
+registrations are unaffected unless staff cancel them. Whether `SUSPENDED` is
+needed in V1 at all is a low-risk assumption; it gives operations a
+domain-scoped lever without disabling the whole identity. **[assumption]**
+
+### 12.4 Participant ↔ identity rules
+
+- Name and email shown in Academy always come from the current `UserAccount`.
+- A `DISABLED` `UserAccount` cannot authenticate, so cannot use any
+  authenticated Academy function; its participant record and history remain. **[repo]**
+- Ownership checks compare the caller's `UserAccount.id` to
+  `participant.user_id` — never by email matching. **[repo]**
+- Deleting or merging identities is out of scope (identity domain).
+
+### 12.5 Hosts / instructors
+
+A **host assignment** links an event (or a session) to a presenter:
+
+| Attribute | Rule |
+|---|---|
+| `event_id` or `session_id` | One of |
+| `user_id` | Optional FK → `useraccount.id` (internal host) |
+| `display_name` | Required; for external guest speakers this is the only identity |
+| `title_or_bio` | Optional short public line |
+| `sort_order` | Display |
+
+Host assignment is **display and operational metadata only in V1**: it grants
+no permissions. Host-scoped operations (a mentor recording attendance for their
+own session) are deferred — see §19 and OQ-15. **[assumption]**
+
+---
+
+## 13. Event Types
+
+`event_type` is a **classification** used for discovery, filtering and
+reporting. In V1 it drives **no behavioural difference**; all types share the
+same lifecycle, registration, attendance and resource rules. **[assumption]**
+
+| Type | Typical shape | Source |
+|---|---|---|
+| `OPEN_SESSION` | 1 session, 1–2 hours, typically online. E.g. "Understanding Market Structure". ~1–2 per week when capacity allows. | [v2 §4.2] |
+| `WORKSHOP` | 1 (occasionally 2) session(s), more hands-on than an open session. | [v2 §4.1] |
+| `WEEKEND_BOOTCAMP` | 2 days, typically 2–4 sessions. Online or occasionally physical. | [v2 §4.2] |
+| `INTENSIVE_BOOTCAMP` | 5–7 days, multiple sessions, significantly deeper. | [v2 §4.2] |
+| `OTHER_PROGRAMME` | Any other educational programme operations defines. | [v2 "potentially other programmes"; assumption] |
+
+Typical shapes are guidance for the admin UI (e.g. a warning when an
+`OPEN_SESSION` has more than one session), **not constraints**. **[assumption]**
+
+Self-paced foundations, articles, research and videos are **not event types**
+(§25, OQ-9).
+
+---
+
+## 14. Lifecycle States (summary)
+
+| Entity | States | Terminal | Section |
+|---|---|---|---|
+| Event | `DRAFT`, `PUBLISHED`, `CANCELLED`, `COMPLETED` | CANCELLED, COMPLETED | §7.3 |
+| Session | `SCHEDULED`, `COMPLETED`, `CANCELLED` | COMPLETED, CANCELLED | §8.3 |
+| Registration | `CONFIRMED`, `WAITLISTED`, `CANCELLED` | none (re-activation allowed) | §9.4 |
+| Attendance | `ATTENDED`, `PARTIAL`, `ABSENT` | n/a (correctable record) | §10.3 |
+| Resource | `DRAFT`, `PUBLISHED`, `ARCHIVED` | none | §11.3 |
+| Participant | `ACTIVE`, `SUSPENDED` | none | §12.3 |
+
+All transitions are performed by services (not generic PATCH of `status`),
+derive actor and time server-side, and are recorded in an Academy audit trail. **[repo pattern]**
+
+---
+
+## 15. Business Rules
+
+Numbered for reference by the database/API design task and tests.
+
+### Identity, participation and authorisation
+
+- **BR-1** User identity comes only from `UserAccount`. Academy never stores its own password, email identity or roles. **[repo]**
+- **BR-2** Identity ≠ Academy participation ≠ authorisation. No platform role implies Academy participation; Academy participation grants no platform role. **[repo]**
+- **BR-3** Disabled users cannot use any authenticated Academy functionality (401 from the existing authentication dependency). **[repo]**
+- **BR-4** An Academy participant record is created only by a registration (self-service or admin), never implicitly by account creation, role grant, lead, Lab or Floor activity. **[assumption]**
+- **BR-5** At most one Academy participant record per `UserAccount` (unique `user_id`). **[assumption]**
+- **BR-6** Ownership of participant-scoped data is decided by `participant.user_id == current_user.id`; other participants' records return 404 (no existence disclosure). **[repo]**
+
+### Free and open
+
+- **BR-7** Academy V1 participation is free: no product, price, fee snapshot, billing order, payment, subscription, refund or gateway interaction. **[v2 §3.2]**
+- **BR-8** Public event listings, event details, and `PUBLIC` resources require no authentication. **[v2 §3.2]**
+- **BR-9** Online join details and `REGISTRANTS` resources are visible only to `CONFIRMED` registrants of that event and to admins. **[assumption]**
+
+### Events and sessions
+
+- **BR-10** Only `PUBLISHED` events are publicly visible as open; `DRAFT` events are invisible to non-admins. **[assumption]**
+- **BR-11** An event cannot be published without at least one `SCHEDULED` session. **[assumption]**
+- **BR-12** Existing `Student.user_id` links are not duplicated or copied; legacy history is resolved through that link. **[repo]**
+- **BR-13** `CANCELLED` and `COMPLETED` events accept no ordinary new registrations or re-activations. **[task brief; assumption]**
+- **BR-14** Cancelling an event cancels its `SCHEDULED` sessions atomically and retains all registration and attendance history. **[assumption]**
+- **BR-15** An event can be `COMPLETED` only when none of its sessions is `SCHEDULED`. **[assumption]**
+- **BR-16** A session belongs to exactly one event for its whole life; `ends_at > starts_at`. **[assumption]**
+- **BR-17** A session with recorded attendance cannot be rescheduled. **[assumption]**
+- **BR-18** Session times are stored as UTC instants with an IANA display timezone. **[assumption; consistent with admission appointments]**
+
+### Registration
+
+- **BR-19** Registration is event-level; one registration row per (event, participant). **[assumption]**
+- **BR-20** Registration requires a `PUBLISHED` event inside its registration window. Default window: publication → start of first scheduled session. **[assumption]**
+- **BR-21** Confirmed registrations never exceed capacity; capacity is checked under an event row lock. **[assumption]**
+- **BR-22** Duplicate registration requests are idempotent (§9.6). **[assumption]**
+- **BR-23** A full event without a waitlist refuses registration with a stable reason code; with a waitlist it creates `WAITLISTED`. **[assumption]**
+- **BR-24** Waitlist promotion is an explicit admin action in V1; never automatic. **[assumption]**
+- **BR-25** Capacity cannot be reduced below the current confirmed count. **[assumption]**
+- **BR-26** Registrations are never hard-deleted. **[assumption]**
+- **BR-27** A `SUSPENDED` participant cannot create or re-activate registrations. **[assumption]**
+
+### Attendance
+
+- **BR-28** Registration does not equal attendance; attendance is a separate per-session record. **[v2 §6]**
+- **BR-29** Attendance can be recorded only for `CONFIRMED` registrations, for non-cancelled sessions, after `starts_at`. **[assumption]**
+- **BR-30** One attendance record per (session, registration); corrections update it with an audit entry. **[assumption]**
+- **BR-31** Event-level attendance and completion are derived, never stored as independent truth. **[assumption]**
+- **BR-32** Attendance/completion confers no certificate, credential, Lab eligibility or entitlement. **[v2 §7, §41]**
+
+### Resources
+
+- **BR-33** A resource belongs to one event and optionally one session of the same event. **[assumption]**
+- **BR-34** Academy does not host or stream video in V1; recordings are external links. **[v2 §44; assumption]**
+
+### Boundaries
+
+- **BR-35** Academy participation, registration, attendance or completion never creates, modifies, or is required for Lab membership, Floor membership, or any other product relationship. **[v2 §7, §28]**
+- **BR-36** Academy V1 must not write to legacy `Enrollment`, `AcademyEnrollmentTerm`, `BillingOrder`, `Payment`, `LegalConsent`, `Cohort`, `AcademySession` or `Attendance` tables. **[assumption]**
+- **BR-37** Academy content must not provide trade signals or directional calls; it is educational. **[v2 §41]** (editorial rule, not system-enforced)
+
+---
+
+## 16. Member Experience (authenticated)
+
+"My Academy" is a small, professional workspace — **not** an LMS portal, and
+not a dashboard of streaks or scores. **[v2 §41.5, §49]**
+
+| Area | What the participant sees / does | Notes |
+|---|---|---|
+| Overview | Next upcoming session(s) with date/time in their timezone, join button when available, active registrations | Join button only for CONFIRMED and online/hybrid sessions |
+| My events | Upcoming / past / cancelled registrations; registration status (Confirmed, Waitlisted, Cancelled); event status (e.g. "Event cancelled") | |
+| Event view | Session schedule, delivery details, hosts, own attendance per session, `REGISTRANTS` + `PUBLIC` resources | |
+| Actions | Register, cancel registration, re-register | Subject to BR-13, BR-20–27 |
+| History | Events attended, sessions attended (ATTENDED/PARTIAL/ABSENT), derived completion | No certificates, scores, badges |
+| Profile | Academy-owned fields only (§12.3); identity fields displayed read-only from `UserAccount` | Changing name/email/password is identity-domain functionality |
+
+Out of scope for V1 member experience: progress percentages across a
+curriculum, quizzes, assessments, discussion forums, messaging, recommendations,
+certificates, and anything Lab-specific. **[v2 §45]**
+
+---
+
+## 17. Public Experience
+
+| Page | Content | Authentication |
+|---|---|---|
+| Academy landing | What Academy is (free, open, digital-first), content pillars (Market Education, Risk, Research, Process, Professional Development **[v2 §51]**), upcoming events, neutral link to learn about Lab | None |
+| Events listing | Upcoming published events: title, type, delivery mode, date range, host(s), capacity state | None |
+| Event detail | Description, sessions (times in visitor's/local timezone with event timezone shown), delivery mode, venue (physical), hosts, capacity state, public resources, Register CTA | None to view; account to register |
+| Past events | Completed events and their public resources/recordings (optional in V1) | None |
+| Registration | Confirmation of registration status; what happens next | Account (OQ-1) |
+
+Public copy must be consistent with v2: no fees, no "three-month programme",
+no funded-account/evaluation positioning, no guarantees. **[v2 §2, §41]** The
+current public Academy page contradicts this (§22.6); updating it is a
+separate frontend task.
+
+Public APIs must expose **only** public fields: never `join_url`, attendee
+lists, registrant counts beyond a capacity state, internal notes, or
+`REGISTRANTS` resources. **[assumption; security philosophy]**
+
+---
+
+## 18. Admin Experience
+
+Delivered inside the **existing admin console and authentication** (`/admin`,
+`get_current_admin`). No separate admin system. **[repo]**
+
+### 18.1 Events
+
+- Create event (DRAFT), edit per §7.4, delete DRAFT never-published events.
+- Publish / unpublish (unpublish only with no registrations).
+- Cancel event (reason required) — cascades to scheduled sessions (BR-14).
+- Complete event (BR-15).
+- Configure capacity, waitlist, registration window, delivery mode, timezone, hosts, tags.
+
+### 18.2 Sessions
+
+- Add / edit / reorder sessions; reschedule `SCHEDULED` sessions (BR-17).
+- Complete / cancel sessions (reason on cancel).
+- Manage delivery details (venue, join URL, instructions).
+
+### 18.3 Registrations
+
+- View registrations per event with filters (Confirmed / Waitlisted / Cancelled).
+- Register a user on their behalf (source ADMIN) — requires an existing `UserAccount` (OQ-1).
+- Promote waitlisted → confirmed (capacity permitting), FIFO order suggested.
+- Cancel/remove a registration (reason required).
+- Export roster (CSV) for physical check-in. **[assumption]**
+
+### 18.4 Participants
+
+- Participant directory: name/email (from identity), joined date, registrations count, attendance summary.
+- Participant detail: registrations, attendance history, legacy Student link if present (read-only).
+- Suspend / reinstate Academy participation (reason required).
+
+### 18.5 Attendance
+
+- Session roster of CONFIRMED registrants; mark ATTENDED / PARTIAL / ABSENT;
+  bulk mark then adjust; correct later with audit.
+
+### 18.6 Resources
+
+- Add/edit/reorder resources at event or session level; set visibility and
+  status; external URL in V1 (stored files per OQ-11).
+
+### 18.7 Basic reporting
+
+Derived from operational data, no analytics warehouse **[v2 §55]**:
+
+- Per event: confirmed / waitlisted / cancelled counts, capacity utilisation,
+  per-session attendance rate, attendance-to-registration ratio.
+- Across events (date range): unique participants, new vs. returning
+  participants, events run by type and delivery mode, total session attendance.
+- No revenue, conversion-to-Lab, or financial metrics in Academy reporting. **[P1, P7]**
+
+### 18.8 Admin UI reuse
+
+The existing admin shell, layout, sidebar, design system
+([admin-ui-design-system.md](admin-ui-design-system.md)), auth context and
+API client are reused. The existing Cohorts / Sessions / Attendance /
+Enrollments / Students pages serve the legacy model and are classified in §23.
+
+---
+
+## 19. Authorisation Boundaries
+
+Follows the committed layering **authentication → platform role → domain
+participation → resource rules** ([authorization-boundaries.md](authorization-boundaries.md)). **[repo]**
+
+| Capability | Dependency (existing or to add in the Academy access module) | Failure |
+|---|---|---|
+| View published events, event detail, PUBLIC resources | none (public) | — |
+| Register / cancel own registration | `get_current_user` (ACTIVE account) → Academy service creates/loads participant | 401 unauthenticated/disabled; 409 business rule |
+| View own registrations, attendance, REGISTRANTS resources, join details | `get_current_user` → resolve caller's Academy participant → registration ownership check | 401; 404 for records not owned; 403/404 if not a participant (see note) |
+| All operational/admin actions | `get_current_admin` | 401; 403 |
+| Host-scoped operations (own session roster/attendance) | **Deferred** (OQ-15) | — |
+
+Notes:
+
+- The Academy access module is `app/core/academy_access.py`. **[repo]** Today
+  `require_academy_participant` resolves the **legacy `Student`**. The v2 design
+  task must decide how this evolves (e.g. a v2 participant dependency alongside
+  a renamed legacy one) without breaking the Task 04 tests. **[implementation dependency §27]**
+- Registration endpoints must **not** use a "require participant" guard, because
+  the first registration creates the participant.
+- **Operations are ADMIN-only in V1**, matching every current operational route. **[repo]**
+  Whether STAFF should run Academy operations is OQ-16; if yes, routes move
+  deliberately to `require_any_role(STAFF, ADMIN)` route by route, as already
+  recorded as Task 04 debt.
+- MENTOR grants nothing in Academy by itself. **[repo]**
+- No generic `ProductMembership` or `require_product_membership()` is
+  introduced. **[repo]**
+- No policy engine, permission tables, or ABAC. **[repo]**
+
+---
+
+## 20. Academy ↔ Lab Boundary
+
+**Academy — Learn. Lab — Develop.** **[v2 §38]**
+
+| Rule | Detail |
+|---|---|
+| No automatic membership | Academy registration, attendance or completion never creates or changes a Lab member record, enrollment, billing order, consent or entitlement. (BR-35) |
+| No prerequisite | Lab must not require an Academy participant record, a legacy `Student`, an Academy registration, attendance, or completion. **[v2 §7, §28]** |
+| No hidden chain | The forbidden shape is `UserAccount → Academy participant/Student → Lab`. The permitted shape is `UserAccount → Academy participant` and, independently, `UserAccount → Lab member`. |
+| No shared participation table | No `ProductMembership`; each product owns its own participation record keyed by `user_id`. **[repo]** |
+| Discovery only | Academy UI may contain neutral, informational links to Lab ("learn more about structured development"). No upsell gating, countdowns, scarcity or pressure. **[v2 §7, §40]** |
+| Data access | Lab does not read Academy tables in V1. If a later product decision wants Lab to *display* a member's Academy history, it must go through an explicit Academy read service and a recorded decision; it must never become eligibility. **[assumption]** |
+
+### Existing conflict (legacy, documented — not fixed here)
+
+The current Lab implementation **does** depend on Academy:
+`app/services/lab_eligibility.py` and `GET /students/{id}/lab-eligibility`
+require an ACTIVE (current term) or COMPLETED Academy `Enrollment`, and Lab
+enrollments themselves are `Enrollment` rows on a `Student`. This is recorded as
+legacy behaviour in [identity-product-participant-boundary.md](identity-product-participant-boundary.md). **[repo]**
+
+Consequences for Academy V1:
+
+- The new Academy model must **not** feed that legacy rule: v2 registrations and
+  attendance must never make someone "Lab eligible".
+- Replacing Lab's eligibility policy is a **Lab** task (Lab Product
+  Specification / Lab V1 membership), not an Academy task.
+- Until Lab is redesigned, the legacy Academy enrollment data it reads must stay
+  intact (another reason `Enrollment`/`AcademyEnrollmentTerm` are DEPRECATE, not REPLACE-and-remove).
+
+---
+
+## 21. Domain Ownership
+
+### 21.1 Academy owns
+
+- Academy participation (the Academy participant record and its Academy-level status)
+- Educational events, their publication and lifecycle
+- Sessions, schedules, delivery details
+- Host assignments (as Academy metadata)
+- Registrations and waitlists
+- Session attendance
+- Educational resources attached to events/sessions
+- Academy reporting derived from the above
+- Academy audit trail of its own state transitions
+- Legacy Academy history (Student, Academy enrollments, Academy terms, Academy
+  sessions/attendance, Academy course-fee billing) **as read-mostly legacy**
+
+### 21.2 Academy does NOT own
+
+| Concern | Owner |
+|---|---|
+| Global identity, credentials, account status | Identity (`UserAccount`, `app/services/identity.py`) |
+| Authentication, JWT | `app/core/security.py`, `app/core/deps.py` |
+| Global authorisation / platform roles | `app/core/deps.py`, `UserRole` |
+| Lab membership, onboarding, diagnostics, curriculum, journal, cohorts, feedback | Lab |
+| Floor membership / environment | Floor (future) |
+| Mind relationships | Mind (future) |
+| Trading simulation, practice accounts, paper trading, market data | Future applied-practice / simulation domains |
+| Brokerage, real-money trading, provider accounts, payouts | Nobody — explicitly not built **[v2 §41]** |
+| WOLVS Intelligence | Intelligence (future) |
+| Desk | Internal operation (future) |
+| Public enquiries / CRM (`Lead`, admission appointments) | Shared platform/CRM concern, not Academy participation |
+| Payments, billing, finance reporting | Finance/billing (Lab and legacy only; not Academy V1) |
+| Legal consent document workflow | Consent/document system (shared; Academy V1 uses none unless OQ-4) |
+| Physical sites / Financial Centres | Future facilities concept **[v2 §5, §29]** |
+
+### 21.3 Dependency direction
+
+```
+Academy ──depends on──▶ Identity (UserAccount id, active status)
+Academy ──depends on──▶ Auth dependencies (get_current_user, get_current_admin)
+Lab     ──(must not)──▶ Academy
+Academy ──(must not)──▶ Lab, Floor, Finance
+Identity ─(must not)──▶ Academy   (already enforced by Task 04 import-boundary tests)
+```
+
+---
+
+## 22. Existing Codebase Mapping
+
+Inspected on `dev` at `54117bf`. The current Academy implementation is a
+**paid, three-calendar-month, cohort-based programme**: a staff-created
+`Student` is enrolled into an Academy `Product`, signs consent PDFs, pays a
+full course fee through an `ACADEMY_COURSE_FEE` `BillingOrder` (manual or
+Razorpay), is activated into an `AcademyEnrollmentTerm`, attends cohort
+sessions, and is completed or withdrawn by staff. It is well built and heavily
+tested — but it is the **legacy model** that v2 intentionally moves away from. **[v2 §6, §42–§43]**
+
+### 22.1 Models
+
+| Component | File | What it does today | Relation to v2 Academy |
+|---|---|---|---|
+| `UserAccount`, `UserRole` | `models/identity.py` | Canonical identity and platform roles | Foundation; Academy depends on it |
+| `Student` | `models/academy.py` | Legacy Academy participant record; own unique email + required phone; nullable unique `user_id` → `UserAccount` | Legacy participant anchor; superseded by v2 participant record (§12.2) |
+| `Cohort` | `models/academy.py` | Training batch (name, city, start/end date, capacity) | Closest legacy analogue to an Event; batch/term semantics do not fit open events |
+| `Product` (type `ACADEMY`) | `models/product.py` | Catalog row with price, billing cycle, 3-month duration | Contradicts "Academy is free" |
+| `Enrollment` | `models/enrollment.py` | Student × Product × optional Cohort, status PENDING/ACTIVE/COMPLETED/WITHDRAWN, fee snapshot; shared with Lab | Paid-course relationship; not a registration |
+| `AcademyEnrollmentTerm`, `AcademyLifecycleEvent` | `models/academy_lifecycle.py` | Authoritative 3-month access term and append-only lifecycle log | Paid-term semantics; no v2 equivalent. Lifecycle-log *pattern* is reusable |
+| `AcademySession` | `models/academy_operations.py` | Session belonging to a **Cohort**, local `date` + naive `time` (implicitly Asia/Kolkata), status SCHEDULED/COMPLETED/CANCELLED | Conceptually a session, but parented by cohort and timezone-naive |
+| `Attendance` | `models/academy_operations.py` | Per (session, **enrollment**), PRESENT/ABSENT/LATE/EXCUSED | Conceptually attendance, but keyed to a paid enrollment |
+| `BillingOrder` (`ACADEMY_COURSE_FEE`), `Payment` | `models/lab_membership.py`, `models/academy_flow.py` | Course-fee obligation and settlement | Contradicts "free" |
+| `LegalConsent`, `ConsentTemplateVersion`, artifacts | `models/academy_flow.py` | Versioned signed-PDF consent per enrollment (Academy and Lab types) | Too heavy for free events; infrastructure stays for Lab |
+| `Subscription` | `models/subscription.py` | Preserved legacy monthly history | Not Academy |
+| Evaluation / Reward models | `models/academy_flow.py` | Retired legacy evaluation/reward history (archived) | Explicitly not Academy **[v2 §41.8]** |
+| `Lead` | `models/lead.py` | Public enquiry (`interested_in` academy/lab/wolvs_floor) | CRM; still useful, but no longer the Academy entry path |
+| `AdmissionAppointment` | `models/admission_appointment.py` | Admin-scheduled counselling appointment for a Lead | Admission counselling for a paid programme; not needed for free events |
+| enums `EnrollmentStatus`, `AcademyTermSource`, `AcademySessionStatus`, `AttendanceStatus`, `ProductType.ACADEMY`, `BillingOrderPurpose.ACADEMY_COURSE_FEE` | `models/enums.py` | Legacy Academy vocabularies | New v2 enums needed (distinct names, §27) |
+
+### 22.2 Services and core
+
+| Component | What it does | Relation |
+|---|---|---|
+| `core/deps.py` | Authentication, `require_role`, `require_any_role`, `get_current_admin` | Reused as-is |
+| `core/academy_access.py` | `require_academy_participant` (resolves legacy `Student` by `user_id`), `ensure_own_student` | Pattern reused; target record changes (§19) |
+| `services/academy_participants.py` | Student ↔ identity resolution/reconciliation (Task 03) | Still needed for legacy history mapping |
+| `services/identity.py` | Account provisioning (invite-only, no public signup) | Dependency: account acquisition for public registrants (OQ-1) |
+| `services/academy_lifecycle.py`, `enrollment_activation.py`, `enrollment_guards.py` | Term creation, activation, completion, withdrawal, guards | Paid-programme lifecycle |
+| `services/academy_billing.py`, `course_payment.py` | Course-fee orders, settlement, reconciliation | Paid-programme billing |
+| `services/academy_operations.py` | Session timing (hard-coded `Asia/Kolkata`), attendance-due logic | Legacy session operations |
+| `services/lab_eligibility.py` | Lab eligibility **from Academy enrollment** | Lab-owned conflict (§20) |
+| `core/product_operations.py` | Commercial operation policy: Academy = commercially active, one-time fee | Must not govern v2 Academy (no commercial operation) |
+| Consent services (`consent_storage.py`, `document_security.py`, `pdf_security.py`, `malware_scanner.py`, …) | Private, scanned, checksummed document pipeline | Reusable infrastructure if stored-file resources are chosen (OQ-11) |
+
+### 22.3 API routes (all operational routes are ADMIN-only today)
+
+| Router | Academy-relevant endpoints | Relation |
+|---|---|---|
+| `students.py` | create/list/get Student; `GET /students/{id}/lab-eligibility` | Legacy participant admin; Lab coupling |
+| `cohorts.py` | CRUD-lite cohorts, summaries | Legacy |
+| `enrollments.py` | management list, create, get, readiness, status patch | Legacy (shared with Lab) |
+| `academy_operations.py` | `/cohorts/{id}/sessions`, `/academy/sessions/{id}` (+status, roster, attendance), `/attendance/{id}`, `/students/{id}/attendance` | Legacy sessions/attendance |
+| `academy_lifecycle.py` | lifecycle projection, withdraw, reconcile-term, admin reconcile | Legacy |
+| `academy_billing.py` | course-fee orders, manual settlement, payment link, reconcile | Legacy |
+| `consents.py` | consent templates, uploads, verification per enrollment | Shared (Academy legacy + Lab) |
+| `payments.py`, `webhooks.py`, `gateway.py` | Generic payment + Razorpay webhook | Not Academy V1 |
+| `leads.py` | public `POST /leads`; admin list/status/**convert to Student** | CRM kept; conversion is legacy Academy |
+| `admission_appointments.py` | admin appointment scheduling for leads | CRM; not Academy V1 |
+| `operations.py`, `admin.py` (dashboard) | summaries counting `AcademySession`, lifecycle counts, finance | Will need v2 Academy inputs later |
+| `products.py` | catalog incl. Academy product | Academy product is legacy |
+| `waitlist.py` | public in-memory email set (placeholder) | **Unrelated** to Academy event waitlists; must not be reused (in-memory, unauthenticated) |
+
+There is **no** public (unauthenticated) Academy event or content API today;
+the only public write paths are `POST /leads` and `POST /waitlist`. **[repo, authorization-boundaries.md route audit]**
+
+### 22.4 Scripts
+
+`bootstrap_database.py`, `seed_academy_demo.py`, `create_admin.py`,
+`reconcile_academy_*`, `reconcile_student_identities.py`, and PostgreSQL
+verifiers operate on the legacy model. They remain valid for legacy data and
+must not be extended for v2 Academy except where a later task says so.
+
+### 22.5 Tests (backend `tests/`)
+
+Legacy Academy behaviour is pinned by, among others:
+`test_academy_lifecycle.py`, `test_academy_operations.py`,
+`test_academy_billing.py`, `test_enrollment_management.py`,
+`test_consent_documents.py`, `test_dashboard_*`, `test_operations.py`,
+`test_release_repairs.py`, `test_product_write_lockdown.py`,
+`test_student_identity_boundary.py`, `test_authorization_boundaries.py`,
+`test_leads.py`, `test_admission_appointments.py`, `test_lab_foundation.py`
+(Academy-based Lab eligibility), and the PostgreSQL migration tests.
+These stay untouched; v2 Academy adds new test modules. Removing a legacy test
+is only permissible in the task that deliberately removes the behaviour it pins.
+
+### 22.6 Frontend (`frontend/src`)
+
+| Area | Files | Relation |
+|---|---|---|
+| Public Academy page | `pages/public/Academy.jsx`, `academyContent.js`, `publicConfig.js` meta | **Contradicts v2**: markets a paid "Three-month trader development" programme, Gold focus, funded-account evaluations, Lab as "funded trader preparation for Academy students and graduates" |
+| Enquiry form | `pages/public/EnquiryForm.jsx` | "Enquire about Academy" → Lead; v2 primary action is register for a free event |
+| Admin pages | `pages/admin/Students*`, `Cohorts*`, `Enrollments*`, `Sessions.jsx`, `SessionDetails.jsx`, `Attendance.jsx`, `Operations*`, `components/Students/*`, `components/Operations/*` | Legacy Academy operations |
+| Admin shell | `components/Layout`, `components/Sidebar`, `auth/*`, `api/client.js`, admin design system | Reusable |
+
+No participant-facing (non-admin) authenticated frontend exists yet.
+
+### 22.7 Documentation
+
+| Document | Status vs v2 |
+|---|---|
+| `academy-enrollment-lifecycle.md`, `academy-billing-finance.md`, `academy-v1-*` reports | Describe the legacy paid programme accurately; should be labelled legacy when the migration task lands |
+| `wolvs-lab-foundation.md`, `wolvs-lab-membership-lifecycle.md` | Describe Academy-gated, payout-readiness Lab — superseded direction per v2; Lab spec task |
+| `architecture/target-architecture.md` | **Stale**: describes a social trading network ("WOLVS"), Trade N Butter, and an older product set; conflicts with v2 |
+| `backend-domain-reconciliation.md`, `product-write-path-policy.md` | Pre-v2 audit and current write-path policy; still accurate for legacy |
+| `identity-*`, `authorization-boundaries.md` | Current and aligned with v2 |
+
+This task does not edit those documents (scope); updates are listed as follow-ups (§28).
+
+---
+
+## 23. Keep / Modify / Replace / Deprecate / Future
+
+Definitions per the task brief: **KEEP** valid as-is · **MODIFY** survives with
+architectural change · **REPLACE** superseded by the v2 model ·
+**DEPRECATE** stays temporarily for compatibility, no new functionality ·
+**FUTURE** valid later, not Academy V1.
+
+> "REPLACE" never means "drop now". No table is removed by this spec; the
+> migration task decides sequencing, data preservation and eventual retirement.
+
+### 23.1 Classification
+
+| Component | Class | Rationale / destination |
+|---|---|---|
+| `UserAccount`, `UserRole`, `AccountStatus`, `IdentityRole` | **KEEP** | Canonical identity and roles; no Academy-specific roles added |
+| `core/deps.py` auth/role dependencies | **KEEP** | Reused unchanged |
+| Admin console shell, auth context, API client, admin design system | **KEEP** | v2 Academy admin lives inside it |
+| `Student.user_id` link + `academy_participants` reconciliation service/CLI | **KEEP** | The only mapping from identities to legacy Academy history (BR-12) |
+| Lifecycle/audit-log pattern (`AcademyLifecycleEvent` style: append-only, server actor/time) | **KEEP** (pattern) | Reuse the pattern for v2 Academy audit; not the table |
+| Row-lock serialisation pattern (Lab creation) | **KEEP** (pattern) | Capacity enforcement (BR-21) |
+| UTC instant + IANA display timezone convention (admission appointments) | **KEEP** (pattern) | Session times (BR-18) |
+| `core/academy_access.py` | **MODIFY** | Keep module and ownership pattern; add v2 participant resolution; legacy `Student` resolution kept for legacy endpoints (§19, §27) |
+| Admin dashboard / operations summaries (`admin.py`, `operations.py`) | **MODIFY** | Later sourced from v2 events/sessions/attendance; legacy counts remain while legacy data is live |
+| `Lead` + public `POST /leads` | **MODIFY** | Keep as general CRM/enquiry (Lab, Floor, careers, general). Remove "enquire about Academy" as the primary Academy action; `interested_in=academy` remains a valid enquiry |
+| Public enquiry form (Academy variant) | **MODIFY** | Academy CTA becomes "browse / register for events" (frontend task) |
+| Public Academy page + `academyContent.js` + `publicConfig.js` Academy meta | **REPLACE** | Paid 3-month / funded-evaluation positioning contradicts v2; replace with free, event-led Academy (frontend task) |
+| `Cohort` | **REPLACE** → `Event` (for Academy use) · legacy rows **DEPRECATE** | A multi-week programme becomes an Event with sessions. Cohort rows stay for legacy enrollments/terms/sessions. Lab cohorts are a separate, Lab-owned concept — do not reuse `Cohort` for Lab either |
+| `AcademySession` | **REPLACE** → v2 Session · legacy **DEPRECATE** | Parent changes from Cohort to Event; timezone-naive date/time → UTC instant + IANA tz; add delivery details |
+| `Attendance` (legacy table) | **REPLACE** → v2 session attendance · legacy **DEPRECATE** | Keyed to registration instead of enrollment; statuses ATTENDED/PARTIAL/ABSENT |
+| `Student` (as participant anchor) | **DEPRECATE** | Superseded by v2 Academy participant record keyed by `user_id` (§12.2). Row data, `Student.id` FKs and reads preserved |
+| `Enrollment` (Academy product rows) | **DEPRECATE** (for Academy) | Paid-course relationship; not a registration. No new Academy enrollments once v2 Academy launches (OQ-17). Lab rows: Lab spec decides |
+| `AcademyEnrollmentTerm`, `AcademyLifecycleEvent` | **DEPRECATE** | Paid-term access; retained for legacy students and for Lab's legacy eligibility read |
+| `Product` rows of type `ACADEMY`, `ProductType.ACADEMY` | **DEPRECATE** | Academy is free; there is no Academy catalog product in v2 |
+| `BillingOrderPurpose.ACADEMY_COURSE_FEE`, `academy_billing` service/routes, Academy use of `Payment`, `course_payment.py` | **DEPRECATE** | Financial history preserved (immutable finance guards stay); no new Academy charges |
+| Academy consent document types (`ENROLLMENT_AGREEMENT`, `RISK_DISCLOSURE`, `PROGRAMME_POLICIES`) and the per-enrollment consent workflow for Academy | **DEPRECATE** (for Academy) | Signed-PDF verification is disproportionate for free events. Consent infrastructure itself stays (Lab). Lightweight terms acknowledgement is OQ-4 |
+| `academy_lifecycle`, `enrollment_activation`, `enrollment_guards` services & routes | **DEPRECATE** | Serve legacy enrollments until they complete/withdraw |
+| `students.py`, `cohorts.py`, `enrollments.py`, `academy_operations.py`, `academy_lifecycle.py`, `academy_billing.py` routes | **DEPRECATE** | Keep working for legacy data; no new features. `POST /leads/{id}/convert` (→ Student) likewise DEPRECATE for Academy |
+| Admin frontend Students / Cohorts / Enrollments / Sessions / Attendance / student workspace pages | **DEPRECATE** | Replaced by v2 Academy admin screens (§18) in a frontend task |
+| `AdmissionAppointment` | **DEPRECATE** (for Academy) | Counselling-before-admission belongs to the paid model. Retain as CRM tooling if Lab/Floor enquiries still use it (Lab spec decides) |
+| `core/product_operations.py` Academy policy entry | **DEPRECATE** | v2 Academy has no commercial operation; legacy entry protects legacy write paths |
+| `services/lab_eligibility.py`, `/students/{id}/lab-eligibility` | **DEPRECATE** (Lab-owned) | Academy-gated Lab eligibility conflicts with v2; replacement belongs to Lab |
+| Evaluation / Reward models, routes, archive | **DEPRECATE** (already retired/archived) | Not Academy; history only **[v2 §41.8]** |
+| `Subscription` | **DEPRECATE** (already legacy) | Not Academy |
+| `waitlist.py` in-memory router | **DEPRECATE** (not Academy) | Unrelated placeholder; must not be mistaken for Academy event waitlists. Report as debt |
+| Financial Centre / venue entity | **FUTURE** | V1 uses free-text venue **[v2 §5, §29]** |
+| Session-level registration, session capacity | **FUTURE** | Only if programmes need pick-and-choose sessions |
+| Automatic waitlist promotion, reminders, confirmation emails | **FUTURE** / OQ-5 | Needs notification infrastructure |
+| Automated online attendance capture (video platform integration), QR check-in | **FUTURE** | `method` field reserved |
+| Self-paced Foundations library, articles/research CMS | **FUTURE** / OQ-9 | Not an event; avoid building an LMS **[v2 §4.2, §44]** |
+| Certificates, assessments, quizzes | **FUTURE** (if ever) | v2 warns against certificate/exam institute **[v2 §41.6]** |
+| Host-scoped permissions (mentor records own session attendance) | **FUTURE** / OQ-15 | V1 is ADMIN-operated |
+| Academy-level cohorts / community spaces | **FUTURE** | v2: "cohorts where relevant" (§43); not needed for V1 events |
+
+### 23.2 Summary
+
+| Class | Components |
+|---|---|
+| KEEP | Identity & roles, auth/role dependencies, admin shell, `Student.user_id` link + reconciliation, audit/row-lock/timezone patterns |
+| MODIFY | `academy_access.py`, dashboard/operations summaries, `Lead`/enquiry flow |
+| REPLACE | Public Academy page/content; `Cohort`→Event, `AcademySession`→Session, `Attendance`→session attendance (legacy rows DEPRECATE) |
+| DEPRECATE | `Student` as anchor, Academy `Enrollment`, `AcademyEnrollmentTerm`/lifecycle, Academy `Product`, Academy billing/payment, Academy consent workflow, legacy Academy routes/services/admin pages, admission appointments (for Academy), Academy product-operation policy, Academy-gated Lab eligibility, evaluation/reward, `Subscription`, in-memory waitlist |
+| FUTURE | Venues/Financial Centres, session-level registration, notifications/automation, automated attendance, content library, certificates, host permissions, Academy cohorts/community |
+
+---
+
+## 24. V1 Scope
+
+Academy V1 includes exactly:
+
+1. Academy participant record keyed by `user_id`, created on first registration; Academy-level suspension.
+2. Events: DRAFT/PUBLISHED/CANCELLED/COMPLETED, types (§13), delivery mode, capacity, waitlist flag, registration window, timezone, hosts, tags.
+3. Sessions: one or more per event, UTC + IANA tz, delivery details, SCHEDULED/COMPLETED/CANCELLED, in-place reschedule.
+4. Registrations: event-level, CONFIRMED/WAITLISTED/CANCELLED, capacity-safe, idempotent, participant cancel, admin add/promote/remove.
+5. Attendance: per session per registration, ATTENDED/PARTIAL/ABSENT, manual recording with correction audit.
+6. Resources: event- or session-scoped, PUBLIC/REGISTRANTS visibility, external URLs (stored files per OQ-11).
+7. Public read APIs for published events, sessions (public fields) and public resources.
+8. Authenticated participant APIs: register, cancel, my registrations, my attendance, registrant resources, join details.
+9. Admin APIs and screens inside the existing console for all of the above plus basic reporting (§18.7).
+10. Academy audit trail of state transitions.
+11. Tests pinning the business rules (§15) and authorisation boundaries (§19), including Academy ↛ Lab.
+
+---
+
+## 25. Future Scope (explicitly not Academy V1)
+
+- Full LMS / video-course engine, course progress tracking, quizzes, assessments.
+- Self-paced Foundations library and articles/research CMS (OQ-9).
+- Video hosting/streaming; automatic attendance from video platforms.
+- Certificates or credentials; complex certification systems.
+- Notifications (email/SMS/WhatsApp), reminders, calendar invites, automatic waitlist promotion (OQ-5).
+- Session-level registration and session capacity.
+- Approval/application-based registration (OQ-3).
+- Paid Academy programmes or any payment infrastructure for Academy participation (OQ-2).
+- Financial Centre / venue management.
+- Community spaces, forums, messaging.
+- AI tutor, recommendations, adaptive content.
+- Gamification of any kind (XP, badges, streaks, leaderboards) — not planned. **[v2 §41.5]**
+- Trading simulator, chart exercises, paper trading, market data, broker integration.
+- Lab, Floor, Mind, Desk and Intelligence functionality.
+
+---
+
+## 26. Open Questions
+
+### 26.1 Established by Product Architecture v2 (not open)
+
+- Academy is free, open, digital-first, and the public educational layer. (§3.2, §4)
+- Conceptual model: Events → Sessions → Registrations → Attendance → Resources → Participants. (§6)
+- Event forms: open sessions (1–2 h, ~1–2/week), weekend bootcamps (2 days), intensive bootcamps (5–7 days), self-paced foundations. (§4.2)
+- Physical delivery is occasional and happens at professional infrastructure, not a branch network. (§5)
+- Academy is not a mandatory funnel; not every participant becomes a Lab member. (§7, §40)
+- Academy must not become a coaching institute, certificate/exam system, LMS, or gamified platform. (§41)
+- V1 excludes simulation, broker integration, market data, AI coaching, Intelligence, complex Floor. (§44–§45)
+
+### 26.2 Reasonable implementation assumptions made by this spec
+
+(Changeable in review without contradicting v2; tagged **[assumption]** inline.)
+
+- New Academy participant record keyed by `user_id`; `Student` becomes legacy history (§12.2) — **also OQ-13 for explicit sign-off**.
+- Registration is event-level; one row per (event, participant); re-activation reuses the row.
+- States: Event DRAFT/PUBLISHED/CANCELLED/COMPLETED; Session SCHEDULED/COMPLETED/CANCELLED; Registration CONFIRMED/WAITLISTED/CANCELLED; Attendance ATTENDED/PARTIAL/ABSENT.
+- No PENDING/approval registration state; no EXCUSED/LATE attendance.
+- Capacity is event-level, counts confirmed only; manual waitlist promotion.
+- Default registration window: publication → first session start.
+- Event cancellation does not rewrite registrations.
+- Sessions rescheduled in place; blocked once attendance exists.
+- Resources belong to one event, optionally one session; external URLs in V1.
+- Operations are ADMIN-only in V1; hosts are metadata only.
+- No new platform roles.
+
+### 26.3 Genuinely unresolved product/business decisions
+
+| ID | Question | Why it matters | Recommended default |
+|---|---|---|---|
+| **OQ-1** | **How does a public visitor obtain an account to register?** Accounts are invite-only today (no public signup). Options: (a) public self-signup in the identity domain; (b) guest registration by email with later account claim; (c) staff-created accounts only. | Blocks self-service registration. (b) creates duplicate-identity risk; (a) is an identity-domain feature (email verification, abuse controls). | (a) public self-signup delivered as a separate **identity** task before Academy self-service launch; Academy requires an account. |
+| **OQ-2** | Will any Academy programme ever be paid (e.g. physical intensive bootcamps)? | v2 says "fundamentally free" but does not rule out cost recovery. | V1: all free. Any paid programme is a new explicit decision and a new billing design, not the legacy course-fee path. |
+| **OQ-3** | Do some events (e.g. intensives) need application/selection instead of first-come registration? | Would add a PENDING state and review workflow. | V1: no; first-come with capacity + waitlist. |
+| **OQ-4** | Must registrants acknowledge terms / risk disclosure / code of conduct at registration? If so, a click-through versioned acknowledgement, or nothing? | Legal/compliance; affects registration schema. The legacy signed-PDF consent flow is not proposed. | Click-through acknowledgement of a versioned public terms/risk page, recorded on the registration. Needs legal confirmation. |
+| **OQ-5** | Notifications: are confirmation emails, reminders, reschedule/cancellation notices required for V1 launch? Which channel and provider? Marketing consent? | No notification infrastructure exists; affects waitlist promotion and operations. | Required for a real launch but delivered as a separate platform notification task; Academy V1 core does not block on it. |
+| **OQ-6** | Event "completion" threshold per event type (for history display)? | Display only; no credential. | All non-cancelled sessions attended (ATTENDED/PARTIAL); intensives configurable later. |
+| **OQ-7** | Is `EXCUSED` (or `LATE`) attendance needed operationally? | Minor schema choice. | No. |
+| **OQ-8** | Should "Postponed" be a visible event state? | Public communication during uncertainty. | No state; reschedule or cancel. |
+| **OQ-9** | How are self-paced Foundations, articles, research and videos delivered — CMS/static content, or a backend content domain? | Risk of building an LMS; content pillars in v2 §51. | Static/editorial content outside the event domain for V1; a content domain is FUTURE. |
+| **OQ-10** | Should sessions auto-complete after `ends_at` (reconciliation job) or stay manual? | Operational hygiene; the codebase uses operator-run reconciliation commands, no schedulers. | Manual in V1; optional dry-run/apply command later. |
+| **OQ-11** | Resource files: external links only, or WOLVSTREET-hosted uploads (reusing the private storage/scanning pipeline)? | Storage provider, malware scanning and retention are unresolved production decisions already. | External URLs in V1. |
+| **OQ-12** | Do registrants retain access to REGISTRANTS resources after cancelling / after the event? | Access semantics. | Attended participants keep access; others lose it on cancellation. |
+| **OQ-13** | **Confirm the participant model**: new Academy participant record keyed by `user_id` (recommended) vs. evolving legacy `Student` into the v2 participant. | Most consequential modelling decision; drives the migration task. | New record; `Student` → legacy history (§12.2). |
+| **OQ-14** | Is a phone number (or city) required for physical events? | Privacy/data minimisation vs. operations. | Optional Academy-owned field, collected only for physical/hybrid events if operations require it. |
+| **OQ-15** | Should hosts/mentors manage their own sessions (roster, attendance, resources)? | Needs host-scoped authorisation in the Academy access module. | Not in V1. |
+| **OQ-16** | Should STAFF (not only ADMIN) operate Academy? | Existing debt: every operational route is ADMIN-only. | Decide with the admin role split; V1 stays ADMIN. |
+| **OQ-17** | **Legacy paid Academy cut-over**: does the paid three-month course (a) stop taking new students when v2 Academy launches, or (b) continue alongside free events as a separately named programme (possibly Lab-adjacent)? Are there live paying students/enrollments, and how are they honoured to completion? | Business, legal and customer-commitment decision; gates DEPRECATE→retire, the Lab spec, and the public copy/legal-content change (which needs compliance sign-off). Option (b) would still keep the paid course **outside** the free Academy event model (no fees on events). | (a): honour all existing enrollments to completion/withdrawal; stop new paid Academy enrollments when v2 Academy launches; migration task designs the freeze. |
+| **OQ-18** | Timezone and locale: Academy is India-first (IST) today. Are events expected across timezones? | Display defaults. | Store UTC + IANA tz per event/session; default `Asia/Kolkata`. |
+| **OQ-19** | Should participants be able to see who else is registered (community) or host names only? | Privacy. | No attendee visibility in V1. |
+| **OQ-20** | Data retention for registrations/attendance of free events. | Privacy/legal; retention is already an open platform decision. | Follow the platform retention decision when made. |
+
+---
+
+## 27. Implementation Dependencies
+
+| # | Dependency | Owner | Blocks |
+|---|---|---|---|
+| D1 | Decision on OQ-13 (participant model) and OQ-17 (legacy cut-over) | Product/human review | Academy domain model, migration strategy |
+| D2 | Account acquisition for public registrants (OQ-1) | Identity domain task | Self-service registration launch (admin-registered flow can proceed) |
+| D3 | Academy access module evolution: v2 participant resolution in `app/core/academy_access.py` while keeping legacy `Student` resolution for legacy routes; keep Task 04 tests green | Academy domain/API task | Participant APIs |
+| D4 | **Table/enum naming**: legacy tables `academysession` and `attendance` and enums `AcademySessionStatus`, `AttendanceStatus` already exist. v2 tables/enums need distinct names (e.g. `academy_event`, `academy_event_session`, `academy_registration`, `academy_session_attendance`, `academy_resource`, `academy_participant`) | Academy domain model task | Migrations |
+| D5 | Additive Alembic migration(s) from head `b8d3e6f1a2c5` creating v2 Academy tables; no legacy table changes | Academy implementation task | Everything v2 |
+| D6 | Timezone convention (UTC-naive persistence + IANA display tz, as admission appointments) applied to sessions | Academy domain model task | Sessions |
+| D7 | Notification capability (OQ-5) | Platform task | Automatic promotion, reminders |
+| D8 | Legal copy for registration acknowledgement (OQ-4) | Legal/product | Registration acknowledgement field |
+| D9 | Frontend: public Academy pages, participant "My Academy", admin Academy screens | Frontend tasks (Phase 2.4) | User-visible launch |
+| D10 | Lab redesign removing Academy-based eligibility | Lab spec / Lab V1 tasks | Full removal of Academy→Lab legacy coupling |
+
+---
+
+## 28. Proposed Next Engineering Steps
+
+Each is a separate, narrowly scoped task; none is started by this spec.
+
+1. **Human/product review of this spec**, resolving at least OQ-1, OQ-4, OQ-13, OQ-17 (D1).
+2. **WOLVS Lab Product Specification** (v2 §58 step 3) — including Lab's own
+   membership/eligibility independent of Academy, and the fate of the current
+   Lab enrollment/billing/consent machinery.
+3. **Academy V1 domain model & API design** — tables, constraints, indexes,
+   enums (distinct names, D4), service boundaries, endpoint contracts, error
+   reason codes, access-module changes (D3), audit trail shape.
+4. **Legacy Academy migration & freeze strategy** — how legacy paid enrollments
+   are honoured and frozen (OQ-17), what "DEPRECATE" means per route, labelling
+   legacy docs, and eventual retirement criteria (no destructive migration).
+5. **Academy V1 backend implementation** — additive migration(s), models,
+   services, public/participant/admin routes, tests for §15 rules and §19
+   boundaries (including an explicit "Academy registration does not change Lab
+   eligibility or membership" test).
+6. **Identity: public account acquisition** (OQ-1) if confirmed.
+7. **Frontend (Phase 2.4)** — replace the public Academy page, add "My Academy",
+   add admin Academy screens; retire legacy admin pages per step 4.
+8. **Documentation follow-ups** — mark `architecture/target-architecture.md` as
+   superseded by v2; label Academy legacy docs; update Lab docs after the Lab spec.
+
+---
+
+*End of WOLVS Academy Product Specification (V1).*
