@@ -1,17 +1,19 @@
-"""Provision an empty PostgreSQL database through the Alembic migration chain.
+"""Provision a new, empty PostgreSQL database with the WOLVSTREET V2 schema.
 
 Run from backend: python -m app.scripts.bootstrap_database
 DATABASE_URL comes from the environment / .env. Never run this on populated data.
 
-Alembic is the schema authority: this command is equivalent to
-``alembic upgrade head`` with safety guards added. It refuses non-PostgreSQL
-URLs and any database whose public schema already contains objects, and holds
-an advisory lock so two provisioning runs cannot race. Existing databases must
-be upgraded with ``alembic upgrade head`` instead.
+Alembic is the schema authority: this command applies the V2 migration lineage
+(root: the V2 foundation baseline) with safety guards added. It refuses
+non-PostgreSQL URLs and any database whose public schema already contains
+objects, and holds an advisory lock so two provisioning runs cannot race.
 
-``alembic/bootstrap_e12a4b6c8d90.sql`` is no longer executed here. It is kept
-as a frozen historical reference that the PostgreSQL migration tests compare
-against.
+The V2 baseline is a fresh pre-production schema, not a continuation of the
+retired pre-V2 lineage, and there is no migration path from that lineage. A
+database that still holds the retired schema is never upgraded through the
+baseline: drop and recreate it empty, then run this bootstrap. Once a database
+has been provisioned on the V2 lineage, later additive V2 revisions are applied
+to it with ``alembic upgrade head`` as usual.
 """
 from pathlib import Path
 
@@ -57,7 +59,11 @@ def bootstrap_database(url: str) -> None:
                 """)).scalar_one()
                 connection.commit()
                 if occupied:
-                    raise RuntimeError("Refusing bootstrap: public schema is not empty. Use alembic upgrade head for existing databases.")
+                    raise RuntimeError(
+                        "Refusing bootstrap: public schema is not empty. A database holding the retired pre-V2 "
+                        "schema must be recreated empty, not upgraded; a database already on the V2 lineage "
+                        "takes later revisions with alembic upgrade head."
+                    )
                 # env.py runs the migrations on this connection inside its own
                 # transaction; enum additions use Alembic autocommit blocks.
                 config.attributes["connection"] = connection

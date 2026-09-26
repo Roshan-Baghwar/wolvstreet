@@ -1,118 +1,25 @@
-﻿import {
-  CalendarClock,
-  BookOpen,
-  CreditCard,
-  FileCheck2,
-  GraduationCap,
-  LayoutDashboard,
-  Package,
-  Archive,
-  Users,
-  WalletCards,
-  X,
-} from 'lucide-react'
+﻿import { LayoutDashboard, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import './Sidebar.css'
 
+// V2 admin areas (Academy, then Lab) add their groups here when built.
 const navigationGroups = [
   {
-    title: 'Academy',
+    title: 'Overview',
     items: [
       {
         label: 'Dashboard',
         path: '/admin',
         icon: LayoutDashboard,
       },
-      {
-        label: 'Students',
-        path: '/admin/students',
-        icon: GraduationCap,
-      },
-      {
-        label: 'Leads',
-        path: '/admin/leads',
-        icon: Users,
-      },
-      {
-        label: 'Appointments',
-        path: '/admin/appointments',
-        icon: CalendarClock,
-      },
-      {
-        label: 'Cohorts',
-        path: '/admin/cohorts',
-        icon: BookOpen,
-      },
-      {
-        label: 'Products',
-        path: '/admin/products',
-        icon: Package,
-      },
-      {
-        label: 'Enrollments',
-        path: '/admin/enrollments',
-        icon: FileCheck2,
-      },
-      {
-        label: 'Consent Templates',
-        path: '/admin/consent-templates',
-        icon: FileCheck2,
-      },
-    ],
-  },
-  {
-    title: 'Finance',
-    items: [
-      {
-        label: 'Overview',
-        path: '/admin/finance',
-        icon: LayoutDashboard,
-      },
-      {
-        label: 'Payments',
-        path: '/admin/payments',
-        icon: CreditCard,
-      },
-      {
-        label: 'Subscriptions',
-        path: '/admin/subscriptions',
-        icon: WalletCards,
-      },
-    ],
-  },
-  {
-    title: 'Operations',
-    items: [
-      {
-        label: 'Overview',
-        path: '/admin/operations',
-        icon: LayoutDashboard,
-      },
-      {
-        label: 'Sessions',
-        path: '/admin/sessions',
-        icon: CalendarClock,
-      },
-      {
-        label: 'Attendance',
-        path: '/admin/attendance',
-        icon: Users,
-      },
-    ],
-  },
-  {
-    title: 'Records',
-    items: [
-      { label: 'Archived Records', path: '/admin/archives', icon: Archive },
     ],
   },
 ]
 
 function Sidebar({ isOpen, onClose }) {
   const { pathname } = useLocation()
-  const evaluation = /^\/admin\/enrollments\/[^/]+\/evaluation\/?$/.test(pathname)
   const { admin } = useAuth()
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 760px)').matches)
   useEffect(() => {
@@ -160,7 +67,7 @@ function Sidebar({ isOpen, onClose }) {
             <div className="sidebar-group-items">
               {group.items.map((item) => {
                 const Icon = item.icon
-                const isActive = evaluation ? item.path === '/admin/archives' : pathname === item.path || (item.path !== '/admin' && pathname.startsWith(item.path + '/'))
+                const isActive = pathname === item.path || (item.path !== '/admin' && pathname.startsWith(item.path + '/'))
 
                 return (
                   <Link

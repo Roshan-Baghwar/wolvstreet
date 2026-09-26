@@ -43,8 +43,7 @@ test('sidebar keeps routes, active semantics and a usable mobile drawer', async 
   const [component, css, layout] = await Promise.all([
     source('components/Sidebar/Sidebar.jsx'), source('components/Sidebar/Sidebar.css'), source('components/Layout/AdminLayout.jsx'),
   ])
-  for (const path of ['/admin/students', '/admin/leads', '/admin/cohorts', '/admin/products', '/admin/enrollments', '/admin/consent-templates', '/admin/finance', '/admin/operations', '/admin/archives']) assert.ok(component.includes(path), path)
-  assert.doesNotMatch(component, /Legacy Rewards|Legacy Archive|\/admin\/rewards|\/admin\/evaluations/)
+  assert.match(component, /path: '\/admin'/)
   assert.match(component, /aria-current=\{isActive \? 'page'/)
   assert.match(component, /WOLVSTREET\./)
   assert.match(css, /\.sidebar-link\s*\{[\s\S]*?min-height: 44px/)
@@ -58,7 +57,7 @@ test('sidebar keeps routes, active semantics and a usable mobile drawer', async 
 
 test('header exposes route context, drawer state and wordmark scope', async () => {
   const [component, css] = await Promise.all([source('components/Header/Header.jsx'), source('components/Header/Header.css')])
-  for (const title of ['Dashboard', 'Students', 'Leads', 'Cohorts', 'Products', 'Enrollments', 'Consent templates', 'Archived Records', 'Finance', 'Collections', 'Subscriptions', 'Operations', 'Sessions']) assert.ok(component.includes(`'${title}'`), title)
+  assert.match(component, /'Dashboard'/)
   assert.match(component, /aria-controls="admin-navigation"/)
   assert.match(component, /aria-expanded=\{menuOpen\}/)
   assert.match(component, /header-eyebrow admin-wordmark/)
@@ -69,24 +68,16 @@ test('header exposes route context, drawer state and wordmark scope', async () =
   assert.match(css, /\.notification-badge\s*\{[\s\S]*?top: -7px[\s\S]*?right: -10px/)
 })
 
-test('dashboard separates operations, gross collections and lifecycle truth', async () => {
-  const [component, css] = await Promise.all([source('pages/admin/Dashboard.jsx'), source('pages/admin/Dashboard.css')])
-  for (const phrase of ['Operational summary', 'Billing and gross collections', 'Academy Gross Collections', 'Lab Gross Collections', 'Finance Review Required', 'These figures are not revenue or profit', 'Academy course lifecycle']) assert.ok(component.includes(phrase), phrase)
-  assert.match(component, /operationsStats/)
-  assert.match(component, /financeStats/)
-  assert.match(component, /stat-value-placeholder/)
-  assert.match(component, /role="alert"/)
-  assert.match(component, /Try again/)
-  assert.match(component, /disabled=\{isLoading \|\| operationsLoading\}/)
-  assert.match(css, /grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/)
-  assert.match(css, /\.finance-stats-grid \{ grid-template-columns: repeat\(3/)
-  assert.match(css, /\.finance-stats-grid \.stat-card:nth-child\(4\) \{ grid-column: 1 \/ span 2; \}/)
-  assert.equal((component.match(/label: '(?:Enrollment Payments|Academy Gross Collections|Lab Gross Collections|Pending Billing Orders|Finance Review Required)'/g) || []).length, 5)
-  assert.doesNotMatch(component, /label: '.*Sixth/i)
-  assert.match(component, /Needs Attention/)
-  assert.match(component, /Nothing currently needs attention/)
-  assert.match(css, /font-variant-numeric: tabular-nums/)
-  assert.match(css, /@media \(max-width: 600px\)[\s\S]*?grid-template-columns: 1fr/)
+test('admin shell no longer depends on retired legacy admin APIs', async () => {
+  const [layout, dashboard, router, sidebar, header] = await Promise.all([
+    source('components/Layout/AdminLayout.jsx'), source('pages/admin/Dashboard.jsx'), source('app/App.jsx'),
+    source('components/Sidebar/Sidebar.jsx'), source('components/Header/Header.jsx'),
+  ])
+  for (const file of [layout, dashboard, router, sidebar, header]) {
+    assert.doesNotMatch(file, /api\/(?:dashboard|students|leads|enrollments|cohorts|products|finance|operations|payments|consents|evaluations|labMemberships|academyBilling|academyOperations|appointments)/)
+  }
+  assert.match(dashboard, /No administration areas yet/)
+  assert.doesNotMatch(header, /ACADEMY OPERATIONS/)
 })
 
 test('core search controls share one focus treatment and retain accessible sizing', async () => {
@@ -94,10 +85,6 @@ test('core search controls share one focus treatment and retain accessible sizin
   assert.match(css, /\.students-search input,\.leads-search input,\.registry-search input\):focus-visible \{ outline: none; \}/)
   assert.match(css, /\.students-search input,\.leads-search input,\.registry-search input\) \{ font-size: 16px; \}/)
   assert.match(css, /\.students-search,\.leads-search,\.registry-search > div\) \{ min-height: 44px; height: 44px; \}/)
-  for (const pageName of ['pages/admin/Students.jsx', 'pages/admin/Leads.jsx', 'pages/admin/Enrollments.jsx']) {
-    const page = await source(pageName)
-    assert.match(page, /type="search"/)
-  }
 })
 
 test('reduced motion and responsive gutters are explicit', async () => {

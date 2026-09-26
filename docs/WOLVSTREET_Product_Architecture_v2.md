@@ -1127,7 +1127,18 @@ member onboarding, diagnostic, curriculum, lessons, practice, assignments, journ
 
 ## Existing Platform
 
-Continue supporting: authentication, admin, leads, users, core operational infrastructure
+Continue supporting: authentication, users/identity, admin, and core operational infrastructure where still valid.
+
+> **Engineering note (Phase 2, Task 10 — clarification, not a product-direction
+> change).** "Leads" is not currently implemented. The legacy `Lead`
+> implementation (typed by the retired product enum, with conversion into the
+> retired `Student`) was removed in the pre-production clean-slate reset, with
+> no compatibility layer. A future **neutral enquiry / Lead capability** remains
+> an open V2 capability; its shape and schema belong to a future scoped task
+> (see
+> [WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md)
+> D7). Until then the public site offers only a temporary email contact
+> fallback.
 
 ## Do not prematurely build
 

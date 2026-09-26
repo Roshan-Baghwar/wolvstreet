@@ -6,24 +6,6 @@ import './Header.css'
 
 const routeTitles = [
   [/^\/admin\/?$/, 'Dashboard'],
-  [/^\/admin\/students\//, 'Student workspace'],
-  [/^\/admin\/students/, 'Students'],
-  [/^\/admin\/leads/, 'Leads'],
-  [/^\/admin\/appointments/, 'Appointments'],
-  [/^\/admin\/cohorts/, 'Cohorts'],
-  [/^\/admin\/products/, 'Products'],
-  [/^\/admin\/enrollments\/.+\/evaluation/, 'Legacy history'],
-  [/^\/admin\/enrollments/, 'Enrollments'],
-  [/^\/admin\/consent-templates/, 'Consent templates'],
-  [/^\/admin\/archives/, 'Archived Records'],
-  [/^\/admin\/finance/, 'Finance'],
-  [/^\/admin\/payments/, 'Collections'],
-  [/^\/admin\/subscriptions/, 'Subscriptions'],
-  [/^\/admin\/operations/, 'Operations'],
-  [/^\/admin\/attendance\//, 'Attendance'],
-  [/^\/admin\/attendance/, 'Attendance'],
-  [/^\/admin\/sessions\//, 'Session workspace'],
-  [/^\/admin\/sessions/, 'Sessions'],
 ]
 
 function Header({ onMenuClick, menuButtonRef, menuOpen, notifications, notificationsLoading, notificationsError, onRetryNotifications }) {
@@ -149,7 +131,7 @@ function Header({ onMenuClick, menuButtonRef, menuOpen, notifications, notificat
           {notificationsOpen && (
             <section id="notification-panel" className="notification-panel" role="dialog" aria-modal="false" aria-labelledby="notification-title">
               <header>
-                <div><span>ACADEMY OPERATIONS</span><h2 id="notification-title">Items needing attention</h2></div>
+                <div><span>ADMIN CONSOLE</span><h2 id="notification-title">Items needing attention</h2></div>
                 <button ref={notificationCount || notificationsLoading || notificationsError ? undefined : firstNotificationRef} type="button" onClick={closeNotifications} aria-label="Close notifications">×</button>
               </header>
               <div className="notification-panel-content">

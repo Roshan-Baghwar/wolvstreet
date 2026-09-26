@@ -19,7 +19,7 @@ async function apiRequest(path, options = {}) {
     response = await fetch(`${API_BASE_URL}${path}`, { ...fetchOptions, headers })
   } catch (error) {
     if (error.name === 'AbortError') throw error
-    throw new Error('Unable to reach Academy. Check your connection and try again.')
+    throw new Error('Unable to reach WOLVSTREET. Check your connection and try again.')
   }
 
   if (response.status === 401 && token && !['/auth/login', '/auth/token'].includes(path) && localStorage.getItem('wolvs_access_token') === token) {

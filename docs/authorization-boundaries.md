@@ -4,15 +4,20 @@ Technical note for Phase 2 Task 04. Product intent lives in
 [WOLVSTREET_Product_Architecture_v2.md](WOLVSTREET_Product_Architecture_v2.md).
 Identity and sign-in are described in
 [identity-and-authentication.md](identity-and-authentication.md), and the
-identity ↔ Academy participant link in
+identity ↔ product participant rule in
 [identity-product-participant-boundary.md](identity-product-participant-boundary.md).
+
+> **Phase 2 Task 10 (clean-slate reset).** The legacy Academy access module
+> (`app/core/academy_access.py`, built on the retired `Student` record) and
+> every legacy admin route were removed. Layers 1–2 below are unchanged; layer 3
+> is currently empty and is rebuilt by each V2 domain. The Task 04 route audit
+> is kept below as history, followed by the current inventory.
 
 ## Rule
 
 ```text
 UserAccount       ≠ membership
 UserRole          ≠ product membership
-Student.user_id   ≠ Academy entitlement
 Academy participation ≠ Lab membership
 authentication    ≠ product access
 ```
@@ -30,20 +35,20 @@ request
   │     valid bearer token, known identity, status == ACTIVE          else 401
   ▼  2. Platform role             app/core/deps.py · require_role / require_any_role / get_current_admin
   │     holds the role(s) the endpoint lists                          else 403
-  ▼  3. Domain participation      owned by the domain, e.g. app/core/academy_access.py
+  ▼  3. Domain participation      owned by each V2 domain's access module (none built yet)
   │     the identity is linked to this domain's participant record    else 403
   ▼  4. Resource / domain rules   the endpoint or domain service
-        this record is the caller's; enrollment/billing/consent state  404 / 409 / 403
+        this record is the caller's; domain lifecycle state            404 / 409 / 403
 ```
 
 An endpoint uses layer 2, layer 3, or both, depending on the resource:
 
 | Resource | Required |
 |---|---|
-| Platform administration (all current admin console routes) | `get_current_admin` |
+| Platform administration (future admin routes) | `get_current_admin` |
 | Future staff operation | `require_any_role(STAFF, ADMIN)` (or whichever roles the endpoint explicitly accepts) |
 | Future mentor action | `require_role(MENTOR)` plus any domain check (e.g. mentor of *this* cohort) |
-| Academy participant resource | `require_academy_participant` + `ensure_own_student` + any lifecycle check |
+| Future Academy participant resource | an Academy-owned dependency on the V2 Academy participant record (not built) |
 | Future Lab member resource | a Lab-owned dependency on a Lab-owned member record (not built) |
 | Floor / Mind | their own dependencies when those domains exist (not built) |
 
@@ -64,7 +69,7 @@ Authentication alone grants only `GET /auth/me`.
 
 | Role | Semantics | Used by today |
 |---|---|---|
-| `ADMIN` | Platform-wide administrative authority. | Every admin console route (114 routes, via `get_current_admin`). |
+| `ADMIN` | Platform-wide administrative authority. | No route yet (the legacy admin routes were retired in Task 10); every future admin route uses `get_current_admin`. |
 | `STAFF` | Operational authority, only where an endpoint explicitly accepts it. | No route yet. |
 | `MENTOR` | Mentoring/instructor capability, only where an endpoint explicitly requires it. | No route yet. |
 | `MEMBER` | An ordinary authenticated platform identity. Grants access to **no** product. | No route yet. |
@@ -86,63 +91,57 @@ Primitives:
 
 403 responses use one generic message and do not name the missing role.
 
-## Layer 3 — Domain participation (Academy)
+## Layer 3 — Domain participation
 
-`app/core/academy_access.py` is the Academy side of the boundary:
+Each product domain owns its own access module, layered after layers 1–2 and
+resolving the caller's participant record in that domain by
+`<domain participant>.user_id == current_user.id`:
 
-- `require_academy_participant` → the caller's own legacy `Student` record,
-  resolved by `student.user_id == current_user.id`. Returns **403** when no
-  record is linked. It ignores platform roles, so an ADMIN with no link is not
-  a participant. It also ignores email: a `Student` with the same email but
-  no link does not count.
-- `ensure_own_student(participant, student_id)` → **404** unless the path's
-  `student_id` is the caller's own record. Another participant's record looks
-  exactly like one that does not exist, so its existence is not disclosed.
-
-```python
-@router.get("/academy/students/{student_id}/attendance")
-def my_attendance(student_id: UUID, participant: Student = Depends(require_academy_participant), ...):
-    ensure_own_student(participant, student_id)
-    ...  # then any lifecycle rule (active enrollment, etc.)
-```
+- a missing record is **403**, whatever platform roles the caller holds (an
+  ADMIN with no participant record is not a participant) and regardless of any
+  matching email;
+- a path id that names someone else's record is **404**, indistinguishable
+  from a record that does not exist.
 
 Participant-facing endpoints should prefer "me"-shaped routes that take no
-`student_id` at all. If a route does take an id, it must call
-`ensure_own_student`.
+record id at all.
 
-**What the link means.** `UserAccount` + `student.user_id` means *this identity
-is this Academy participant record*. It does **not** mean an active
-enrollment, an event registration, access to every Academy resource, Lab
-membership, Floor access, or any other entitlement. Endpoints that need those
-states must check them in layer 4. This dependency does not do it for them.
+**Current state.** No domain access module exists. The legacy Academy module
+(`require_academy_participant` / `ensure_own_student` over `student.user_id`)
+was retired with `Student` in Task 10. The V2 Academy (Academy spec §12, §21)
+and V2 Lab (Lab spec §9, §24) each add their own module over their own
+participant record when built.
 
-**Other domains.** Lab, Floor and Mind will each add their own module of this
-kind (for example `lab_access.py` over a Lab-owned member record keyed by
-`user_id`) when they are built. There is deliberately **no**
+**What a participant link means.** It means *this identity is this domain's
+participant record*. It does **not** mean an event registration, an active
+membership, access to every resource of the product, or any entitlement in
+another product. Endpoints that need those states check them in layer 4.
+
+**No generic membership.** There is deliberately **no**
 `require_product_membership` and no `ProductMembership` table, because the
-products have different lifecycles and eligibility rules. Academy access never
-implies Lab access. The legacy Lab eligibility rule (an active Academy
-enrollment or graduation, see [wolvs-lab-foundation.md](wolvs-lab-foundation.md))
-is an admin-side policy and is not an authorisation grant.
+products have different lifecycles and rules. Academy participation never
+implies, gates or feeds Lab access; the Lab never reads Academy data
+(`test_lab_modules_never_import_academy_modules` guards the import direction).
 
 ## Dependency direction
 
 ```text
 app/core/security.py ─┐
-app/models/identity.py├─► app/core/deps.py ◄── app/core/academy_access.py ──► app/services/academy_participants.py
+app/models/identity.py├─► app/core/deps.py ◄── future domain access modules (Academy, Lab, …)
 app/services/identity.py┘        ▲
-                                 └── admin routes (get_current_admin)
+                                 └── future admin routes (get_current_admin)
 ```
 
 The identity layer (`deps.py`, `security.py`, `services/identity.py`,
-`models/identity.py`, `routes/auth.py`) imports no product module. Domain
-access modules import `deps.py`, never the other way round. Tests
-(`test_identity_and_platform_authorisation_do_not_import_domain_modules`,
+`models/identity.py`, `routes/auth.py`) imports only identity-layer modules and
+never a product module. Domain access modules import `deps.py`, never the other
+way round. Tests
+(`test_identity_and_platform_authorisation_depend_only_on_the_identity_layer`,
 `test_identity_layer_does_not_reference_product_participation`) enforce this.
 
-## Route audit (Task 04)
+## Route audit (Task 04, historical)
 
-All 124 mounted routes were enumerated from the application:
+All 124 mounted routes were enumerated from the application at the time:
 
 | Class | Count | Guard |
 |---|---|---|
@@ -164,13 +163,32 @@ Findings:
   `test_every_admin_route_rejects_an_authenticated_member` checks each admin
   route returns 403 to a MEMBER+STAFF+MENTOR identity.
 
-Known limitations / follow-up (not changed in Task 04):
+## Current route inventory (Task 10)
 
-- Everything operational requires ADMIN. When STAFF is meant to run parts of
-  the admin console, the relevant routes must be moved deliberately to
-  `require_any_role(STAFF, ADMIN)`, route by route.
-- Public `POST /leads` and `POST /waitlist` have no rate limiting or abuse
-  protection. `GET /waitlist/count` exposes the size of an in-memory list.
+After the clean-slate reset the application mounts only the foundation:
+
+| Class | Routes | Guard |
+|---|---|---|
+| Admin | none yet | `get_current_admin` for every future admin route |
+| Identity | `GET /auth/me` | `get_current_user` |
+| Public | `/`, `/health`, `/ready`, `POST /auth/login`, `POST /auth/token` | none |
+
+Structural tests replace the Task 04 counts (Clean-Slate D11):
+
+- `test_route_inventory_every_non_public_route_keeps_its_admin_guard` requires
+  every route outside an explicit public/identity allowlist to depend on
+  `get_current_admin`. Adding a public route is a deliberate, reviewed change
+  to that allowlist.
+- `test_every_admin_route_rejects_an_authenticated_member` checks every admin
+  route (as V2 domains add them) returns 403 to a MEMBER+STAFF+MENTOR identity.
+- `test_every_mounted_route_comes_from_the_audited_route_modules` ensures
+  nothing is mounted around the audited route modules.
+
+Known limitations / follow-up:
+
+- When STAFF is meant to run operations, routes must accept
+  `require_any_role(STAFF, ADMIN)` deliberately, route by route.
 - Tokens cannot be revoked individually (logout is client-side). Disabling
   the account is the revocation mechanism.
-- Audit columns keep historical names (`created_by_admin_id`, …).
+- Any future public write route (e.g. a V2 enquiry capture) needs rate
+  limiting / abuse protection designed with it.

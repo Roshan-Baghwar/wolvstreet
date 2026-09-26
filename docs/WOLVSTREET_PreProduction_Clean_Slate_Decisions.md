@@ -187,8 +187,12 @@ preserved as legacy code. **[v2]**
 
 ### 9.1 Lead (D7 — WORKING DECISION)
 
-- The possibility of a **neutral CRM-style `Lead`** (a prospective relationship
-  or contact) is retained. **[assumption]**
+- The **legacy `Lead` implementation is retired completely** (executed in
+  Task 10): no `lead` table, no `/leads` routes, no compatibility layer. The
+  possibility of a future capability is **not** a reason to retain the legacy
+  implementation. **[repo]**
+- The possibility of a future **neutral enquiry / CRM-style `Lead`** (a
+  prospective relationship or contact) remains **open**. **[assumption]**
 - Any future Lead is detached completely from the obsolete model:
   - no `Student` dependency;
   - no `POST /leads/{id}/convert` → Student;
@@ -196,9 +200,12 @@ preserved as legacy code. **[v2]**
   - no legacy `ProductType` coupling (`interested_in` must not be typed by the
     retiring product enum);
   - no automatic Academy/Lab membership semantics.
-- The exact Lead domain shape (fields, statuses, interest vocabulary, public
-  capture flow, whether the current table survives the reset or is recreated)
-  is a later product/domain decision. **[open]**
+- Whether such a capability is built, and its exact domain shape (fields,
+  statuses, interest vocabulary, public capture flow), is a later
+  product/domain decision with its own scoped task. Task 10 introduces no Lead
+  schema. **[open]**
+- Until then, the public enquiry sections are a **temporary email (mailbox)
+  contact fallback**, not a V2 enquiry architecture. **[repo]**
 
 ### 9.2 AdmissionAppointment (D8 — WORKING DECISION)
 
@@ -355,7 +362,7 @@ Decision status summary:
 | D4 | `Student` retired; not a historical anchor | **SETTLED** |
 | D5 | Legacy Academy model retired | **SETTLED FOR RETIREMENT** |
 | D6 | Legacy Lab model and Academy coupling retired | **SETTLED FOR RETIREMENT** |
-| D7 | Neutral CRM `Lead`, detached from the legacy model | **WORKING DECISION** (shape open) |
+| D7 | Legacy `Lead` retired; a future neutral enquiry/`Lead` capability stays open, detached from the legacy model | **WORKING DECISION** (legacy retired in Task 10; future capability and shape open) |
 | D8 | `AdmissionAppointment` is legacy, a retirement candidate | **WORKING DECISION** |
 | D9 | Document-security pipeline is a retirement candidate | **WORKING DECISION** |
 | D10 | Razorpay is a retirement candidate; not authoritative | **WORKING DECISION** |

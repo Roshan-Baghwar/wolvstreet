@@ -7,7 +7,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { headerLinks, footerGroups } from '../src/pages/public/publicConfig.js'
 import { labPrice, labMembership, labDisclaimer } from '../src/pages/public/labContent.js'
-import { publicLeadContext } from '../src/pages/public/publicLeadContext.js'
 
 test('Lab content, homepage architecture and shared navigation support the standalone product', async () => {
   const server = await createServer({ cacheDir: 'node_modules/.vite-lab-tests', server: { middlewareMode: true, ws: false }, appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] } })
@@ -36,11 +35,3 @@ test('Lab content, homepage architecture and shared navigation support the stand
   } finally { await server.close() }
 })
 
-test('Lab enquiries use the supported Lab classification and preserve context', () => {
-  assert.deepEqual(publicLeadContext('lab', 'Academy graduate'), { interested_in: 'lab', message: '[WOLVS Lab enquiry]\nAcademy graduate' })
-  assert.ok(publicLeadContext('lab', 'a'.repeat(2970)).message.length <= 3000)
-  assert.ok(publicLeadContext('lab', '').message.includes('WOLVS Lab'))
-  assert.deepEqual(publicLeadContext('academy', ''), { interested_in: 'academy', message: null })
-  assert.deepEqual(publicLeadContext('wolvs_floor', 'Hello'), { interested_in: 'wolvs_floor', message: 'Hello' })
-  assert.deepEqual(publicLeadContext('', ''), { interested_in: null, message: null })
-})

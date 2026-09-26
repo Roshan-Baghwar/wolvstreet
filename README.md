@@ -7,7 +7,7 @@ The main `frontend/` application is the single public and admin entry point. Sta
 ## Current structure
 
 ```text
-frontend/       React + Vite: public website, login, Academy admin
+frontend/       React + Vite: public website, login, admin console shell
 backend/        Shared FastAPI service, models, migrations, tests
 apps/           Future application boundaries; not separate runnable frontends
 packages/       Future shared package boundaries
@@ -44,7 +44,7 @@ npm run dev
 - `/about`, `/contact`, `/faq` — brand information, enquiries, and answers
 - `/terms-and-conditions`, `/privacy-policy`, `/refund-policy`, `/risk-disclosure` — legal drafts
 - `/login` — existing admin sign-in
-- `/admin` and existing nested admin URLs — protected administration
+- `/admin` — protected admin console (a neutral shell until V2 Academy/Lab admin screens exist)
 
 Public pages do not require authentication. Direct links and refreshes work through Vite's SPA fallback. The backend root at port 8000 is an API status response, not the website. Port 5174 is strict: Vite reports a port conflict rather than silently moving the app.
 
@@ -59,7 +59,7 @@ python -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-Copy `backend/.env.example` to `backend/.env` only if no environment file exists; configure the intended database and secrets. Follow [database provisioning](docs/academy-database-provisioning.md) for migrations and setup. Do not overwrite an existing `.env` or provision over user data. On macOS/Linux, activate with `source .venv/bin/activate`.
+Copy `backend/.env.example` to `backend/.env` only if no environment file exists; configure the intended database and secrets. Follow [database provisioning](docs/database-provisioning.md) for migrations and setup. Do not overwrite an existing `.env` or provision over user data. On macOS/Linux, activate with `source .venv/bin/activate`.
 
 Run `npm install` inside `frontend/` only if dependencies are missing. The frontend uses `VITE_API_BASE_URL` including `/api/v1`; `frontend/.env.example` documents the local value. The existing development fallback targets `http://localhost:8000/api/v1`. Backend example CORS configuration includes `http://localhost:5174`.
 

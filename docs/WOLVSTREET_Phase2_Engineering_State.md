@@ -1,8 +1,8 @@
 # WOLVSTREET — Phase 2 Engineering State
 
 **Status:** Engineering checkpoint (not a product specification)
-**Checkpoint baseline:** `dev` at `527eea4` (merge of PR #45, Phase 2 Task 06), amended in Task 09 (`dev` at `051c52d`)
-**Alembic head at this checkpoint:** `b8d3e6f1a2c5` (legacy lineage; to be replaced by a fresh V2 baseline, §6)
+**Checkpoint baseline:** `dev` at `527eea4` (merge of PR #45, Phase 2 Task 06), amended in Task 09 (`dev` at `051c52d`) and Task 10 (branch `task/phase2-10-clean-slate-schema-reset` from `dev` at `68bf5ad`)
+**Alembic head at this checkpoint:** `67d220efa493` — V2 foundation baseline, the single revision of the active lineage (§6.1)
 
 > **Clean-slate amendment (Task 09).** WOLVSTREET is **pre-production** and **V2
 > is authoritative**. Obsolete legacy business architecture may be removed
@@ -15,6 +15,13 @@
 > left options open, it is superseded by those decisions. Future Academy/Lab
 > engineering is designed from the V2 specifications, not from legacy schema
 > constraints.
+
+> **Clean-slate reset completed (Task 10).** The legacy Academy and Lab
+> business systems, `Student`, the Academy → Lab coupling, legacy
+> billing/subscription/consent/evaluation/reward code, `Lead` and
+> `AdmissionAppointment` have been **removed** from the backend, the database
+> and the admin frontend. The active Alembic lineage was reset to a single V2
+> foundation baseline containing only `UserAccount`/`UserRole`. See §6.
 
 ---
 
@@ -60,10 +67,13 @@ Follow-on documentation tasks:
 |---|---|---|---|
 | — | Phase 2 Engineering State checkpoint (this document) | **COMPLETED** | `4af8998`, PR #46 → `bf7e6bf` |
 | 08 | Pre-Production Legacy Retirement Inventory | **COMPLETED** | `174aeb2`, PR #47 → `051c52d` |
-| 09 | Clean-Slate Decisions + Source-of-Truth Alignment | This change | [WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md) |
+| 09 | Clean-Slate Decisions + Source-of-Truth Alignment | **COMPLETED** | `17b5fb5`, PR #48 → `68bf5ad`; [WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md) |
 
-No legacy code, schema or test has been removed yet. Removal and the migration
-reset are later engineering tasks (§10).
+Engineering tasks after the specification foundation:
+
+| Task | Title | Status | Reference |
+|---|---|---|---|
+| 10 | Clean-Slate Schema Reset (legacy retirement + fresh V2 migration baseline) | **COMPLETED** on branch `task/phase2-10-clean-slate-schema-reset` (PR pending) | §6 |
 
 ---
 
@@ -81,12 +91,12 @@ lives in the documents referenced.
 | Lab membership is owned by the Lab domain, keyed to `user_id`, and independent of Academy. | [WOLVS_Lab_Product_Specification.md](WOLVS_Lab_Product_Specification.md) §4, §9, §24 |
 | There is no generic `ProductMembership` table and no `require_product_membership()` dependency. | [identity-product-participant-boundary.md](identity-product-participant-boundary.md), [authorization-boundaries.md](authorization-boundaries.md) |
 | No new generic or product-specific platform role is introduced; product relationships are domain records. | Academy spec §4.2; Lab spec §7 |
-| Domain access is enforced by each domain's own access module layered after authentication and role checks (Academy: `app/core/academy_access.py`; Lab: future Lab-owned module). No policy engine or permission tables. | [authorization-boundaries.md](authorization-boundaries.md) |
+| Domain access is enforced by each domain's own access module layered after authentication and role checks (Academy and Lab: future domain-owned modules; the legacy `academy_access.py` was retired in Task 10). No policy engine or permission tables. | [authorization-boundaries.md](authorization-boundaries.md) |
 | Academy and Lab are separate products with separate data, lifecycles and rules. | Product Architecture v2 §3, §8, §38 |
 | Academy → Lab is an optional progression, not a dependency, entitlement or mandatory funnel. | Product Architecture v2 §7, §28, §40 |
 | WOLVSTREET is pre-production; V2 is authoritative. Obsolete legacy Academy/Lab structures are **retired completely**: not preserved as history, no compatibility layer, no legacy migration compatibility. Valid shared infrastructure is retained. | [Clean-Slate Decisions](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md) D1–D6; Product Architecture v2 §42 |
 | `Student` is not a historical anchor and retires; the future Academy participant is `UserAccount → Academy-owned participant`. | Clean-Slate D4 |
-| The active Alembic lineage is reset to a fresh V2 baseline (execution deferred); Git history preserves the old files. | Clean-Slate D3 |
+| The active Alembic lineage is a fresh V2 baseline (`67d220efa493`, Task 10); Git history preserves the old files. | Clean-Slate D3 |
 | Tests verify behaviour and architectural guarantees, not implementation counts. | Clean-Slate D11 |
 | v2 Lab is a paid professional trader-development platform. It is **not** a signal, brokerage, prop-firm, payout, managed-account, copy-trading, guaranteed-income, or P&L/lifestyle product. | Product Architecture v2 §8–§9, §41; Lab spec §2.2 |
 
@@ -166,58 +176,120 @@ This section is a summary; the specification governs Lab product behaviour.
 - **Future practice progression** (chart exercises, historical scenarios,
   decision exercises in V2; trade simulation, paper trading, process analytics
   and intelligent development in V3+) is explicitly future work.
-- **Legacy coupling:** the Lab-to-Academy dependency in the current
-  implementation is documented (Lab spec §24.1, §32; Inventory §6) but **not yet
-  removed**. It is **settled for retirement** together with the whole legacy Lab
-  (Clean-Slate D6). The V2 Lab is built fresh, not refactored from it.
+- **Legacy coupling:** the Lab-to-Academy dependency (Lab spec §24.1, §32;
+  Inventory §6) was **removed** with the whole legacy Lab in Task 10
+  (Clean-Slate D6). No code path computes Lab eligibility from Academy data.
+  The V2 Lab is built fresh from its specification.
 
 ---
 
-## 6. Legacy / transition state
+## 6. Clean-slate reset state (Task 10)
 
-The following are **settled for retirement** (Clean-Slate D1–D10). They are
-not accidental architecture decisions and not historical anchors. They remain in
-the codebase **only until the clean-slate implementation tasks remove them**.
-They are then deleted, not migrated or preserved; Git history is the only record.
-**Do not modify them outside such a task.** The complete component-level map is
-the [Legacy Retirement Inventory](WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md).
+The legacy business systems that were **settled for retirement** (Clean-Slate
+D1–D10) have been deleted, not migrated or preserved. Git history is the only
+record. The component-level map remains the
+[Legacy Retirement Inventory](WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md).
 
-| Area | Legacy state | Reference |
-|---|---|---|
-| Academy-dependent Lab eligibility | `app/services/lab_eligibility.py` requires an active or completed Academy `Enrollment`/`AcademyEnrollmentTerm`. It is used by `GET /students/{id}/lab-eligibility`, Lab enrollment creation, Lab order and renewal creation, and post-payment activation. | Lab spec §24.1, §32 C1 |
-| Lab anchored on Academy records | Lab membership is an `Enrollment` of a legacy `Student` in a `LAB` `Product`. | Lab spec §29.1, §32 C4 |
-| Lab billing/subscription structures | `BillingOrder` → `Payment` → `MembershipPeriod`, with `Subscription` as the period container. They are keyed to `enrollment_id` / `subscription_id`. | Lab spec §6, §29.1 |
-| Hard-coded Lab price | The ₹4,999 price is enforced by a DB check constraint (`ck_billingorder_purpose_amount`), by `LAB_LAUNCH_PRICE`, in product/enrollment validation, in the seed data and in frontend copy. | Lab spec §32 C3 |
-| Lab consent framing | The risk acknowledgement is titled "Third-Party Provider Acknowledgement". | Lab spec §9.8, §32 C5 |
-| Public Lab positioning | `frontend/src/pages/public/Lab.jsx` and `labContent.js` present "Funded Trader Preparation" exclusively for Academy students. | Lab spec §32 C2 |
-| Legacy paid Academy | The three-month paid course is built on `Student`, `Cohort`, `Enrollment`, `AcademyEnrollmentTerm`, course-fee `BillingOrder`/`Payment`, per-enrollment consent PDFs, `AcademySession`/`Attendance`, and the matching routes, services and admin pages. | Academy spec §22–§23 |
-| Public Academy positioning | The current public Academy page markets a paid programme, which contradicts v2. | Academy spec §22.6 |
-| Retired evaluation/reward | `EvaluationCycle`, `EvaluationAttempt`, `EvaluationRetryPayment` and `Reward` are archived and read-only; their write routes return 410. | [legacy-evaluation-reward-archive.md](legacy-evaluation-reward-archive.md) |
-| Stale architecture doc | `docs/architecture/target-architecture.md` describes an older product set. | Academy spec §22.7 |
-| Legacy docs | `wolvs-lab-foundation.md`, `wolvs-lab-membership-lifecycle.md` and `wolvs-lab-frontend-handoff.md` describe the Academy-gated, payout-readiness Lab. | Lab spec §29.5 |
+### 6.1 Database and migrations
 
-Legacy tests pin legacy behaviour (e.g. `tests/test_lab_foundation.py` pins
-Academy-based Lab eligibility). They are removed together with that behaviour
-in the clean-slate implementation. Retained infrastructure tests are re-pointed
-away from legacy models/routes (Clean-Slate D11).
+- **Active lineage:** one revision, `67d220efa493` (V2 foundation baseline).
+  It creates `useraccount`, `userrole` and the `accountstatus` / `identityrole`
+  enum types, in the shape Task 02 established. Nothing else.
+- **Retired:** the 20-revision legacy lineage (`f38950098cb3` → `b8d3e6f1a2c5`)
+  and `alembic/bootstrap_e12a4b6c8d90.sql` were removed from the working tree.
+  A database carrying a legacy revision is refused and must be recreated.
+- **Removed database objects:** the 23 legacy tables (`student`, `cohort`,
+  `enrollment`, `product`, `academyenrollmentterm`, `academylifecycleevent`,
+  `academysession`, `attendance`, `subscription`, `billingorder`,
+  `membershipperiod`, `payment`, `legalconsent`, `consenttemplateversion`,
+  `consentartifact`, `consentauditevent`, `consentartifactsecurityevent`,
+  `evaluationcycle`, `evaluationattempt`, `evaluationretrypayment`, `reward`,
+  `lead`, `admissionappointment`), their 27 legacy enum types, the 11
+  PostgreSQL triggers and their 10 functions, and every legacy CHECK constraint,
+  partial unique index and `*_admin_id` foreign key. None is created by the new
+  baseline.
+- **Verified clean lifecycle:** empty database → `alembic upgrade head` → only
+  `alembic_version`, `useraccount`, `userrole`, two enum types, zero triggers,
+  zero functions; the schema matches the SQLModel metadata; the application
+  starts; health, readiness, login, `/auth/me` and role checks work. The local
+  development database was dropped and recreated this way.
+- **CI:** the *Backend PostgreSQL migrations* job runs
+  `tests/test_postgres_migrations.py`, which now validates the V2 foundation
+  (single-baseline lineage, models ↔ schema, enum labels, no orphaned
+  triggers/functions/views/sequences, idempotent upgrade, clean downgrade,
+  refusal of pre-populated and legacy-lineage databases, application smoke).
 
----
+### 6.2 Removed code
+
+| Area | Removed |
+|---|---|
+| Legacy Academy | `Student`, `Cohort`, `Enrollment`, `Product`, `AcademyEnrollmentTerm`, `AcademyLifecycleEvent`, `AcademySession`, `Attendance`; course-fee billing (`academy_billing`, `course_payment`); per-enrollment consent; lifecycle, operations and product-write policy services; their routes and schemas |
+| `Student` identity bridge | `student.user_id`, `services/academy_participants.py`, `scripts/reconcile_student_identities.py`, `core/academy_access.py` |
+| Legacy Lab and Academy → Lab coupling | `services/lab_eligibility.py`, `services/lab_membership.py`, `core/lab_policy.py`, `routes/lab_memberships.py`, `schemas/lab*.py`, `GET /students/{id}/lab-eligibility`, Lab branches of enrollment/consent/activation, `MembershipPeriod`, `Subscription` |
+| Billing / payments | `BillingOrder`, `Payment`, `payments`/`gateway`/`subscriptions`/`finance` routes, `POST /webhooks/razorpay`, `core/razorpay_client.py`, the `razorpay` package and `RAZORPAY_*` settings (Clean-Slate D10) |
+| Evaluation / reward | `EvaluationCycle`, `EvaluationAttempt`, `EvaluationRetryPayment`, `Reward`, evaluation/reward/legacy-archive routes, `core/evaluation_policy.py`, `core/legacy_retirement.py` |
+| Document security | `consent_storage`, `document_security`, `pdf_security`, `malware_scanner`, `consent_security_reconciliation`, the `pypdf` package, `CONSENT_*`/`CLAMAV_*` settings, and the staging/production consent-storage startup requirement (Clean-Slate D9; used only by the retired consent workflow) |
+| CRM | `Lead` (typed by the retiring `ProductType` enum, with Student-conversion semantics) and `AdmissionAppointment` with their routes, services, schemas and tests (Clean-Slate D7/D8). **Legacy Lead: retired.** A future neutral enquiry/Lead capability is **open** (not designed, no schema) |
+| Other | in-memory `/waitlist`, legacy admin dashboard/operations endpoints, 12 legacy reconciliation/verification/seed scripts, `verify_payment_locks`, `backend/pytest_results.txt` |
+| Admin frontend | every legacy admin page, component and API module; the admin console is a neutral shell (Dashboard placeholder, single sidebar entry) until V2 admin screens exist |
+| Public frontend | the enquiry form's submission to `POST /leads`; the enquiry sections now point to the WOLVSTREET mailbox as a **temporary contact fallback, not a V2 Lead implementation**. Public positioning copy is otherwise unchanged (see §6.4) |
+
+### 6.3 Retained foundation
+
+`UserAccount`, `UserRole`, `AccountStatus`, `IdentityRole` (MEMBER, STAFF,
+MENTOR, ADMIN — unchanged); `core/config.py` (deployment validation),
+`core/deps.py`, `core/security.py`, `core/time.py`; `services/identity.py`;
+`routes/auth.py`, `routes/health.py`; the `main.py` app factory, CORS,
+trusted-host and safe-error middleware; Alembic `env.py`;
+`scripts/bootstrap_database.py`, `scripts/create_admin.py`,
+`scripts/verify_database_bootstrap.py`; the CI workflow; the admin/public
+frontend shells, auth primitives and design system.
+
+Mounted API: `/`, `/health`, `/ready`, `POST /auth/login`, `POST /auth/token`,
+`GET /auth/me`. Backend tests cover identity, authentication, account status,
+roles, authorisation layering and import boundaries, configuration, readiness,
+safe errors, CORS, the UTC clock contract and the PostgreSQL migration lineage.
+Count-based route assertions were replaced by structural guards (D11).
+
+### 6.4 Intentionally not implemented / still outstanding
+
+- **Not implemented (by design):** Academy V2 (participants, events, sessions,
+  registrations, attendance, resources), Lab V2 (members, billing, curriculum,
+  practice, …), any payment provider, any enquiry/lead capture, any document
+  upload pipeline, any admin screen for V2 domains.
+- **Public content:** the public Academy/Lab/Home/FAQ/legal copy still carries
+  legacy positioning (three-month paid course, Academy-only "funded trader
+  preparation" Lab, ₹4,999). Replacing it needs product and legal review (Lab
+  LOQ-28) and is a separate frontend/content task. The legal drafts also still
+  mention an enquiry form.
+- **Legacy documentation:** the legacy docs listed in Inventory §9.5
+  (`academy-v1-*`, `wolvs-lab-*`, `consent-document-operations.md`,
+  `architecture/evaluation-lifecycle-*`, `architecture/target-architecture.md`,
+  …) describe deleted code and are retained only because the V2 specifications
+  and the Task 08/09 records link to them. Retiring or labelling them is a
+  documentation follow-up.
+- **Local untracked data:** git-ignored local files (`backend/storage/`,
+  `backend/*.db`, `*.sqlite`) are legacy test artifacts and can be deleted
+  locally; nothing depends on them.
 
 ## 7. Completed engineering foundation (Tasks 01–04)
 
 | Task | What was established |
 |---|---|
-| 01 | Alembic is the schema authority. An empty PostgreSQL database is built by `alembic upgrade head` alone: the root revision `f38950098cb3` now creates the original schema. Bootstrap/verification scripts were updated. `tests/test_postgres_migrations.py` was added. The GitHub Actions workflow `.github/workflows/backend-tests.yml` was added with two jobs, SQLite pytest and PostgreSQL migrations, running on pushes to `dev`/`main` and on PRs targeting them. See [academy-database-provisioning.md](academy-database-provisioning.md). |
+| 01 | Alembic is the schema authority. An empty PostgreSQL database is built by `alembic upgrade head` alone. Bootstrap/verification scripts were updated. `tests/test_postgres_migrations.py` was added. The GitHub Actions workflow `.github/workflows/backend-tests.yml` was added with two jobs, SQLite pytest and PostgreSQL migrations, running on pushes to `dev`/`main` and on PRs targeting them. (The legacy root `f38950098cb3` it hardened was replaced by the V2 baseline in Task 10.) See [database-provisioning.md](database-provisioning.md). |
 | 02 | Migration `a3f1c9e7b2d4` renamed `adminuser` → `useraccount` in place, replaced `is_active` with `status` (`ACTIVE`/`DISABLED`), lower-cased emails with a CHECK, and added `userrole` (ADMIN granted to pre-existing accounts). JWT (HS256, `sub` + `exp`) is issued via `/auth/login` and `/auth/token`, with `/auth/me`. Status and roles are re-read on every request. There is no public registration; accounts are provisioned by `create_admin` / `services/identity.py`. See [identity-and-authentication.md](identity-and-authentication.md). |
-| 03 | Migration `b8d3e6f1a2c5` added a nullable, unique `student.user_id` → `useraccount.id` with a deterministic, ambiguity-refusing backfill. It added `services/academy_participants.py` for resolution, reconciliation and explicit linking, and `python -m app.scripts.reconcile_student_identities` (dry run, `--apply`, `--link-student/--to-user`). `student_id` remains a legacy Academy-domain identifier. See [identity-product-participant-boundary.md](identity-product-participant-boundary.md). |
-| 04 | Request layering: authentication → platform role → domain participation → resource rules. It added `require_any_role`, `require_role`, `get_current_admin` and `app/core/academy_access.py` (`require_academy_participant`, `ensure_own_student` → 404 for others' records). The route audit found 124 routes: 114 admin, 1 identity, 9 public. Tests cover 401/403 semantics, route-guard inventory and import boundaries (the identity layer imports no product module). No schema change. See [authorization-boundaries.md](authorization-boundaries.md). |
+| 03 | Established the rule that product participation is owned by each product domain and keyed by `user_id`, with no `ProductMembership`. Its `Student`-based mechanism (`student.user_id`, backfill, `academy_participants.py`, `reconcile_student_identities`) was retired in Task 10; the rule stands. See [identity-product-participant-boundary.md](identity-product-participant-boundary.md). |
+| 04 | Request layering: authentication → platform role → domain participation → resource rules. It added `require_any_role`, `require_role`, `get_current_admin` and a legacy Academy access module (retired in Task 10; the layering pattern stands). Tests cover 401/403 semantics, route-guard inventory and import boundaries (the identity layer imports no product module). No schema change. See [authorization-boundaries.md](authorization-boundaries.md). |
 
-Known foundation debt recorded in Task 04:
+Known foundation debt (Task 04, updated in Task 10):
 
-- every operational route is ADMIN-only;
-- no rate limiting on public `POST /leads` / `POST /waitlist`;
-- no individual token revocation;
-- audit columns keep historical `*_admin_id` names.
+- no individual token revocation (disabling the account is the mechanism);
+- STAFF operations must be opted into route by route;
+- any future public write route (e.g. a V2 enquiry capture) needs rate
+  limiting designed with it.
+
+(The public `POST /leads` / `POST /waitlist` routes and the legacy `*_admin_id`
+audit columns no longer exist.)
 
 CI status of individual runs is not recorded in Git history and is not asserted
 here. The workflow above is the required gate.
@@ -247,10 +319,9 @@ hard-code them as if they were decided (Lab spec §31; Academy spec §26.2).
 | Lab admission / joining model | Lab LOQ-8 |
 | Lab agreement / terms mechanism and text | Lab LOQ-2 |
 | Lab instructor/mentor operating model (staffing, review cadence) | Lab LOQ-11 |
-| Exact Lead domain shape; whether `AdmissionAppointment` is retired or replaced | Clean-Slate D7, D8 |
-| Whether V2 needs document uploads (fate of the document-security pipeline) | Clean-Slate D9 |
-| Payment provider selection (after the V2 billing model) | Clean-Slate D10; Lab LOQ-1 |
-| Migration reset execution: baseline contents, CI sequencing, dev DB recreation | Clean-Slate D3, §13 |
+| Whether V2 needs enquiry/lead capture, and its shape (the legacy `Lead` and `AdmissionAppointment` were retired in Task 10) | Clean-Slate D7, D8 |
+| Whether V2 needs document uploads (the legacy pipeline was retired in Task 10) | Clean-Slate D9; Academy OQ-11; Lab LOQ-2/LOQ-16 |
+| Payment provider selection (after the V2 billing model; the legacy Razorpay integration was retired in Task 10) | Clean-Slate D10; Lab LOQ-1 |
 | Relationship of future Floor, Mind and Intelligence to Lab | Lab LOQ-24, LOQ-25, LOQ-26 |
 | STAFF (non-admin) operations for Academy and Lab | Academy OQ-16; Lab LOQ-20 |
 | Notifications capability | Academy OQ-5; Lab §33 D8 |
@@ -265,6 +336,13 @@ This document does not answer these questions.
 - the migration of legacy subscription/billing structures.
 
 In each case the legacy structures are retired and nothing is migrated.
+
+**Executed by the clean-slate reset (Task 10):** migration reset execution
+(baseline contents, CI sequencing, dev database recreation — Clean-Slate D3
+§13); retirement of `AdmissionAppointment` (D8), the document-security pipeline
+(D9) and the Razorpay integration (D10). The legacy `Lead` implementation was
+retired rather than kept as a CRM shell (D7); whether V2 needs a neutral
+enquiry model remains open.
 
 ---
 
@@ -287,10 +365,11 @@ In each case the legacy structures are retired and nothing is migrated.
 9. **Legacy code is not authoritative.** V2 wins every conflict. Obsolete
    legacy business code is retired, not reused or kept for compatibility. Valid
    shared infrastructure is retained (Clean-Slate D1, D2).
-10. **Migrations.** The active lineage is reset **once**, to a fresh V2 baseline,
-    during the pre-production clean-slate reset (Clean-Slate D3). From that
-    baseline on, migrations are additive and reviewed and applied revisions are
-    not edited. No legacy (pre-production) rows are preserved.
+10. **Migrations.** The active lineage was reset **once**, to the V2 baseline
+    `67d220efa493`, in the pre-production clean-slate reset (Clean-Slate D3,
+    Task 10). From that baseline on, migrations are additive and reviewed and
+    applied revisions are not edited. No legacy (pre-production) rows were
+    preserved.
 11. **Tests and CI remain mandatory.** Tests verify behaviour and architectural
     guarantees, not implementation counts. Legacy tests are removed with the
     behaviour they pin (Clean-Slate D11).
@@ -305,14 +384,10 @@ This is a **working engineering sequence**. It is not a locked roadmap and may
 change after product/architecture review, especially as the open decisions in
 §8.3 are resolved.
 
-0. **Clean-slate implementation:**
-   - Retire the legacy domains, in the working order evaluation/reward → legacy
-     Lab and Academy→Lab coupling → legacy Academy → shell decoupling
-     (Inventory §15).
-   - Reset to a fresh V2 migration baseline (Clean-Slate D3).
-   - Replace count-based tests (D11).
-1. Academy domain model & persistence design (from the Academy spec, on the
-   identity foundation only)
+0. ~~Clean-slate implementation~~ — **done in Task 10** (§6): legacy domains
+   retired, fresh V2 migration baseline, count-based tests replaced.
+1. **Next — Task 11:** Academy domain model & persistence design (from the
+   Academy spec, on the identity foundation only)
 2. Academy implementation slices
 3. Lab domain model & persistence design (from the Lab spec, including the V2
    billing design; no legacy migration)
@@ -334,7 +409,7 @@ change after product/architecture review, especially as the open decisions in
 | [WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md) | Clean-slate / legacy-retirement decisions (D1–D11); these override preservation language anywhere else |
 | [WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md) | Component-level retirement map (superseded by the decisions where they differ) |
 | `WOLVSTREET_Phase2_Engineering_State.md` (this document) | Current engineering checkpoint and status |
-| Technical notes (`identity-and-authentication.md`, `identity-product-participant-boundary.md`, `authorization-boundaries.md`, `academy-database-provisioning.md`, …) | How the completed foundation is implemented |
+| Technical notes (`identity-and-authentication.md`, `identity-product-participant-boundary.md`, `authorization-boundaries.md`, `database-provisioning.md`, …) | How the completed foundation is implemented |
 | Git history | Implementation history |
 | Chat / conversation | Reasoning and temporary working context. **Not** the durable source of truth; anything decided in conversation must be written into the documents above to count. |
 
