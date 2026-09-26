@@ -33,3 +33,6 @@ frontend/.env
 # --- Test / local databases ---
 *.sqlite
 *.sqlite3
+
+# Claude Code local outputs
+Claude outputs/

@@ -23,7 +23,7 @@ from sqlmodel import SQLModel, Session, select
 from app import models
 from app.core.config import get_settings
 from app.core.security import verify_password
-from app.scripts.bootstrap_database import bootstrap_database, BASELINE, BACKEND
+from app.scripts.bootstrap_database import bootstrap_database, migration_head, BACKEND
 
 
 def inventory(engine):
@@ -196,7 +196,7 @@ def main():
     created = False
     try:
         with existing.connect() as connection:
-            assert connection.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == BASELINE, 'Existing database must already be at the tested head.'
+            assert connection.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == migration_head(), 'Existing database must already be at the tested head.'
         before = inventory(existing)
         existing_url = url.render_as_string(hide_password=False)
         alembic(existing_url, 'current')

@@ -109,7 +109,7 @@ node --test tests/*.test.mjs
 $env:VITE_API_BASE_URL='https://api.example.invalid/api/v1'; npm run build
 ```
 
-For PostgreSQL 16, provision a disposable database using the frozen bootstrap,
+For PostgreSQL 16, provision a disposable database with `alembic upgrade head`,
 run `python -m app.scripts.verify_database_bootstrap` and the focused Lab and
 Academy verifiers, then remove only the named disposable resources. No live
 gateway request is part of verification.
