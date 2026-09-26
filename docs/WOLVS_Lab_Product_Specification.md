@@ -25,7 +25,7 @@ Same convention as the Academy specification:
 | **[v2]** | Established by Product Architecture v2. Not open for re-decision here. |
 | **[repo]** | Established by committed Phase 2 decisions / code (Tasks 01–05). |
 | **[assumption]** | A product/implementation assumption made by this spec. Can be changed in review without contradicting v2. |
-| **[open]** | A genuinely unresolved decision, listed in §31 as an `OPEN QUESTION` with a recommended default so engineering is not blocked. It must be confirmed. |
+| **[open]** | A genuinely unresolved decision, listed in §31 as an `OPEN QUESTION` with a recommended default so engineering is not blocked. The default is a working direction, not a settled rule; it must be confirmed by a human/product decision. |
 
 Business rules are numbered **LB-n** (§28). Open questions are numbered **LOQ-n** (§31).
 
@@ -112,7 +112,7 @@ superseded by v2 and this spec (§32, C2).
 
 | # | Principle | Concrete meaning | Source |
 |---|---|---|---|
-| P1 | **Build capability, not dependency.** | Features develop the member's own judgement; nothing tells them what trade to take; instructor involvement should reduce over time, not grow. | [v2 §2, §41.4] |
+| P1 | **Build capability, not dependency.** | Features develop the member's own judgement; nothing tells them what trade to take; Lab develops increasing member independence rather than dependency on instructors, while supporting the instructor/mentor involvement the development model calls for. | [v2 §2, §41.4] |
 | P2 | **Development over entertainment.** | No engagement mechanics whose purpose is time-on-site. | [v2 §41.5] |
 | P3 | **Process over P&L.** | Development is measured by process evidence (plans, risk adherence, reviews), never by money made. V1 stores no currency P&L. | [v2 §20, §24] |
 | P4 | **Risk awareness over profit promises.** | Risk is a first-class capability area; no guarantees anywhere. | [v2 §9, §41.2] |
@@ -272,7 +272,9 @@ Repeat / advance                                        Profile focus changes; n
 Every V1 concept exists to serve one stage of this loop. A concept that does not
 serve the loop is not V1.
 
-Dependency on instructors is actively limited **[P1]**:
+Lab builds increasing member independence rather than dependency on
+instructors **[P1]**. Instructor feedback, mentoring and reviews remain core
+to Lab; the following keep them from becoming a dependency:
 
 - Practice gives immediate, automatic feedback where answers are objective, so
   learning does not wait for an instructor.
@@ -392,13 +394,31 @@ Access is not granted by a status field alone. It is granted by an
    SUSPENDED ──terminate──▶ ENDED
 ```
 
-| State | Meaning | Member access (§23) |
+The lifecycle records two different facts, and they must not be merged:
+
+- **Membership status** (`status`): the *current* state of the Lab membership
+  relationship. It is one of the five values below.
+- **End reason** (`end_reason`): *why* a membership was closed. It is set only
+  when the status becomes `ENDED`: `CANCELLED` \| `EXPIRED` \| `TERMINATED` \|
+  `WITHDRAWN_BEFORE_START` (§9.1). It is never a status in its own right.
+
+| Status | Meaning | Member access (§23) |
 |---|---|---|
-| `PENDING` | Admitted; not yet started (agreement and/or first entitlement outstanding). | Membership status, agreement, onboarding only |
-| `ACTIVE` | Membership in force **and** a current entitlement period exists. | Full Lab member functionality |
-| `LAPSED` | Membership not ended, but no current entitlement (unpaid renewal). | Read-only own records (LOQ-6) |
-| `SUSPENDED` | Administrative restriction (e.g. conduct), regardless of entitlement. | Membership status page only |
-| `ENDED` | Membership closed; history retained. | Read-only own records (LOQ-6) |
+| `PENDING` | The membership relationship exists (admitted) but has not yet become active: the agreement and/or first entitlement is outstanding. | Membership status, agreement, onboarding only |
+| `ACTIVE` | The member **currently has Lab access**: the relationship is in force **and** a current entitlement period exists. | Full Lab member functionality |
+| `LAPSED` | The membership relationship remains valid (not closed), but there is **currently no active entitlement** (e.g. unpaid renewal). | Read-only own records (LOQ-6) |
+| `SUSPENDED` | Access has been **intentionally suspended by an authorised operator** (admin), e.g. for conduct, regardless of entitlement. The relationship is not closed. | Membership status page only |
+| `ENDED` | The membership relationship itself has been **deliberately closed**; `end_reason` records why. History retained. | Read-only own records (LOQ-6) |
+
+**Cancellation is not termination.** Scheduling cancellation sets the
+`cancel_at_period_end` flag on an `ACTIVE` member; the status stays `ACTIVE`
+and access continues until the current entitlement period ends. Only then does
+reconciliation move the member to `ENDED` with `end_reason = CANCELLED` (§9.5).
+Termination is a separate, immediate admin action that moves the member to
+`ENDED` with `end_reason = TERMINATED` (§9.6). Likewise, `LAPSED` (no current
+entitlement) is not `ENDED` with `end_reason = EXPIRED`; the latter only
+happens when the relationship is closed — by an admin, or by a lapse limit if
+LOQ-5 adopts one.
 
 Rules:
 
@@ -626,7 +646,8 @@ brokerage account, P&L, balances, win rate or trading-account credentials. **[ta
 2. **Periodic development review** — an instructor reviews the member's recent
    work (submissions, shared journal entries, practice) and records a profile
    feedback entry, optionally new assessments, updated focus and objectives.
-   Cadence is LOQ-11 (recommended: at least monthly while `ACTIVE`).
+   Cadence is an open product/operational decision (LOQ-11); the recommended
+   direction of at least monthly while `ACTIVE` is not a locked rule.
 3. **Milestone demonstration** — when a milestone is demonstrated, the
    instructor may record a new assessment for that area in the same action
    (source `MILESTONE`). It is not automatic. **[assumption]**
@@ -1558,6 +1579,14 @@ behaviour they pin. **[repo; Academy §22.5]**
 
 ## 31. Open Questions
 
+This section separates three kinds of statement, which carry different weight:
+
+| Kind | Meaning | Can later implementation rely on it? |
+|---|---|---|
+| **Architecture decisions** (§31.1) | Constraints intentionally locked by v2 or committed Phase 2 work. | Yes — they are requirements. Changing one needs an explicit architecture decision. |
+| **Product assumptions** (§31.2, tagged **[assumption]**) | Current working directions chosen by this spec so the domain can be designed. | As working direction only; product review may change them without contradicting v2. |
+| **Open questions** (§31.3, tagged **[open]**) | Decisions that require a future human/product decision. | **No.** A recommended default is a suggestion to keep engineering unblocked, not a settled business rule. Implementation must not hard-code it as if decided; where it must proceed first, it should keep the choice easy to change. |
+
 ### 31.1 Architecture decisions (settled — not open)
 
 - Lab is an independent product domain; its member record is keyed by
@@ -1572,7 +1601,7 @@ behaviour they pin. **[repo; Academy §22.5]**
 
 ### 31.2 Product assumptions made by this spec
 
-(Changeable in review without contradicting v2; tagged **[assumption]** inline.)
+(Current working directions, not locked; changeable in review without contradicting v2; tagged **[assumption]** inline.)
 
 - Member lifecycle `PENDING/ACTIVE/LAPSED/SUSPENDED/ENDED`; reactivation reuses the record.
 - Admin-initiated admission in V1.
@@ -1591,7 +1620,10 @@ behaviour they pin. **[repo; Academy §22.5]**
 
 ### 31.3 Unresolved business/product decisions — `OPEN QUESTION`
 
-| ID | OPEN QUESTION | Why it matters | Recommended default |
+Every entry below remains open until a human/product decision is recorded. The
+last column is a recommended default (working direction), **not** a decision.
+
+| ID | OPEN QUESTION | Why it matters | Recommended default (not locked) |
 |---|---|---|---|
 | **LOQ-1** | **Exact commercial/billing model:** final price, recurring auto-charge vs manual renewal, trials, discounts, GST/tax and invoices, refunds (incl. on termination), treatment of an already-paid future period when cancelling. | Drives the billing redesign; legal/finance. | Keep the legacy manual-renewal model (no auto-charge, no refunds in-system) re-anchored to Lab member; price as configuration; tax/invoice as a separate finance decision. |
 | **LOQ-2** | **Agreement mechanism:** keep admin-verified signed PDFs, or a versioned click-through acceptance recorded on the member? Final text of the agreement and the (rewritten) risk acknowledgement. | Compliance; onboarding friction; operational load. | Versioned click-through acceptance for self-service; retain the PDF infrastructure for any document legal requires in signed form. Needs legal sign-off. |
@@ -1603,7 +1635,7 @@ behaviour they pin. **[repo; Academy §22.5]**
 | **LOQ-8** | **Admission model:** open self-serve join-and-pay, application with selection/readiness screening, or admin-only? Selection criteria if any (never Academy-based). Depends on public account acquisition (shared with Academy OQ-1). | Defines the join flow and public copy. | V1 admin-admitted from enquiry; self-serve later once public signup exists. No Academy criterion under any option. |
 | **LOQ-9** | Is a new diagnostic required on reactivation after a long absence, or ever periodically? | Baseline accuracy. | Not required in V1. If adopted later: an admin may issue a new baseline after a long absence; the earlier reviewed attempt is kept as history, not voided. |
 | **LOQ-10** | Should curriculum progression be gated (prerequisites, baseline required first)? | Structure vs autonomy. | No gating in V1; recommended order only. |
-| **LOQ-11** | **Instructor/mentor model:** mentor-to-member ratio, direct mentor for every member vs cohort instructors only, periodic review cadence, response-time expectations, whether external/part-time mentors are used. | Operating cost; product promise. | Every `ACTIVE` member has at least one assigned instructor (via cohort or direct); monthly development review. |
+| **LOQ-11** | **Instructor/mentor model:** mentor-to-member ratio, direct mentor for every member vs cohort instructors only, periodic review cadence, response-time expectations, whether external/part-time mentors are used. | Operating cost; product promise. **Staffing and review frequency are human product/operational decisions, not architecture.** Implementation must not assume a fixed instructor-to-member ratio, a mandatory review cadence, or that every member has an instructor, unless this decision explicitly establishes it. | *Recommended direction only (not locked):* every `ACTIVE` member has at least one assigned instructor (via cohort or direct); monthly development review. |
 | **LOQ-12** | **Journal privacy and retention:** instructor visibility of private-entry metadata; physical erasure on member request; exceptional admin access process; should currency P&L ever be allowed; retention after `ENDED`. | Privacy, legal, product trust. | Metadata (counts/dates) visible to assigned instructors; soft delete in product with erasure via a documented request process; no currency P&L; retention per platform policy. |
 | **LOQ-13** | Curriculum versioning and multiple tracks (e.g. futures-focused vs FX-focused). | Content evolution without breaking progress. | Single curriculum, in-place edits, archive-not-delete; versioning when a second track is needed. |
 | **LOQ-14** | Consequences of missed assignment due dates. | Accountability vs pressure. | None automatic; visible to instructor. |
