@@ -1,4 +1,4 @@
-"""Unit tests must never inherit deployment credentials or storage paths."""
+"""Unit tests must never inherit deployment credentials."""
 import os
 from pathlib import Path
 
@@ -14,12 +14,6 @@ os.environ.update({
     'ENVIRONMENT': 'test',
     'DATABASE_URL': 'sqlite://',
     'JWT_SECRET_KEY': 'testsecret',
-    'RAZORPAY_KEY_ID': '',
-    'RAZORPAY_KEY_SECRET': '',
-    'RAZORPAY_WEBHOOK_SECRET': 'test-webhook-secret',
-    'CONSENT_STORAGE_ROOT': 'storage/test-consents',
-    'CONSENT_QUARANTINE_ROOT': 'storage/test-consent-quarantine',
-    'CONSENT_MALWARE_SCANNER_MODE': 'test_fake',
     'TRUSTED_HOSTS': '',
     'CORS_ORIGINS': 'http://localhost:5173,http://localhost:5174',
 })

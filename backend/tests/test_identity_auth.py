@@ -45,6 +45,20 @@ def client():
     return TestClient(app)
 
 
+# The foundation mounts no administrative API yet (V2 domains add them), so
+# ADMIN behaviour is exercised on a probe guarded exactly as product admin
+# routes are: by app.core.deps.get_current_admin.
+ADMIN_PROBE = "/admin-probe"
+
+
+@pytest.fixture
+def admin_probe():
+    probe = FastAPI()
+    probe.add_api_route(ADMIN_PROBE, lambda admin=Depends(get_current_admin): {"ok": True})
+    probe.dependency_overrides[get_session] = override_get_session
+    return TestClient(probe)
+
+
 def make_user(email="member@example.com", *roles, status=AccountStatus.ACTIVE) -> uuid.UUID:
     with Session(engine) as session:
         user = create_user(session, email=email, password=PASSWORD, full_name="Test Person", roles=roles)
@@ -180,50 +194,49 @@ def test_invalid_tokens_are_rejected_with_401(client, token_kind):
     assert response.headers["www-authenticate"] == "Bearer"
 
 
-def test_disabling_an_account_revokes_its_existing_tokens(client):
+def test_disabling_an_account_revokes_its_existing_tokens(client, admin_probe):
     user_id = make_user("admin@example.com", IdentityRole.ADMIN)
     headers = bearer(client, "admin@example.com")
+    assert admin_probe.get(ADMIN_PROBE, headers=headers).status_code == 200
     with Session(engine) as session:
         user = session.get(UserAccount, user_id)
         user.status = AccountStatus.DISABLED
         session.commit()
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
-    assert client.get("/api/v1/admin/dashboard/summary", headers=headers).status_code == 401
+    assert admin_probe.get(ADMIN_PROBE, headers=headers).status_code == 401
 
 
 # --- Authorisation ------------------------------------------------------------
 
 
-def test_authentication_and_admin_authorisation_are_distinct(client):
+def test_authentication_and_admin_authorisation_are_distinct(client, admin_probe):
     make_user("member@example.com", IdentityRole.MEMBER)
     make_user("admin@example.com", IdentityRole.ADMIN)
-    path = "/api/v1/admin/dashboard/summary"
-    assert client.get(path).status_code == 401
+    assert admin_probe.get(ADMIN_PROBE).status_code == 401
     member = bearer(client, "member@example.com")
     assert client.get("/api/v1/auth/me", headers=member).status_code == 200
-    denied = client.get(path, headers=member)
+    denied = admin_probe.get(ADMIN_PROBE, headers=member)
     assert denied.status_code == 403
     assert denied.json() == {"detail": "You do not have access to this resource."}
-    assert client.get(path, headers=bearer(client, "admin@example.com")).status_code == 200
+    assert admin_probe.get(ADMIN_PROBE, headers=bearer(client, "admin@example.com")).status_code == 200
 
 
 @pytest.mark.parametrize("roles", [(), (IdentityRole.MEMBER,), (IdentityRole.STAFF,), (IdentityRole.MENTOR,),
                                    (IdentityRole.STAFF, IdentityRole.MENTOR, IdentityRole.MEMBER)])
-def test_non_admin_roles_cannot_use_the_admin_application(client, roles):
+def test_non_admin_roles_cannot_use_admin_routes(client, admin_probe, roles):
     make_user("person@example.com", *roles)
     headers = bearer(client, "person@example.com")
-    for path in ("/api/v1/admin/dashboard/summary", "/api/v1/students", "/api/v1/leads", "/api/v1/admin/finance/summary"):
-        assert client.get(path, headers=headers).status_code == 403, path
+    assert admin_probe.get(ADMIN_PROBE, headers=headers).status_code == 403
 
 
-def test_revoking_admin_role_takes_effect_on_the_next_request(client):
+def test_revoking_admin_role_takes_effect_on_the_next_request(client, admin_probe):
     user_id = make_user("admin@example.com", IdentityRole.ADMIN, IdentityRole.MEMBER)
     headers = bearer(client, "admin@example.com")
-    assert client.get("/api/v1/students", headers=headers).status_code == 200
+    assert admin_probe.get(ADMIN_PROBE, headers=headers).status_code == 200
     with Session(engine) as session:
         revoke_role(session, session.get(UserAccount, user_id), IdentityRole.ADMIN)
         session.commit()
-    assert client.get("/api/v1/students", headers=headers).status_code == 403
+    assert admin_probe.get(ADMIN_PROBE, headers=headers).status_code == 403
     assert client.get("/api/v1/auth/me", headers=headers).json()["roles"] == ["member"]
 
 
@@ -246,12 +259,13 @@ def _admin_routes():
 
 
 def test_every_admin_route_rejects_an_authenticated_member(client):
-    """Guards against any route regressing to 'authenticated == admin'."""
+    """Guards against any route regressing to 'authenticated == admin'.
+
+    The foundation mounts no admin route yet; every admin route a V2 domain
+    adds is covered here automatically."""
     make_user("member@example.com", IdentityRole.MEMBER, IdentityRole.STAFF, IdentityRole.MENTOR)
     headers = bearer(client, "member@example.com")
-    routes = _admin_routes()
-    assert len(routes) > 80
-    for route_path, route in routes:
+    for route_path, route in _admin_routes():
         path = re.sub(r"\{[^}]+\}", str(uuid.uuid4()), route_path)
         for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
             response = client.request(method, path, headers=headers)
@@ -342,12 +356,12 @@ def test_disabled_users_are_rejected_by_every_identity_dependency(client):
     assert login(client, "staff@example.com").status_code == 401
 
 
-def test_an_identity_may_exist_without_any_role_and_is_not_an_administrator(client):
+def test_an_identity_may_exist_without_any_role_and_is_not_an_administrator(client, admin_probe):
     make_user("person@example.com")
     headers = bearer(client, "person@example.com")
     me = client.get("/api/v1/auth/me", headers=headers)
     assert me.status_code == 200 and me.json()["roles"] == []
-    assert client.get("/api/v1/students", headers=headers).status_code == 403
+    assert admin_probe.get(ADMIN_PROBE, headers=headers).status_code == 403
 
 
 def test_member_role_is_granted_only_explicitly():
@@ -367,17 +381,14 @@ def test_provisioning_rejects_invalid_or_reserved_email_addresses(email):
             create_user(session, email=email, password=PASSWORD, full_name="Invalid")
 
 
-# Every mounted API route must be ADMIN-guarded unless it is listed here.
+# Every API route must be ADMIN-guarded unless it is listed here. A new public
+# or identity-only route is a deliberate decision recorded by adding it.
 NON_ADMIN_ROUTES = {
     ("GET", "/auth/me"): "identity",
     ("POST", "/auth/login"): "public",
     ("POST", "/auth/token"): "public",
     ("GET", "/health"): "public",
     ("GET", "/ready"): "public",
-    ("POST", "/leads"): "public",
-    ("POST", "/waitlist"): "public",
-    ("GET", "/waitlist/count"): "public",
-    ("POST", "/webhooks/razorpay"): "public",  # authenticated by Razorpay signature
 }
 
 
@@ -400,7 +411,24 @@ def test_route_inventory_every_non_public_route_keeps_its_admin_guard():
                     else:
                         other_routes[key] = "identity" if depends_on(route.dependant, get_current_user) else "public"
     assert other_routes == NON_ADMIN_ROUTES
-    assert len(admin_routes) == 114
+
+
+def test_every_mounted_route_comes_from_the_audited_route_modules():
+    """The route inventory above scans app/api/routes; nothing may be mounted
+    on the application around it."""
+    import app.api.routes as routes_package
+    from fastapi.routing import APIRoute
+
+    audited = set()
+    for module_info in pkgutil.iter_modules(routes_package.__path__):
+        module = importlib.import_module(f"{routes_package.__name__}.{module_info.name}")
+        for router in (value for value in vars(module).values() if isinstance(value, APIRouter)):
+            audited.update(route.endpoint for route in router.routes if isinstance(route, APIRoute))
+    prefix = get_settings().API_V1_PREFIX
+    for route in (r for r in app.routes if isinstance(r, APIRoute)):
+        if route.path == "/":
+            continue  # unversioned service banner
+        assert route.path.startswith(prefix + "/") and route.endpoint in audited, route.path
 
 
 @pytest.mark.parametrize("path", ["/api/v1/auth/login", "/api/v1/auth/token"])

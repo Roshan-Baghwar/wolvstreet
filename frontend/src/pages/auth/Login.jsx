@@ -58,7 +58,7 @@ function Login() {
         <div className="login-heading">
           <div className="login-eyebrow">ADMINISTRATION</div>
           <h1>Welcome back</h1>
-          <p>Sign in to manage WOLVS Academy.</p>
+          <p>Sign in to the WOLVSTREET admin console.</p>
         </div>
 
         {sessionExpired && <p role="status">Your session expired. Please sign in again.</p>}

@@ -30,8 +30,9 @@ def get_session() -> Generator[Session, None, None]:
 #
 # Roles are platform-level and not hierarchical (ADMIN does not imply STAFF
 # or MENTOR). None of them means membership of a product: Academy, Lab,
-# Floor and Mind access is decided by each domain's own dependencies (e.g.
-# app/core/academy_access.py), never here. See docs/authorization-boundaries.md.
+# Floor and Mind access is decided by each domain's own access module
+# (layered after these dependencies), never here. See
+# docs/authorization-boundaries.md.
 
 
 def get_current_user(

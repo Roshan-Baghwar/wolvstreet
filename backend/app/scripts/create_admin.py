@@ -24,7 +24,7 @@ settings = get_settings()
 def main() -> None:
     engine = create_engine(settings.DATABASE_URL)
     if not inspect(engine).has_table("alembic_version") or not inspect(engine).has_table("userrole"):
-        raise RuntimeError("Provision the database first; see docs/academy-database-provisioning.md.")
+        raise RuntimeError("Provision the database first; see docs/database-provisioning.md.")
 
     email = input("Admin email: ").strip().lower()
     full_name = input("Full name: ").strip()

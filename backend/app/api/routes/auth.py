@@ -23,7 +23,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 def _login(email: str, password: str, session: Session) -> TokenResponse:
     user = authenticate(session, email, password)
     if user is None:
-        logging.getLogger("academy.auth").warning("Login rejected")
+        logging.getLogger("wolvstreet.auth").warning("Login rejected")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",

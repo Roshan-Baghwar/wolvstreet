@@ -8,10 +8,6 @@ Alembic is the schema authority: this command is equivalent to
 URLs and any database whose public schema already contains objects, and holds
 an advisory lock so two provisioning runs cannot race. Existing databases must
 be upgraded with ``alembic upgrade head`` instead.
-
-``alembic/bootstrap_e12a4b6c8d90.sql`` is no longer executed here. It is kept
-as a frozen historical reference that the PostgreSQL migration tests compare
-against.
 """
 from pathlib import Path
 

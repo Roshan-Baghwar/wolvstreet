@@ -1,23 +1,48 @@
 # PostgreSQL database provisioning
 
 Alembic is the schema authority. A genuinely empty PostgreSQL database is built
-entirely by the migration chain:
+entirely by the migration lineage:
 
 ```text
-empty database  →  alembic upgrade head  →  current schema  →  application
+empty database  →  alembic upgrade head  →  V2 foundation schema  →  application
 ```
 
-The root revision `f38950098cb3` creates the original tables and enum types
-that the later revisions expect. It was generated empty originally, because
-the first tables had been created outside Alembic. Every later revision is
-unchanged. Databases that are already migrated have the root recorded as
-applied, so Alembic never re-runs it for them.
+## Active lineage
+
+Since the Phase 2 Task 10 pre-production clean-slate reset the active lineage
+starts at a single V2 baseline:
+
+| Revision | Creates |
+|---|---|
+| `67d220efa493` — WOLVSTREET V2 foundation baseline (root, current head) | `useraccount`, `userrole`, enum types `accountstatus` and `identityrole` |
+
+Nothing else exists in the schema: no product tables, no triggers, no
+functions. V2 domains (Academy, then Lab) add their tables in new, additive,
+reviewed revisions on top of this baseline; applied revisions are not edited.
+
+The previous 20-revision legacy lineage (root `f38950098cb3` → head
+`b8d3e6f1a2c5`) and its frozen snapshot `alembic/bootstrap_e12a4b6c8d90.sql`
+are **not** part of the active lineage. They survive in Git history only
+(Clean-Slate Decisions D3).
 
 Do not use `SQLModel.metadata.create_all()` for PostgreSQL databases, and do not
-`alembic stamp` a database to hide missing migrations. The root revision refuses
-to run if application tables already exist without Alembic history.
+`alembic stamp` a database to hide missing migrations. The baseline refuses to
+run if application tables already exist.
 
-## Existing development or deployed database
+## Databases built from the legacy lineage
+
+WOLVSTREET is pre-production; existing rows are test data. A database whose
+`alembic_version` is a legacy revision (for example `b8d3e6f1a2c5`) cannot be
+upgraded — Alembic reports that it cannot locate the revision — and must be
+**recreated from empty**. For the local Docker database:
+
+```powershell
+docker exec wolvstreet-postgres psql -U wolvstreet -d postgres -c "DROP DATABASE wolvstreet" -c "CREATE DATABASE wolvstreet TEMPLATE template0"
+cd backend
+python -m app.scripts.bootstrap_database
+```
+
+## Existing V2 database
 
 Keep its current `DATABASE_URL`. From `backend` with the virtualenv activated:
 
@@ -49,25 +74,15 @@ python -m app.scripts.create_admin
 ```
 
 `alembic current` and `alembic heads` should both report the single head
-(currently `a3f1c9e7b2d4 (head)`). Admin creation assumes the schema already
+(currently `67d220efa493 (head)`). Admin creation assumes the schema already
 exists and never creates tables; it creates a `useraccount` identity holding
 the ADMIN role (see [identity-and-authentication.md](identity-and-authentication.md)).
 Start the API normally after creating the admin.
 
-Upgrading an existing database to `a3f1c9e7b2d4` converts every `adminuser`
-row into a `useraccount` with the ADMIN role, keeping ids, password hashes and
-active/disabled state. It refuses to run if two accounts' emails differ only by
-letter case; resolve those manually first.
-
 `python -m app.scripts.bootstrap_database` is an optional guarded equivalent of
 `alembic upgrade head` for new databases. It accepts PostgreSQL only, refuses
 any database whose public schema already contains objects, and holds an
-advisory lock so two provisioning runs cannot race. It no longer applies a
-separate SQL snapshot.
-
-`backend/alembic/bootstrap_e12a4b6c8d90.sql` is kept only as a frozen historical
-reference. It is not a provisioning path; the PostgreSQL migration tests compare
-the migration-built schema against it.
+advisory lock so two provisioning runs cannot race.
 
 ## Automated PostgreSQL migration tests
 
@@ -85,19 +100,23 @@ Each test creates its own `wolvs_migration_test_<hex>` database from template0
 and always drops it. The database named in the URL is used only as a
 maintenance connection and is never modified. The tests check that:
 
+- the active lineage is a single baseline revision, with no legacy revision
+  and no snapshot file
 - an empty database reaches the single head with `alembic upgrade head`
-- the result has no differences from the SQLModel models (Alembic comparison)
+- the result has no differences from the SQLModel models (Alembic comparison),
+  and its table set equals the models' table set
 - every PostgreSQL enum type has exactly the Python enum's labels
-- the full catalogue (columns, defaults, CHECK constraints, foreign keys,
-  unique constraints, partial indexes, enum label order) matches a database
-  provisioned the previous way (frozen snapshot plus upgrade), apart from two
-  generated constraint names documented in the test
+- the database contains no triggers, functions, views or sequences beyond the
+  models, and the identity constraints and indexes are present
 - `alembic upgrade head` on a current database changes nothing
+- `alembic downgrade base` leaves an empty schema and re-upgrading rebuilds an
+  identical catalogue
 - the guarded bootstrap command provisions through migrations and refuses
   populated databases
-- the root revision refuses legacy tables without Alembic history
-- the API serves authenticated and public requests against the migrated database
-- the existing concurrent-billing and product-lockdown checks pass on it
+- the baseline refuses databases that already hold tables, and databases on the
+  retired legacy lineage are not adopted
+- health, readiness, authentication and role authorisation work against the
+  migrated database, and PostgreSQL enforces the identity constraints
 
 ## Reproducible provisioning integration check
 
@@ -116,7 +135,4 @@ using Alembic, compares its table/column inventory against development, verifies
 upgrade/head, confirms bootstrap refuses populated databases, creates a
 disposable admin using the real admin script, and verifies its password hash. A
 `finally` block disconnects and drops only that generated database. Development
-data is never deleted or seeded. It also checks concurrent PostgreSQL Academy
-BillingOrder creation and manual settlement: creation reuses one purpose-aware
-course-fee order, settlement creates exactly one linked Paid Payment, and an
-already-active Academy row still rejects the legacy generic payment route.
+data is never deleted or seeded.

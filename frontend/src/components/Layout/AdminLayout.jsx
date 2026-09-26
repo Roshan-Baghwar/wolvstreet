@@ -1,38 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
-import { getDashboardOperations } from '../../api/dashboard'
+import { useEffect, useRef, useState } from 'react'
+import { Outlet } from 'react-router-dom'
 import Sidebar from '../Sidebar/Sidebar'
 import Header from '../Header/Header'
 import './AdminLayout.css'
 
+// No notification source exists until V2 domains provide one; the header
+// renders its empty state.
+const NO_NOTIFICATIONS = []
+
 function AdminLayout() {
-  const { pathname } = useLocation()
-  const request = useRef(0)
   const menuButtonRef = useRef(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [operations, setOperations] = useState(null)
-  const [operationsLoading, setOperationsLoading] = useState(true)
-  const [operationsError, setOperationsError] = useState('')
-
-  const loadOperations = useCallback(async () => {
-    const id = ++request.current
-    setOperationsLoading(true)
-    setOperationsError('')
-    try {
-      const data = await getDashboardOperations()
-      if (id === request.current) setOperations(data)
-    } catch (requestError) {
-      if (id === request.current) setOperationsError(requestError.message || 'Unable to load operational updates.')
-    } finally {
-      if (id === request.current) setOperationsLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    const sequence = request
-    loadOperations()
-    return () => { sequence.current++ }
-  }, [loadOperations, pathname])
 
   const closeSidebar = (restoreFocus = false) => {
     setSidebarOpen(false)
@@ -66,14 +44,13 @@ function AdminLayout() {
           onMenuClick={() => setSidebarOpen(true)}
           menuButtonRef={menuButtonRef}
           menuOpen={sidebarOpen}
-          notifications={operations?.notifications || []}
-          notificationsLoading={operationsLoading}
-          notificationsError={operationsError}
-          onRetryNotifications={loadOperations}
+          notifications={NO_NOTIFICATIONS}
+          notificationsLoading={false}
+          notificationsError=""
         />
 
         <main className="admin-content" id="admin-main-content" tabIndex="-1">
-          <Outlet context={{ operations, operationsLoading, operationsError, reloadOperations: loadOperations }} />
+          <Outlet />
         </main>
       </div>
 

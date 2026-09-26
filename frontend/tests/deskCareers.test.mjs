@@ -7,7 +7,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { careerRoles, careersDisclaimer, careersSafetyNote } from '../src/pages/public/careersContent.js'
 import { deskDisclaimer } from '../src/pages/public/deskContent.js'
-import { publicLeadContext } from '../src/pages/public/publicLeadContext.js'
 import { publicRouteAccent } from '../src/pages/public/publicConfig.js'
 
 async function withFrontend(run) {
@@ -23,23 +22,16 @@ test('WOLVS Desk is presented as a planned internal employment operation with cl
   assert.match(html, /href="\/risk-disclosure"/)
 }))
 
-test('Careers renders the three planned roles, safety notice, and a role-selecting expression form', () => withFrontend(async server => {
+test('Careers renders the three planned roles, safety notice, and a role-specific expression of interest', () => withFrontend(async server => {
   const { default: Careers } = await server.ssrLoadModule('/src/pages/public/Careers.jsx')
   const html = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ['/careers?role=desk-trader#apply'] }, createElement(Careers)))
   assert.deepEqual(careerRoles.map(role => role.title), ['WOLVS Academy Trading Instructor', 'WOLVS Floor Manager', 'WOLVS Desk Trader'])
   for (const role of careerRoles) assert.ok(html.includes(role.title), role.title)
   for (const content of ['At least 2 years of practical trading experience', 'No mandatory degree', 'XAU/USD', 'Lead Trading Instructor', 'Academy Manager', 'does not guarantee an interview', careersSafetyNote, careersDisclaimer]) assert.ok(html.includes(content), content)
   assert.match(html, /id="apply"/)
-  assert.match(html, /name="career_role"[^>]*><option value="academy-trading-instructor">/)
-  assert.match(html, /<option value="desk-trader" selected="">WOLVS Desk Trader<\/option>/)
+  assert.match(html, /href="mailto:contact@wolvstreet\.com\?subject=Career%3A%20WOLVS%20Desk%20Trader"/)
   assert.doesNotMatch(html, /type="file"|upload your/i)
 }))
-
-test('career submissions preserve the lead API contract and carry role context', () => {
-  const lead = publicLeadContext('career', 'Two years trading XAU/USD', 'WOLVS Desk Trader')
-  assert.deepEqual(lead, { interested_in: null, message: '[Career: WOLVS Desk Trader]\nTwo years trading XAU/USD' })
-  assert.ok(publicLeadContext('career', 'a'.repeat(2940), 'WOLVS Academy Trading Instructor').message.length <= 3000)
-})
 
 test('public legal drafts cover Desk, career submissions, provider permission, and credential safety', () => withFrontend(async server => {
   const { legalContent } = await server.ssrLoadModule('/src/pages/public/legalContent.js')

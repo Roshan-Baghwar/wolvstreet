@@ -12,9 +12,10 @@ participant or Mind client is owned by each product's domain and must not be
 added to the identity table or to the auth primitives.
 
 How a product domain attaches its own participant record to an identity
-(`student.user_id` for the legacy Academy `Student`) is described in
+(a `user_id` foreign key on the domain's own table) is described in
 [identity-product-participant-boundary.md](identity-product-participant-boundary.md).
-`student_id` is a legacy Academy-domain identifier, not an identity id.
+No product domain is attached yet: the legacy Academy `Student` link was
+retired in the Phase 2 Task 10 clean-slate reset.
 
 ## Model
 
@@ -38,7 +39,7 @@ kept for audit history; their existing tokens stop working immediately.
 | MEMBER | Authenticated ordinary platform identity. Says nothing about Academy, Lab, Floor or Mind participation; no route currently requires it. |
 | STAFF | Operational authority where an endpoint explicitly accepts it. No route uses it yet. |
 | MENTOR | Mentoring/instructor capability where an endpoint explicitly requires it. No route uses it yet. |
-| ADMIN | Platform-wide administrative authority (every current admin route). |
+| ADMIN | Platform-wide administrative authority (every admin route; none is mounted in the foundation yet). |
 
 Full semantics and the authorisation layering are in
 [authorization-boundaries.md](authorization-boundaries.md).
@@ -52,8 +53,7 @@ recorded separately in the product's own domain.
 
 A user may hold several roles (e.g. STAFF and MENTOR). Roles are **not
 hierarchical**: ADMIN does not imply STAFF or MENTOR. An endpoint lists every
-role it accepts. Existing audit columns keep their historical names
-(`created_by_admin_id`, `actor_admin_id`, …) and now reference `useraccount.id`.
+role it accepts.
 
 ### Email
 
@@ -103,22 +103,21 @@ def view(user: UserAccount = Depends(require_any_role(IdentityRole.MENTOR, Ident
 ```
 
 Product checks ("is this user a Lab member?") belong in the product's own
-access module, layered after these dependencies (Academy:
-`app/core/academy_access.py`). Do not add `require_lab_user`-style
+access module, layered after these dependencies (none is built yet; the
+V2 Academy and Lab domains add their own). Do not add `require_lab_user`-style
 primitives to `deps.py`. See [authorization-boundaries.md](authorization-boundaries.md).
 
 The admin console (`frontend/src/auth/adminSession.js`) only keeps a session
 whose `/auth/me` profile is active and includes `admin`.
 
-## Migration `a3f1c9e7b2d4` (from `9c4e7a1b3d62`)
+## Schema
 
-1. Refuse if any emails collide case-insensitively.
-2. Rename `adminuser` → `useraccount` in place (ids and all audit FKs preserved;
-   index and primary key renamed).
-3. `is_active` → `status` (true → ACTIVE, false → DISABLED); `updated_at`
-   backfilled from `created_at`; emails lower-cased; lower-case CHECK added.
-4. Create `userrole` and grant ADMIN to every pre-existing account.
+`useraccount`, `userrole` and their enum types are created by the V2
+foundation baseline revision `67d220efa493` — the root of the active Alembic
+lineage since the Phase 2 Task 10 clean-slate reset. The identity tables keep
+the shape Task 02 established; they were not redesigned.
 
-Downgrade restores `adminuser` but refuses when any account lacks ADMIN or holds
-another role, since the old schema would promote them to administrator.
-Original email letter case is not restored.
+The earlier migration `a3f1c9e7b2d4` (which renamed the legacy `adminuser`
+table to `useraccount` and introduced `userrole`) belonged to the retired
+legacy lineage and survives in Git history only. Databases are provisioned
+from empty; see [database-provisioning.md](database-provisioning.md).
