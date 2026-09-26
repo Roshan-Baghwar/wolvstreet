@@ -33,12 +33,15 @@ kept for audit history; their existing tokens stop working immediately.
 
 ### Roles
 
-| Role | Meaning today |
+| Role | Meaning |
 |---|---|
-| MEMBER | An ordinary WOLVSTREET participant identity. Platform-level only: it says nothing about Academy, Lab, Floor or Mind participation, and no route currently requires it. |
-| STAFF | WOLVSTREET operations staff. No route uses it yet. |
-| MENTOR | Mentors/instructors. No route uses it yet. |
-| ADMIN | Administrative application access (every current admin route). |
+| MEMBER | Authenticated ordinary platform identity. Says nothing about Academy, Lab, Floor or Mind participation; no route currently requires it. |
+| STAFF | Operational authority where an endpoint explicitly accepts it. No route uses it yet. |
+| MENTOR | Mentoring/instructor capability where an endpoint explicitly requires it. No route uses it yet. |
+| ADMIN | Platform-wide administrative authority (every current admin route). |
+
+Full semantics and the authorisation layering are in
+[authorization-boundaries.md](authorization-boundaries.md).
 
 An identity may hold **no roles**; that is valid and grants nothing beyond
 `/auth/me`. Roles are never implied: `create_user` grants exactly the roles it
@@ -90,17 +93,19 @@ GET  /api/v1/auth/me     → {id, email, full_name, status, roles}
 | Dependency | Meaning | Failure |
 |---|---|---|
 | `get_current_user` / `require_authenticated_user` | Valid token, active identity | 401 |
-| `require_role(*roles)` | Authenticated and holds at least one of `roles` | 401 / 403 |
+| `require_role(role)` | Authenticated and holds `role` | 401 / 403 |
+| `require_any_role(*roles)` | Authenticated and holds at least one of `roles` | 401 / 403 |
 | `get_current_admin` | Authenticated and holds ADMIN (used by every admin route) | 401 / 403 |
 
 ```python
 @router.get("/mentoring")
-def view(user: UserAccount = Depends(require_role(IdentityRole.MENTOR, IdentityRole.ADMIN))): ...
+def view(user: UserAccount = Depends(require_any_role(IdentityRole.MENTOR, IdentityRole.ADMIN))): ...
 ```
 
 Product checks ("is this user a Lab member?") belong in the product's own
-service, called after these dependencies. Do not add `require_lab_user`-style
-primitives here.
+access module, layered after these dependencies (Academy:
+`app/core/academy_access.py`). Do not add `require_lab_user`-style
+primitives to `deps.py`. See [authorization-boundaries.md](authorization-boundaries.md).
 
 The admin console (`frontend/src/auth/adminSession.js`) only keeps a session
 whose `/auth/me` profile is active and includes `admin`.

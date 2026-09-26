@@ -20,9 +20,18 @@ def get_session() -> Generator[Session, None, None]:
         yield session
 
 
-# Authentication answers "who is this?" and nothing else. Authorisation is
-# layered on top: role checks here, product membership (Academy, Lab, Floor,
-# Mind) in each product's own domain services — never in these primitives.
+# Request pipeline: authentication -> active UserAccount -> platform role
+# -> domain access. This module owns the first three steps only:
+#
+#   get_current_user        who is this? (valid token, ACTIVE account)   401
+#   require_role(r)         holds platform role r                         403
+#   require_any_role(*rs)   holds at least one of rs                      403
+#   get_current_admin       holds ADMIN                                   403
+#
+# Roles are platform-level and not hierarchical (ADMIN does not imply STAFF
+# or MENTOR). None of them means membership of a product: Academy, Lab,
+# Floor and Mind access is decided by each domain's own dependencies (e.g.
+# app/core/academy_access.py), never here. See docs/authorization-boundaries.md.
 
 
 def get_current_user(
@@ -55,10 +64,10 @@ def _forbidden() -> HTTPException:
     return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have access to this resource.")
 
 
-def require_role(*roles: IdentityRole) -> Callable[..., UserAccount]:
+def require_any_role(*roles: IdentityRole) -> Callable[..., UserAccount]:
     """Dependency factory: the authenticated user must hold at least one of ``roles``."""
     if not roles:
-        raise ValueError("require_role needs at least one role.")
+        raise ValueError("require_any_role needs at least one role.")
     allowed = frozenset(roles)
 
     def dependency(user: UserAccount = Depends(get_current_user)) -> UserAccount:
@@ -66,8 +75,13 @@ def require_role(*roles: IdentityRole) -> Callable[..., UserAccount]:
             raise _forbidden()
         return user
 
-    dependency.__name__ = "require_role_" + "_".join(sorted(role.value for role in allowed))
+    dependency.__name__ = "require_any_role_" + "_".join(sorted(role.value for role in allowed))
     return dependency
+
+
+def require_role(role: IdentityRole) -> Callable[..., UserAccount]:
+    """Dependency factory: the authenticated user must hold ``role``."""
+    return require_any_role(role)
 
 
 def get_current_admin(user: UserAccount = Depends(get_current_user)) -> UserAccount:
