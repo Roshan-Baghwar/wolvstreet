@@ -12,11 +12,19 @@ class StudentCreateRequest(BaseModel):
 
 
 class StudentResponse(BaseModel):
+    """A legacy Academy participant record.
+
+    ``id`` (``student_id`` elsewhere) is a transitional Academy-domain
+    identifier, not the WOLVSTREET identity. ``user_id`` is the linked
+    canonical ``UserAccount`` id, or null while unreconciled.
+    """
+
     id: uuid.UUID
     full_name: str
     email: EmailStr
     phone: str
     created_at: datetime
+    user_id: Optional[uuid.UUID] = None
 
 
 class CohortCreateRequest(BaseModel):
