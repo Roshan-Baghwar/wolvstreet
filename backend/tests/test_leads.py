@@ -11,8 +11,8 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models import AdminUser
 from app.models.enums import LeadStatus
+from tests.identity_helpers import admin_account
 
 
 test_engine = create_engine(
@@ -45,7 +45,7 @@ def client():
 @pytest.fixture
 def headers():
     with Session(test_engine) as session:
-        admin = AdminUser(
+        admin = admin_account(
             email="lead-admin@example.com",
             hashed_password=hash_password("test-password"),
             full_name="Lead Test Admin",

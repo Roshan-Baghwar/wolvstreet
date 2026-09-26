@@ -49,8 +49,15 @@ python -m app.scripts.create_admin
 ```
 
 `alembic current` and `alembic heads` should both report the single head
-(currently `9c4e7a1b3d62 (head)`). Admin creation assumes the schema already
-exists and never creates tables. Start the API normally after creating the admin.
+(currently `a3f1c9e7b2d4 (head)`). Admin creation assumes the schema already
+exists and never creates tables; it creates a `useraccount` identity holding
+the ADMIN role (see [identity-and-authentication.md](identity-and-authentication.md)).
+Start the API normally after creating the admin.
+
+Upgrading an existing database to `a3f1c9e7b2d4` converts every `adminuser`
+row into a `useraccount` with the ADMIN role, keeping ids, password hashes and
+active/disabled state. It refuses to run if two accounts' emails differ only by
+letter case; resolve those manually first.
 
 `python -m app.scripts.bootstrap_database` is an optional guarded equivalent of
 `alembic upgrade head` for new databases. It accepts PostgreSQL only, refuses

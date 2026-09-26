@@ -17,10 +17,11 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models import AdmissionAppointment, AdminUser, Lead
+from app.models import AdmissionAppointment, Lead
 from app.models.enums import AppointmentMode, AppointmentStatus, LeadStatus
 from app.schemas.admission_appointment import AppointmentScheduleRequest
 from app.services.admission_appointments import reschedule_appointment
+from tests.identity_helpers import admin_account
 
 
 engine = create_engine(
@@ -54,7 +55,7 @@ def client():
 @pytest.fixture
 def admin_headers():
     with Session(engine) as session:
-        admin = AdminUser(
+        admin = admin_account(
             email="appointments@example.com",
             hashed_password=hash_password("password"),
             full_name="Appointment Admin",
@@ -184,10 +185,10 @@ def test_sqlite_constraints_protect_active_and_replacement_uniqueness(admin_head
 def test_sqlite_migration_upgrade_and_downgrade():
     backend = Path(__file__).resolve().parents[1]
     migration_engine = create_engine("sqlite://")
-    SQLModel.metadata.create_all(
-        migration_engine, tables=[Lead.__table__, AdminUser.__table__]
-    )
+    SQLModel.metadata.create_all(migration_engine, tables=[Lead.__table__])
     with migration_engine.begin() as connection:
+        # The identity table was still named adminuser at this revision.
+        connection.exec_driver_sql("CREATE TABLE adminuser (id CHAR(32) PRIMARY KEY)")
         connection.exec_driver_sql(
             "CREATE TABLE alembic_version (version_num VARCHAR(32) PRIMARY KEY)"
         )

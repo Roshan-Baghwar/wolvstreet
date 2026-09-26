@@ -12,7 +12,7 @@ from sqlmodel import Session, select
 from app.core.config import get_settings
 from app.core.deps import get_current_admin, get_session
 from app.core.time import utc_now_naive
-from app.models import AdminUser, ConsentArtifact, ConsentAuditEvent, ConsentTemplateVersion, Enrollment, LegalConsent, Product
+from app.models import UserAccount, ConsentArtifact, ConsentAuditEvent, ConsentTemplateVersion, Enrollment, LegalConsent, Product
 from app.models.enums import ConsentArtifactSecurityStatus, ConsentAuditEventType, ConsentCaptureMethod, ConsentDocumentType, ConsentIntegrityStatus, ConsentStatus, ConsentTemplateStatus
 from app.schemas.consent import ConsentArtifactResponse, ConsentAuditEventResponse, ConsentReviewRequest, ConsentTemplateResponse, LegalConsentResponse
 from app.services.consent_storage import ConsentDocumentTooLarge, InvalidConsentDocument, InvalidStorageKey, LocalConsentDocumentStorage, get_consent_document_storage, get_consent_quarantine_storage, iter_file, sanitize_filename
@@ -62,7 +62,7 @@ def _consent_response(session: Session, consent: LegalConsent) -> dict:
 
 
 @template_router.post("", response_model=ConsentTemplateResponse, status_code=201)
-def create_template_draft(document_type: ConsentDocumentType = Form(...), title: str = Form(...), version: str = Form(...), document: UploadFile = File(...), effective_date: datetime | None = Form(default=None), session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage), quarantine: LocalConsentDocumentStorage = Depends(get_consent_quarantine_storage), scanner: MalwareScanner = Depends(get_malware_scanner)):
+def create_template_draft(document_type: ConsentDocumentType = Form(...), title: str = Form(...), version: str = Form(...), document: UploadFile = File(...), effective_date: datetime | None = Form(default=None), session: Session = Depends(get_session), admin: UserAccount = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage), quarantine: LocalConsentDocumentStorage = Depends(get_consent_quarantine_storage), scanner: MalwareScanner = Depends(get_malware_scanner)):
     if document_type == ConsentDocumentType.EVALUATION_TERMS: raise _template_error(409, "historical_template_type", "Evaluation Terms is deprecated and cannot be used for new templates.")
     if document.content_type != "application/pdf" or not title.strip() or not version.strip(): raise _template_error(422, "invalid_template_draft", "Title, version, and PDF content are required.")
     template_id = uuid.uuid4()
@@ -84,7 +84,7 @@ def create_template_draft(document_type: ConsentDocumentType = Form(...), title:
 
 
 @template_router.get("", response_model=list[ConsentTemplateResponse])
-def list_templates(document_type: ConsentDocumentType | None = None, template_status: ConsentTemplateStatus | None = Query(default=None, alias="status"), limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0), session: Session = Depends(get_session), _admin: AdminUser = Depends(get_current_admin)):
+def list_templates(document_type: ConsentDocumentType | None = None, template_status: ConsentTemplateStatus | None = Query(default=None, alias="status"), limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0), session: Session = Depends(get_session), _admin: UserAccount = Depends(get_current_admin)):
     query = select(ConsentTemplateVersion)
     if document_type is not None: query = query.where(ConsentTemplateVersion.document_type == document_type)
     if template_status is not None: query = query.where(ConsentTemplateVersion.status == template_status)
@@ -92,11 +92,11 @@ def list_templates(document_type: ConsentDocumentType | None = None, template_st
 
 
 @template_router.get("/{template_id}", response_model=ConsentTemplateResponse)
-def get_template(template_id: UUID, session: Session = Depends(get_session), _admin: AdminUser = Depends(get_current_admin)): return _template(session, template_id)
+def get_template(template_id: UUID, session: Session = Depends(get_session), _admin: UserAccount = Depends(get_current_admin)): return _template(session, template_id)
 
 
 @template_router.post("/{template_id}/publish", response_model=ConsentTemplateResponse)
-def publish_template(template_id: UUID, expected_published_id: str | None = Query(default=None), session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
+def publish_template(template_id: UUID, expected_published_id: str | None = Query(default=None), session: Session = Depends(get_session), admin: UserAccount = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
     row = session.exec(select(ConsentTemplateVersion).where(ConsentTemplateVersion.id == template_id).with_for_update()).first()
     if row is None: raise _template_error(404, "consent_template_not_found", "Consent template version not found.")
     if row.document_type == ConsentDocumentType.EVALUATION_TERMS: raise _template_error(409, "historical_template_type", "Evaluation Terms is deprecated and cannot be published for new use.")
@@ -119,7 +119,7 @@ def publish_template(template_id: UUID, expected_published_id: str | None = Quer
 
 
 @template_router.post("/{template_id}/retire", response_model=ConsentTemplateResponse)
-def retire_template(template_id: UUID, session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin)):
+def retire_template(template_id: UUID, session: Session = Depends(get_session), admin: UserAccount = Depends(get_current_admin)):
     row = session.exec(select(ConsentTemplateVersion).where(ConsentTemplateVersion.id == template_id).with_for_update()).first()
     if row is None: raise _template_error(404, "consent_template_not_found", "Consent template version not found.")
     if row.status != ConsentTemplateStatus.PUBLISHED: raise _template_error(409, "template_not_published", "Only a published template can be retired.")
@@ -127,7 +127,7 @@ def retire_template(template_id: UUID, session: Session = Depends(get_session), 
 
 
 @template_router.get("/{template_id}/document")
-def get_template_document(template_id: UUID, session: Session = Depends(get_session), _admin: AdminUser = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
+def get_template_document(template_id: UUID, session: Session = Depends(get_session), _admin: UserAccount = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
     row = _template(session, template_id)
     try: key = require_clean_document(session, row, storage)
     except ArtifactSecurityError as exc: raise _security_error(exc, template=True) from exc
@@ -136,11 +136,11 @@ def get_template_document(template_id: UUID, session: Session = Depends(get_sess
 
 
 @router.post("/{enrollment_id}/consents", status_code=410, deprecated=True)
-def retired_url_consent(enrollment_id: UUID, _admin: AdminUser = Depends(get_current_admin)): raise HTTPException(410, "URL-based consent recording is retired; upload a signed PDF against a published template.")
+def retired_url_consent(enrollment_id: UUID, _admin: UserAccount = Depends(get_current_admin)): raise HTTPException(410, "URL-based consent recording is retired; upload a signed PDF against a published template.")
 
 
 @router.post("/{enrollment_id}/consents/upload", response_model=LegalConsentResponse, status_code=201)
-def upload_consent_document(enrollment_id: UUID, document_type: ConsentDocumentType = Form(...), template_version_id: UUID = Form(...), document: UploadFile = File(...), ip_address: str | None = Form(default=None), session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage), quarantine: LocalConsentDocumentStorage = Depends(get_consent_quarantine_storage), scanner: MalwareScanner = Depends(get_malware_scanner)):
+def upload_consent_document(enrollment_id: UUID, document_type: ConsentDocumentType = Form(...), template_version_id: UUID = Form(...), document: UploadFile = File(...), ip_address: str | None = Form(default=None), session: Session = Depends(get_session), admin: UserAccount = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage), quarantine: LocalConsentDocumentStorage = Depends(get_consent_quarantine_storage), scanner: MalwareScanner = Depends(get_malware_scanner)):
     if document_type == ConsentDocumentType.EVALUATION_TERMS: raise HTTPException(409, "Evaluation Terms is historical and cannot be submitted for new consent.")
     enrollment = require_consent_writable(session, enrollment_id)
     product = session.get(Product, enrollment.product_id)
@@ -193,7 +193,7 @@ def upload_consent_document(enrollment_id: UUID, document_type: ConsentDocumentT
 
 
 @router.get("/{enrollment_id}/consents", response_model=list[LegalConsentResponse])
-def list_consents(enrollment_id: UUID, consent_status: ConsentStatus | None = Query(default=None, alias="status"), limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0), session: Session = Depends(get_session), _admin: AdminUser = Depends(get_current_admin)):
+def list_consents(enrollment_id: UUID, consent_status: ConsentStatus | None = Query(default=None, alias="status"), limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0), session: Session = Depends(get_session), _admin: UserAccount = Depends(get_current_admin)):
     if session.get(Enrollment, enrollment_id) is None: raise HTTPException(404, "Enrollment not found.")
     query = select(LegalConsent).where(LegalConsent.enrollment_id == enrollment_id)
     if consent_status is not None: query = query.where(LegalConsent.status == consent_status)
@@ -201,7 +201,7 @@ def list_consents(enrollment_id: UUID, consent_status: ConsentStatus | None = Qu
 
 
 @document_router.get("", response_model=list[LegalConsentResponse])
-def search_consents(student_id: UUID | None = None, enrollment_id: UUID | None = None, document_type: ConsentDocumentType | None = None, template_version_id: UUID | None = None, consent_status: ConsentStatus | None = Query(default=None, alias="status"), submitted_from: datetime | None = None, submitted_to: datetime | None = None, unreconciled_legacy: bool | None = None, limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0), session: Session = Depends(get_session), _admin: AdminUser = Depends(get_current_admin)):
+def search_consents(student_id: UUID | None = None, enrollment_id: UUID | None = None, document_type: ConsentDocumentType | None = None, template_version_id: UUID | None = None, consent_status: ConsentStatus | None = Query(default=None, alias="status"), submitted_from: datetime | None = None, submitted_to: datetime | None = None, unreconciled_legacy: bool | None = None, limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0), session: Session = Depends(get_session), _admin: UserAccount = Depends(get_current_admin)):
     query = select(LegalConsent)
     if student_id is not None: query = query.join(Enrollment).where(Enrollment.student_id == student_id)
     if enrollment_id is not None: query = query.where(LegalConsent.enrollment_id == enrollment_id)
@@ -216,12 +216,12 @@ def search_consents(student_id: UUID | None = None, enrollment_id: UUID | None =
 
 
 @document_router.post("/security/reconcile")
-def reconcile_artifact_security(apply: bool = Query(False), limit: int = Query(100, ge=1, le=1000), session: Session = Depends(get_session), _admin: AdminUser = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage), quarantine: LocalConsentDocumentStorage = Depends(get_consent_quarantine_storage), scanner: MalwareScanner = Depends(get_malware_scanner)):
+def reconcile_artifact_security(apply: bool = Query(False), limit: int = Query(100, ge=1, le=1000), session: Session = Depends(get_session), _admin: UserAccount = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage), quarantine: LocalConsentDocumentStorage = Depends(get_consent_quarantine_storage), scanner: MalwareScanner = Depends(get_malware_scanner)):
     return reconcile_consent_artifact_security(session, storage, quarantine, scanner, apply=apply, limit=limit)
 
 
 @document_router.get("/{consent_id}", response_model=LegalConsentResponse)
-def get_consent(consent_id: UUID, session: Session = Depends(get_session), _admin: AdminUser = Depends(get_current_admin)):
+def get_consent(consent_id: UUID, session: Session = Depends(get_session), _admin: UserAccount = Depends(get_current_admin)):
     row = session.get(LegalConsent, consent_id)
     if row is None: raise HTTPException(404, "Consent not found.")
     return _consent_response(session, row)
@@ -245,7 +245,7 @@ def _transition(consent_id, target, session, admin, reason=None, storage=None):
 
 
 @document_router.post("/{consent_id}/verify", response_model=LegalConsentResponse)
-def verify_consent(consent_id: UUID, session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
+def verify_consent(consent_id: UUID, session: Session = Depends(get_session), admin: UserAccount = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
     consent = _transition(consent_id, ConsentStatus.VERIFIED, session, admin, storage=storage)
     # Verification/audit are durable before activation is evaluated. A later
     # activation failure must not erase the administrator's review decision.
@@ -259,11 +259,11 @@ def verify_consent(consent_id: UUID, session: Session = Depends(get_session), ad
 
 
 @document_router.post("/{consent_id}/reject", response_model=LegalConsentResponse)
-def reject_consent(consent_id: UUID, payload: ConsentReviewRequest, session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin)): return _consent_response(session, _transition(consent_id, ConsentStatus.REJECTED, session, admin, payload.reason))
+def reject_consent(consent_id: UUID, payload: ConsentReviewRequest, session: Session = Depends(get_session), admin: UserAccount = Depends(get_current_admin)): return _consent_response(session, _transition(consent_id, ConsentStatus.REJECTED, session, admin, payload.reason))
 
 
 @document_router.get("/{consent_id}/audit-events", response_model=list[ConsentAuditEventResponse])
-def list_audit_events(consent_id: UUID, limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0), session: Session = Depends(get_session), _admin: AdminUser = Depends(get_current_admin)):
+def list_audit_events(consent_id: UUID, limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0), session: Session = Depends(get_session), _admin: UserAccount = Depends(get_current_admin)):
     if session.get(LegalConsent, consent_id) is None: raise HTTPException(404, "Consent not found.")
     event_order = case(
         (ConsentAuditEvent.event_type == ConsentAuditEventType.CONSENT_CREATED, 1),
@@ -290,12 +290,12 @@ def _integrity(session, admin, storage, consent, artifact):
 
 
 @document_router.post("/{consent_id}/integrity", response_model=ConsentArtifactResponse)
-def verify_integrity(consent_id: UUID, session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
+def verify_integrity(consent_id: UUID, session: Session = Depends(get_session), admin: UserAccount = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
     consent, artifact = _artifact(session, consent_id); _integrity(session, admin, storage, consent, artifact); _audit(session, consent, ConsentAuditEventType.INTEGRITY_VERIFIED, admin, metadata={"artifact_id": str(artifact.id)}); session.commit(); session.refresh(artifact); return artifact
 
 
 @document_router.get("/{consent_id}/document")
-def get_consent_document(consent_id: UUID, session: Session = Depends(get_session), admin: AdminUser = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
+def get_consent_document(consent_id: UUID, session: Session = Depends(get_session), admin: UserAccount = Depends(get_current_admin), storage: LocalConsentDocumentStorage = Depends(get_consent_document_storage)):
     consent, artifact = _artifact(session, consent_id); key = _integrity(session, admin, storage, consent, artifact); _audit(session, consent, ConsentAuditEventType.INTEGRITY_VERIFIED, admin, metadata={"artifact_id": str(artifact.id)}); _audit(session, consent, ConsentAuditEventType.DOWNLOADED, admin, metadata={"artifact_id": str(artifact.id)}); record_download_allowed(session, artifact); session.commit()
     try: handle = storage.open(key)
     except (FileNotFoundError, InvalidStorageKey) as exc: raise HTTPException(404, "Stored consent document is not available.") from exc

@@ -15,7 +15,7 @@ from sqlmodel import Session, SQLModel, select
 
 from app.core.config import get_settings
 from app.models import (
-    AdminUser, BillingOrder, ConsentArtifact, ConsentTemplateVersion, Enrollment, LegalConsent,
+    UserAccount, BillingOrder, ConsentArtifact, ConsentTemplateVersion, Enrollment, LegalConsent,
     MembershipPeriod, Payment, Product, Student, Subscription,
 )
 from app.models.enums import (
@@ -59,7 +59,7 @@ def main() -> None:
             assert expected <= actual, expected - actual
 
         with Session(engine) as session:
-            admin = AdminUser(email=f"pg-lab4b-{uuid4().hex}@example.com", hashed_password="test", full_name="Lab 4B")
+            admin = UserAccount(email=f"pg-lab4b-{uuid4().hex}@example.com", hashed_password="test", full_name="Lab 4B")
             academy = Product(name="PG Academy", type=ProductType.ACADEMY, price=Decimal("50000"), billing_cycle=BillingCycle.ONE_TIME, duration_months=3)
             lab = Product(name="PG Lab", type=ProductType.LAB, price=Decimal("4999"), billing_cycle=BillingCycle.MONTHLY)
             students = [Student(full_name=f"PG Lab {i}", email=f"pg-lab4b-{uuid4().hex}@example.com", phone="1") for i in range(3)]

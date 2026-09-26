@@ -11,7 +11,8 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.core.deps import get_session
 from app.core.security import hash_password
 from app.main import app
-from app.models import AdminUser
+from app.models import AccountStatus, UserAccount
+from tests.identity_helpers import admin_account
 
 
 engine = create_engine(
@@ -40,11 +41,11 @@ def client():
 
 def add_admin(email="admin@example.com", password="test-password", is_active=True):
     with Session(engine) as session:
-        admin = AdminUser(
+        admin = admin_account(
             email=email,
             hashed_password=hash_password(password),
             full_name="Test Admin",
-            is_active=is_active,
+            status=AccountStatus.ACTIVE if is_active else AccountStatus.DISABLED,
         )
         session.add(admin)
         session.commit()
@@ -75,7 +76,10 @@ def test_oauth2_form_login_and_protected_endpoint(client):
         headers={"Authorization": f"Bearer {response.json()['access_token']}"},
     )
     assert me.status_code == 200
-    assert me.json() == {"email": "admin@example.com", "full_name": "Test Admin"}
+    body = me.json()
+    assert {key: body[key] for key in ("email", "full_name", "status", "roles")} == {
+        "email": "admin@example.com", "full_name": "Test Admin", "status": "active", "roles": ["admin"],
+    }
 
 
 def test_oauth2_wrong_password_returns_401(client):
@@ -114,8 +118,8 @@ def test_deactivated_admin_token_stops_working(client):
     add_admin()
     token = client.post('/api/v1/auth/login', json={'email': 'admin@example.com', 'password': 'test-password'}).json()['access_token']
     with Session(engine) as session:
-        admin = session.exec(select(AdminUser)).one()
-        admin.is_active = False
+        admin = session.exec(select(UserAccount)).one()
+        admin.status = AccountStatus.DISABLED
         session.add(admin); session.commit()
     assert client.get('/api/v1/auth/me', headers={'Authorization': f'Bearer {token}'}).status_code == 401
 

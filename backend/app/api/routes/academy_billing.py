@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 from app.core.deps import get_current_admin, get_session
 from app.core.razorpay_client import GatewayConfigurationError, create_payment_link, fetch_payment_link
 from app.core.time import utc_now_naive
-from app.models import AdminUser, Enrollment, Payment, Student
+from app.models import UserAccount, Enrollment, Payment, Student
 from app.models.enums import BillingOrderStatus, PaymentSource, PaymentStatus
 from app.schemas.academy_billing import (
     AcademyBillingDetailResponse,
@@ -55,13 +55,13 @@ def _detail(session: Session, enrollment_id: UUID) -> AcademyBillingDetailRespon
 
 @router.get("/enrollments/{enrollment_id}/academy-billing", response_model=AcademyBillingDetailResponse)
 def get_academy_billing(enrollment_id: UUID, session: Session = Depends(get_session),
-                        _admin: AdminUser = Depends(get_current_admin)):
+                        _admin: UserAccount = Depends(get_current_admin)):
     return _detail(session, enrollment_id)
 
 
 @router.post("/enrollments/{enrollment_id}/academy-billing-orders", response_model=AcademyBillingOrderResponse, status_code=201)
 def create_course_fee_order(enrollment_id: UUID, session: Session = Depends(get_session),
-                            admin: AdminUser = Depends(get_current_admin)):
+                            admin: UserAccount = Depends(get_current_admin)):
     try:
         order = create_academy_order(session, enrollment_id, admin.id)
         session.commit(); session.refresh(order)
@@ -75,7 +75,7 @@ def create_course_fee_order(enrollment_id: UUID, session: Session = Depends(get_
 @router.post("/academy-billing-orders/{order_id}/manual-settlement", response_model=AcademyBillingOrderResponse)
 def record_manual_academy_settlement(order_id: UUID, payload: ManualAcademySettlementRequest,
                                      session: Session = Depends(get_session),
-                                     admin: AdminUser = Depends(get_current_admin)):
+                                     admin: UserAccount = Depends(get_current_admin)):
     order = lock_billing_order(session, order_id)
     reference = payload.external_reference.strip()
     if len(reference) < 3:
@@ -106,7 +106,7 @@ def record_manual_academy_settlement(order_id: UUID, payload: ManualAcademySettl
 
 @router.post("/academy-billing-orders/{order_id}/payment-link", response_model=AcademyPaymentLinkResponse, status_code=201)
 def create_academy_payment_link(order_id: UUID, session: Session = Depends(get_session),
-                                admin: AdminUser = Depends(get_current_admin)):
+                                admin: UserAccount = Depends(get_current_admin)):
     order = lock_billing_order(session, order_id)
     if order.status != BillingOrderStatus.PENDING:
         raise HTTPException(409, {"reason_code": "billing_order_not_pending", "message": "Only a pending Academy order can create a payment link."})
@@ -175,6 +175,6 @@ def create_academy_payment_link(order_id: UUID, session: Session = Depends(get_s
 @router.post("/admin/academy-billing/reconcile", response_model=AcademyBillingReconciliationResponse)
 def reconcile_billing(apply: bool = Query(False), limit: int = Query(500, ge=1, le=1000),
                       session: Session = Depends(get_session),
-                      _admin: AdminUser = Depends(get_current_admin)):
+                      _admin: UserAccount = Depends(get_current_admin)):
     report = reconcile_academy_billing(session, apply=apply, limit=limit)
     return AcademyBillingReconciliationResponse(apply=apply, **report.__dict__)

@@ -6,7 +6,7 @@ from sqlalchemy import case, func
 from sqlmodel import Session, select
 
 from app.core.deps import get_current_admin, get_session
-from app.models import AcademySession, AdminUser, Cohort, Enrollment, EnrollmentStatus
+from app.models import AcademySession, UserAccount, Cohort, Enrollment, EnrollmentStatus
 from app.models import EvaluationCycle, EvaluationRetryPayment
 from app.schemas.academy import (
     CohortCreateRequest,
@@ -22,7 +22,7 @@ router = APIRouter(prefix="/cohorts", tags=["cohorts"])
 def create_cohort(
     payload: CohortCreateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Cohort:
     cohort = Cohort(
         name=payload.name,
@@ -40,7 +40,7 @@ def create_cohort(
 @router.get("", response_model=List[CohortResponse])
 def list_cohorts(
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> List[Cohort]:
     return list(session.exec(select(Cohort).order_by(Cohort.start_date.desc())))
 
@@ -48,7 +48,7 @@ def list_cohorts(
 @router.get("/management/summaries", response_model=List[CohortSummaryResponse])
 def list_cohort_summaries(
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> List[CohortSummaryResponse]:
     cohorts = list(session.exec(select(Cohort)))
     counts = {
@@ -89,7 +89,7 @@ def _get_cohort(session: Session, cohort_id: UUID) -> Cohort:
 def get_cohort(
     cohort_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Cohort:
     return _get_cohort(session, cohort_id)
 
@@ -99,7 +99,7 @@ def update_cohort(
     cohort_id: UUID,
     payload: CohortUpdateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Cohort:
     cohort = _get_cohort(session, cohort_id)
     changes = payload.model_dump(exclude_unset=True)
@@ -141,7 +141,7 @@ def update_cohort(
 def get_cohort_summary(
     cohort_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> CohortSummaryResponse:
     cohort = _get_cohort(session, cohort_id)
     enrollment_count, active_enrollment_count = session.exec(

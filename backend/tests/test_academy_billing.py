@@ -8,7 +8,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.models import (
-    AdminUser, BillingOrder, Cohort, ConsentArtifact, ConsentTemplateVersion, Enrollment, LegalConsent,
+    BillingOrder, Cohort, ConsentArtifact, ConsentTemplateVersion, Enrollment, LegalConsent,
     MembershipPeriod, Payment, Product, Student,
 )
 from app.models.enums import (
@@ -16,6 +16,7 @@ from app.models.enums import (
     ConsentTemplateStatus, EnrollmentStatus, PaymentSource, PaymentStatus, ProductType,
 )
 from app.services.academy_billing import create_academy_order, reconcile_academy_billing, settle_academy_order
+from tests.identity_helpers import admin_account
 
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -29,7 +30,7 @@ def database():
 
 def academy(*, consents=True, fee=Decimal("50000.00")):
     with Session(engine) as session:
-        admin = AdminUser(email=f"{uuid4().hex}@example.com", hashed_password="x", full_name="Admin")
+        admin = admin_account(email=f"{uuid4().hex}@example.com", hashed_password="x", full_name="Admin")
         student = Student(full_name="Academy Student", email=f"{uuid4().hex}@example.com", phone="9999999999")
         product = Product(name="Academy", type=ProductType.ACADEMY, price=fee, billing_cycle=BillingCycle.ONE_TIME, duration_months=3)
         cohort = Cohort(name="Current", city="Ranchi", start_date=date(2026, 9, 1), end_date=date(2026, 12, 1))

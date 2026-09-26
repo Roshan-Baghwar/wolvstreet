@@ -1,6 +1,6 @@
 from app.models.academy import Cohort, Student
 from app.models.enrollment import Enrollment
-from app.models.admin_user import AdminUser
+from app.models.identity import UserAccount, UserRole
 from app.models.product import Product
 from app.models.subscription import Subscription
 from app.models.lead import Lead
@@ -37,6 +37,8 @@ from app.models.enums import (
     AttendanceStatus,
     AppointmentMode,
     AppointmentStatus,
+    AccountStatus,
+    IdentityRole,
     ConsentTemplateStatus,
     ConsentStatus,
     ConsentCaptureMethod,
@@ -65,7 +67,10 @@ __all__ = [
     "ConsentDocumentType",
     "EvaluationPhase",
     "EvaluationStatus",
-    "AdminUser",
+    "UserAccount",
+    "UserRole",
+    "AccountStatus",
+    "IdentityRole",
     "PaymentSource",
     "ProductType",
     "BillingCycle",

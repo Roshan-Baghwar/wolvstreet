@@ -10,7 +10,7 @@ from sqlmodel import Session, select
 from app.core.deps import get_current_admin, get_session
 from app.core.razorpay_client import GatewayConfigurationError, create_payment_link, fetch_payment_link
 from app.core.time import utc_now_naive
-from app.models import AdminUser, BillingOrder, MembershipPeriod, Payment, Subscription
+from app.models import UserAccount, BillingOrder, MembershipPeriod, Payment, Subscription
 from app.models.enums import BillingOrderPurpose, BillingOrderStatus, PaymentSource, PaymentStatus
 from app.schemas.lab_membership import (
     BillingOrderListResponse,
@@ -94,7 +94,7 @@ def _subscription_response(session: Session, subscription: Subscription, now: da
 def get_lab_membership_detail(
     enrollment_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> LabMembershipDetailResponse:
     enrollment, _product = require_lab_enrollment(session, enrollment_id, lock=False)
     eligibility = evaluate_lab_eligibility(session, enrollment.student_id)
@@ -169,7 +169,7 @@ def _commit_order(session: Session, creator, enrollment_id: UUID, admin_id: UUID
 def create_lab_initial_order(
     enrollment_id: UUID,
     session: Session = Depends(get_session),
-    admin: AdminUser = Depends(get_current_admin),
+    admin: UserAccount = Depends(get_current_admin),
 ):
     return _order_response(session, _commit_order(session, create_initial_order, enrollment_id, admin.id))
 
@@ -178,7 +178,7 @@ def create_lab_initial_order(
 def create_lab_renewal_order(
     enrollment_id: UUID,
     session: Session = Depends(get_session),
-    admin: AdminUser = Depends(get_current_admin),
+    admin: UserAccount = Depends(get_current_admin),
 ):
     return _order_response(session, _commit_order(session, create_renewal_order, enrollment_id, admin.id))
 
@@ -191,7 +191,7 @@ def list_billing_orders(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ):
     conditions = []
     if enrollment_id:
@@ -217,7 +217,7 @@ def record_manual_lab_settlement(
     order_id: UUID,
     payload: ManualLabSettlementRequest,
     session: Session = Depends(get_session),
-    admin: AdminUser = Depends(get_current_admin),
+    admin: UserAccount = Depends(get_current_admin),
 ):
     order = lock_billing_order(session, order_id)
     if order.status != BillingOrderStatus.PENDING:
@@ -251,7 +251,7 @@ def record_manual_lab_settlement(
 def create_lab_payment_link(
     order_id: UUID,
     session: Session = Depends(get_session),
-    admin: AdminUser = Depends(get_current_admin),
+    admin: UserAccount = Depends(get_current_admin),
 ):
     order = lock_billing_order(session, order_id)
     if order.status != BillingOrderStatus.PENDING:
@@ -337,7 +337,7 @@ def create_lab_payment_link(
 def list_membership_periods(
     subscription_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ):
     subscription = session.get(Subscription, subscription_id)
     if subscription is None:
@@ -353,7 +353,7 @@ def list_membership_periods(
 def cancel_lab_at_period_end(
     subscription_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ):
     subscription = schedule_cancellation(session, subscription_id)
     session.commit(); session.refresh(subscription)
@@ -364,7 +364,7 @@ def cancel_lab_at_period_end(
 def undo_lab_cancellation(
     subscription_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ):
     subscription = undo_cancellation(session, subscription_id)
     session.commit(); session.refresh(subscription)
@@ -375,7 +375,7 @@ def undo_lab_cancellation(
 def reconcile_lab_memberships(
     apply: bool = Query(default=False),
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ):
     checked, changes, recovered = reconcile_memberships(session, apply=apply)
     return LabReconciliationResponse(

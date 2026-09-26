@@ -1,36 +1,39 @@
 import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlmodel import Session, select
+from sqlmodel import Session
 
-from app.core.deps import get_current_admin, get_session
-from app.core.security import create_access_token, verify_password
-from app.models import AdminUser
-from app.schemas.auth import AdminProfileResponse, LoginRequest, TokenResponse
+from app.core.deps import get_current_user, get_session
+from app.core.security import create_access_token
+from app.models import UserAccount
+from app.schemas.auth import CurrentUserResponse, LoginRequest, TokenResponse
+from app.services.identity import authenticate
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-# Deliberately no POST /auth/register here. Admin accounts are created via
-# the seed script (app/scripts/create_admin.py), run by someone who already
-# has server access — not exposed as a public API endpoint.
+# Deliberately no POST /auth/register here. Accounts are provisioned via
+# app/scripts/create_admin.py (or app/services/identity.py), run by someone
+# who already has server access — not exposed as a public API endpoint.
+#
+# Login is identity-only: any active account may obtain a token. What that
+# token may do is decided by role checks (app/core/deps.py) and, later, by
+# product domains. Logout is client-side: tokens are stateless and expire.
 
 
-def _authenticate_admin(email: str, password: str, session: Session) -> AdminUser:
-    admin = session.exec(select(AdminUser).where(AdminUser.email == email)).first()
-    if admin is None or not admin.is_active or not verify_password(password, admin.hashed_password):
-        logging.getLogger("academy.auth").warning("Admin login rejected")
+def _login(email: str, password: str, session: Session) -> TokenResponse:
+    user = authenticate(session, email, password)
+    if user is None:
+        logging.getLogger("academy.auth").warning("Login rejected")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
         )
-    return admin
+    return TokenResponse(access_token=create_access_token(subject=str(user.id)))
 
 
 @router.post("/login", response_model=TokenResponse)
 def login(payload: LoginRequest, session: Session = Depends(get_session)) -> TokenResponse:
-    admin = _authenticate_admin(payload.email, payload.password, session)
-    token = create_access_token(subject=str(admin.id))
-    return TokenResponse(access_token=token)
+    return _login(payload.email, payload.password, session)
 
 
 @router.post("/token", response_model=TokenResponse)
@@ -38,11 +41,15 @@ def oauth2_token(
     form_data: OAuth2PasswordRequestForm = Depends(),
     session: Session = Depends(get_session),
 ) -> TokenResponse:
-    admin = _authenticate_admin(form_data.username, form_data.password, session)
-    token = create_access_token(subject=str(admin.id))
-    return TokenResponse(access_token=token)
+    return _login(form_data.username, form_data.password, session)
 
 
-@router.get("/me", response_model=AdminProfileResponse)
-def read_current_admin(current_admin: AdminUser = Depends(get_current_admin)) -> AdminProfileResponse:
-    return AdminProfileResponse(email=current_admin.email, full_name=current_admin.full_name)
+@router.get("/me", response_model=CurrentUserResponse)
+def read_current_user(current_user: UserAccount = Depends(get_current_user)) -> CurrentUserResponse:
+    return CurrentUserResponse(
+        id=current_user.id,
+        email=current_user.email,
+        full_name=current_user.full_name,
+        status=current_user.status,
+        roles=sorted(current_user.roles, key=lambda role: role.value),
+    )

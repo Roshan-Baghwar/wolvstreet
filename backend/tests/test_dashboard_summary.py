@@ -16,7 +16,6 @@ from app.core.time import utc_now_naive
 from app.api.routes.admin import _current_month_bounds
 from app.main import app
 from app.models import (
-    AdminUser,
     Enrollment,
     EvaluationAttempt,
     EvaluationCycle,
@@ -39,6 +38,7 @@ from app.models.enums import (
     ProductType,
     SubscriptionStatus,
 )
+from tests.identity_helpers import admin_account
 
 
 test_engine = create_engine(
@@ -71,7 +71,7 @@ def client():
 @pytest.fixture
 def headers():
     with Session(test_engine) as session:
-        admin = AdminUser(
+        admin = admin_account(
             email="dashboard-admin@example.com",
             hashed_password=hash_password("test-password"),
             full_name="Dashboard Test Admin",

@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 from app.core.deps import get_current_admin, get_session
 from app.models import (
     AcademySession,
-    AdminUser,
+    UserAccount,
     Attendance,
     Cohort,
     Enrollment,
@@ -41,7 +41,7 @@ router = APIRouter(tags=["academy-operations"])
 def get_student_attendance(
     student_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> StudentAttendanceHistoryResponse:
     if session.get(Student, student_id) is None:
         raise HTTPException(status_code=404, detail="Student not found.")
@@ -123,7 +123,7 @@ def create_academy_session(
     cohort_id: UUID,
     payload: AcademySessionCreateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> AcademySession:
     cohort = session.get(Cohort, cohort_id)
     if cohort is None:
@@ -143,7 +143,7 @@ def create_academy_session(
 def list_cohort_sessions(
     cohort_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> List[AcademySession]:
     if session.get(Cohort, cohort_id) is None:
         raise HTTPException(status_code=404, detail="Cohort not found.")
@@ -157,7 +157,7 @@ def list_cohort_sessions(
 def get_academy_session(
     session_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> AcademySession:
     return _get_academy_session(session, session_id)
 
@@ -167,7 +167,7 @@ def update_academy_session_status(
     session_id: UUID,
     payload: AcademySessionStatusUpdateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> AcademySession:
     academy_session = _get_academy_session(session, session_id, lock=True)
     academy_session.status = payload.status
@@ -181,7 +181,7 @@ def update_academy_session_status(
 def get_session_roster(
     session_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> List[SessionRosterRowResponse]:
     academy_session = _get_academy_session(session, session_id)
     statement = (
@@ -220,7 +220,7 @@ def record_attendance(
     session_id: UUID,
     payload: AttendanceCreateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Attendance:
     academy_session = _get_academy_session(session, session_id, lock=True)
     if academy_session.status == AcademySessionStatus.CANCELLED:
@@ -255,7 +255,7 @@ def update_attendance(
     attendance_id: UUID,
     payload: AttendanceUpdateRequest,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> Attendance:
     attendance = session.get(Attendance, attendance_id)
     if attendance is None:

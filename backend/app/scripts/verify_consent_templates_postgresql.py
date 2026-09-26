@@ -16,7 +16,7 @@ from app.core.deps import engine
 from app.core.security import create_access_token, hash_password
 from app.main import app
 from app.models import (
-    AdminUser, BillingOrder, ConsentTemplateVersion, Enrollment, EvaluationCycle,
+    UserAccount, BillingOrder, ConsentTemplateVersion, Enrollment, EvaluationCycle,
     EvaluationRetryPayment, LegalConsent, Payment, Product, Reward, Student,
     Subscription,
 )
@@ -54,7 +54,7 @@ def _count(session, model):
 
 def main():
     with Session(engine) as session:
-        admin = AdminUser(email="synthetic-consent-admin@example.com", hashed_password=hash_password("synthetic-only"), full_name="Synthetic Consent Admin")
+        admin = UserAccount(email="synthetic-consent-admin@example.com", hashed_password=hash_password("synthetic-only"), full_name="Synthetic Consent Admin")
         student = Student(full_name="Synthetic Consent Student", email="synthetic-consent-student@example.com", phone="0000000000")
         academy = Product(name="Synthetic Academy", type=ProductType.ACADEMY, price=Decimal("1"), billing_cycle=BillingCycle.ONE_TIME, duration_months=3)
         lab = Product(name="Synthetic Lab", type=ProductType.LAB, price=Decimal("4999"), billing_cycle=BillingCycle.MONTHLY)

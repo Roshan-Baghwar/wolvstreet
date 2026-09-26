@@ -20,7 +20,6 @@ from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
 from app.models import (
-    AdminUser,
     Cohort,
     EvaluationAttempt,
     EvaluationCycle,
@@ -38,6 +37,7 @@ from app.models.enums import (
     EvaluationStatus,
     ProductType,
 )
+from tests.identity_helpers import admin_account
 
 
 # ============================================================================
@@ -85,7 +85,7 @@ def admin_token():
     Create one admin user and return a JWT for authenticated API requests.
     """
     with Session(engine) as session:
-        admin = AdminUser(
+        admin = admin_account(
             email="admin-evaluations@example.com",
             hashed_password=hash_password("test-password"),
             full_name="Evaluation Test Admin",

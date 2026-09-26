@@ -10,7 +10,7 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.core.time import utc_now_naive
 from app.models import (
     AcademySession,
-    AdminUser,
+    UserAccount,
     Attendance,
     Enrollment,
     EvaluationCycle,
@@ -60,7 +60,7 @@ def test_all_defaulted_model_timestamps_are_naive_utc():
     session_id = uuid.uuid4()
 
     values = [
-        AdminUser(email="admin@example.com", hashed_password="hash", full_name="Admin").created_at,
+        UserAccount(email="admin@example.com", hashed_password="hash", full_name="Admin").created_at,
         Student(full_name="Student", email="student@example.com", phone="1").created_at,
         Enrollment(student_id=student_id, product_id=product_id, fee_amount=Decimal("1")).enrolled_at,
         Lead(full_name="Lead", email="lead@example.com", phone="2").created_at,

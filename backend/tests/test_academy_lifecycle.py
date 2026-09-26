@@ -10,7 +10,6 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from app.models import (
     AcademyEnrollmentTerm,
     AcademyLifecycleEvent,
-    AdminUser,
     Cohort,
     Enrollment,
     LegalConsent,
@@ -38,6 +37,7 @@ from app.services.academy_lifecycle import (
 )
 from app.services.enrollment_activation import activate_if_eligible
 from app.services.lab_eligibility import evaluate_lab_eligibility
+from tests.identity_helpers import admin_account
 
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -160,7 +160,7 @@ def test_pending_cannot_complete_and_completed_cannot_withdraw():
 def test_withdrawal_is_terminal_audited_and_does_not_mutate_payment():
     enrollment_id, _ = academy()
     with Session(engine) as session:
-        admin = AdminUser(email="admin@example.com", hashed_password="x", full_name="Admin")
+        admin = admin_account(email="admin@example.com", hashed_password="x", full_name="Admin")
         session.add(admin); session.commit()
         activate_academy(session, enrollment_id, now=datetime(2027, 2, 1))
         withdraw_academy(session, enrollment_id, "Student elected to leave.", actor_admin_id=admin.id, now=datetime(2027, 2, 2))
@@ -191,7 +191,7 @@ def test_reconciliation_is_report_first_and_ambiguous_records_are_unchanged():
 def test_explicit_legacy_term_requires_three_month_dates_and_is_audited():
     enrollment_id, _ = academy(status=EnrollmentStatus.ACTIVE, cohort=False, paid=False)
     with Session(engine) as session:
-        admin = AdminUser(email="reconciler@example.com", hashed_password="x", full_name="Reconciler")
+        admin = admin_account(email="reconciler@example.com", hashed_password="x", full_name="Reconciler")
         session.add(admin); session.commit()
         with pytest.raises(HTTPException) as invalid:
             reconcile_legacy_academy_term(session, enrollment_id, scheduled_start=datetime(2026, 1, 31),

@@ -73,7 +73,7 @@ def verify_payment_locks(engine):
         SubscriptionStatus,
     )
     with Session(engine) as session:
-        admin = models.AdminUser(email='concurrency-admin@example.com', hashed_password='x', full_name='Concurrency Admin')
+        admin = models.UserAccount(email='concurrency-admin@example.com', hashed_password='x', full_name='Concurrency Admin')
         student = models.Student(full_name='Concurrency Test', email='concurrency@example.com', phone='1')
         product = models.Product(name='Concurrency Academy', type=ProductType.ACADEMY, billing_cycle=BillingCycle.ONE_TIME, duration_months=3, price=Decimal('100'))
         session.add_all([admin, student, product]); session.commit()
@@ -104,7 +104,7 @@ def verify_payment_locks(engine):
     def settle(reference):
         with Session(engine) as session:
             barrier.wait(timeout=10)
-            admin = session.get(models.AdminUser, admin_id)
+            admin = session.get(models.UserAccount, admin_id)
             result = record_manual_academy_settlement(
                 order_ids[0], ManualAcademySettlementRequest(external_reference=reference), session, admin,
             )
@@ -233,7 +233,7 @@ def main():
         with patch.object(create_admin.settings, 'DATABASE_URL', temporary_url), patch('builtins.input', side_effect=['bootstrap-test@example.com', 'Bootstrap Test']), patch.object(create_admin.getpass, 'getpass', return_value=password):
             create_admin.main()
         with Session(fresh) as session:
-            admin = session.exec(select(models.AdminUser).where(models.AdminUser.email == 'bootstrap-test@example.com')).one()
+            admin = session.exec(select(models.UserAccount).where(models.UserAccount.email == 'bootstrap-test@example.com')).one()
             assert verify_password(password, admin.hashed_password) and admin.is_active
         print('Admin creation and password verification passed; populated bootstrap refused.', flush=True)
         verify_payment_locks(fresh)

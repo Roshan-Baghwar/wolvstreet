@@ -17,13 +17,14 @@ from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
 from app.models import (
-    AcademySession, AdminUser, Attendance, Cohort, Enrollment, Lead,
+    AcademySession, Attendance, Cohort, Enrollment, Lead,
     LegalConsent, Payment, Product, Student,
 )
 from app.models.enums import (
     AcademySessionStatus, AttendanceStatus, BillingCycle, ConsentDocumentType,
     EnrollmentStatus, LeadStatus, PaymentStatus, ProductType,
 )
+from tests.identity_helpers import admin_account
 
 
 test_engine = create_engine(
@@ -54,7 +55,7 @@ def client():
 @pytest.fixture
 def headers():
     with Session(test_engine) as session:
-        admin = AdminUser(
+        admin = admin_account(
             email="operations-admin@example.com",
             hashed_password=hash_password("test-password"),
             full_name="Operations Admin",

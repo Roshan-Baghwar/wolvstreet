@@ -5,7 +5,7 @@ from sqlmodel import Session
 
 from app.core.deps import get_current_admin, get_session
 from app.services.enrollment_guards import lock_enrollment
-from app.models import AdminUser, Product
+from app.models import UserAccount, Product
 from app.core.product_operations import ProductOperation, require_operation
 from app.schemas.gateway import PaymentLinkResponse
 
@@ -21,7 +21,7 @@ router = APIRouter(prefix="/enrollments", tags=["payments"])
 def create_payment_link_for_enrollment(
     enrollment_id: UUID,
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> PaymentLinkResponse:
     """
     Compatibility route retained to return a stable product-policy error.

@@ -18,11 +18,12 @@ from app.api.routes.consents import get_consent_document_storage, get_consent_qu
 from app.core.deps import get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models import AdminUser, ConsentArtifact, ConsentArtifactSecurityEvent, ConsentTemplateVersion, LegalConsent, Enrollment
+from app.models import ConsentArtifact, ConsentArtifactSecurityEvent, ConsentTemplateVersion, LegalConsent, Enrollment
 from app.models.enums import ConsentDocumentType, ConsentIntegrityStatus, EnrollmentStatus
 from app.services.consent_reconciliation import reconcile_consent_storage
 from app.services.consent_storage import InvalidStorageKey, LocalConsentDocumentStorage
 from app.services.malware_scanner import DeterministicMalwareScanner, get_malware_scanner
+from tests.identity_helpers import admin_account
 
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -54,7 +55,7 @@ def client(): return TestClient(app)
 @pytest.fixture
 def headers():
     with Session(engine) as session:
-        admin = AdminUser(email="documents@example.com", hashed_password=hash_password("password"), full_name="Document Admin")
+        admin = admin_account(email="documents@example.com", hashed_password=hash_password("password"), full_name="Document Admin")
         session.add(admin); session.commit(); session.refresh(admin)
         return {"Authorization": f"Bearer {create_access_token(str(admin.id))}"}
 

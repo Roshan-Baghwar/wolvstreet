@@ -15,7 +15,12 @@ def hash_password(plain_password: str) -> str:
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
+    # A malformed/placeholder stored hash is a failed verification, not a 500
+    # (which would also reveal that the account exists).
+    try:
+        return pwd_context.verify(plain_password, hashed_password)
+    except (ValueError, TypeError):
+        return False
 
 
 def create_access_token(subject: str, expires_minutes: Optional[int] = None) -> str:

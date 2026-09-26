@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 from app.core.deps import get_current_admin, get_session
 from app.core.time import utc_now_naive
 from app.models import (
-    AdminUser,
+    UserAccount,
     AcademyEnrollmentTerm,
     AcademySession,
     Attendance,
@@ -227,7 +227,7 @@ def _recent_activity(session: Session) -> list[DashboardActivityItem]:
 @router.get("/dashboard/summary", response_model=DashboardSummaryResponse)
 def get_dashboard_summary(
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> DashboardSummaryResponse:
     month_start, next_month_start = _current_month_bounds(utc_now_naive())
 
@@ -294,7 +294,7 @@ def get_dashboard_summary(
 @router.get("/dashboard/operations", response_model=DashboardOperationsResponse)
 def get_dashboard_operations(
     session: Session = Depends(get_session),
-    _admin: AdminUser = Depends(get_current_admin),
+    _admin: UserAccount = Depends(get_current_admin),
 ) -> DashboardOperationsResponse:
     now = datetime.now(timezone.utc)
     return DashboardOperationsResponse(
