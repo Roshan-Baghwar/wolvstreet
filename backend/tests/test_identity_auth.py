@@ -14,7 +14,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.core.config import get_settings
-from app.core.deps import get_current_admin, get_current_user, get_session, require_authenticated_user, require_role
+from app.core.deps import get_current_admin, get_current_user, get_session, require_any_role, require_authenticated_user, require_role
 from app.core.security import create_access_token
 from app.main import app
 from app.models import AccountStatus, IdentityRole, UserAccount, UserRole
@@ -271,7 +271,7 @@ def test_role_primitives_compose_for_future_product_apis():
         return {"ok": True}
 
     @router.get("/mentoring")
-    def mentor_or_admin(user: UserAccount = Depends(require_role(IdentityRole.MENTOR, IdentityRole.ADMIN))):
+    def mentor_or_admin(user: UserAccount = Depends(require_any_role(IdentityRole.MENTOR, IdentityRole.ADMIN))):
         return {"ok": True}
 
     probe.include_router(router)
@@ -294,7 +294,7 @@ def test_role_primitives_compose_for_future_product_apis():
             assert probe_client.get(path, headers=tokens[name]).status_code == status_code, (path, name)
     assert require_authenticated_user is get_current_user
     with pytest.raises(ValueError):
-        require_role()
+        require_any_role()
 
 
 def test_current_user_resolves_identities_with_reserved_email_domains(client):
