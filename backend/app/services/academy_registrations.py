@@ -39,7 +39,7 @@ from app.models import (
     AcademyRegistrationStatus,
     AcademySessionStatus,
 )
-from app.services.academy_events import AcademyServiceError, EventNotFound, InvalidCancellationRequest
+from app.services.academy_events import AcademyServiceError, EventNotFound, InvalidCancellationRequest, get_event
 from app.services.academy_participants import (
     find_participant,
     get_active_user,
@@ -128,6 +128,57 @@ def confirmed_count(db: Session, event_id: uuid.UUID) -> int:
             AcademyRegistration.status == AcademyRegistrationStatus.CONFIRMED,
         )
     ).one()
+
+
+def list_event_registrations(
+    db: Session, event_id: uuid.UUID, *, status: AcademyRegistrationStatus | None = None
+) -> list[AcademyRegistration]:
+    """The event's registrations in registration order, optionally one status.
+    Waitlisted rows are in FIFO promotion order (§9.5.3) when filtered."""
+    event = get_event(db, event_id)
+    statement = select(AcademyRegistration).where(AcademyRegistration.event_id == event.id)
+    if status is not None:
+        statement = statement.where(AcademyRegistration.status == status)
+    order = (AcademyRegistration.waitlisted_at if status == AcademyRegistrationStatus.WAITLISTED
+             else AcademyRegistration.registered_at)
+    return list(db.exec(statement.order_by(order, AcademyRegistration.id)))
+
+
+def list_participant_registrations(db: Session, participant_id: uuid.UUID) -> list[AcademyRegistration]:
+    return list(db.exec(
+        select(AcademyRegistration)
+        .where(AcademyRegistration.participant_id == participant_id)
+        .order_by(AcademyRegistration.registered_at, AcademyRegistration.id)
+    ))
+
+
+# --- Read-only registration state -----------------------------------------------------------------
+
+CAPACITY_UNLIMITED = "unlimited"
+CAPACITY_AVAILABLE = "available"
+CAPACITY_WAITLIST = "waitlist"
+CAPACITY_FULL = "full"
+
+
+def capacity_state(db: Session, event: AcademyEvent) -> str:
+    """What a new registration would get by capacity alone, without counts
+    (§17): ``unlimited``, ``available``, ``waitlist`` or ``full``. Read
+    without a lock; ``register`` makes the binding decision."""
+    if event.capacity is None:
+        return CAPACITY_UNLIMITED
+    if confirmed_count(db, event.id) < event.capacity:
+        return CAPACITY_AVAILABLE
+    return CAPACITY_WAITLIST if event.waitlist_enabled else CAPACITY_FULL
+
+
+def is_registration_open(db: Session, event: AcademyEvent) -> bool:
+    """Whether the event is PUBLISHED and inside its registration window now
+    (BR-13, BR-20), by the same rule ``register`` applies."""
+    try:
+        _require_open_registration(db, event, utc_now_naive())
+    except (EventNotRegistrable, RegistrationNotOpen, RegistrationClosed):
+        return False
+    return True
 
 
 # --- Rules ----------------------------------------------------------------------------------------

@@ -106,11 +106,14 @@ resolving the caller's participant record in that domain by
 Participant-facing endpoints should prefer "me"-shaped routes that take no
 record id at all.
 
-**Current state.** No domain access module exists. The legacy Academy module
-(`require_academy_participant` / `ensure_own_student` over `student.user_id`)
-was retired with `Student` in Task 10. The V2 Academy (Academy spec §12, §21)
-and V2 Lab (Lab spec §9, §24) each add their own module over their own
-participant record when built.
+**Current state.** The legacy Academy module (`require_academy_participant` /
+`ensure_own_student` over `student.user_id`) was retired with `Student` in
+Task 10. The V2 Academy access module, `app/core/academy_access.py` (Phase 3
+Task 05), resolves the caller's `AcademyParticipant` by `user_id`. Because the
+first registration creates that record (Academy spec §19), its "me" routes
+return empty lists rather than 403 before then, and a record addressed by id
+that is not the caller's is 404. V2 Lab (Lab spec §9, §24) adds its own module
+when built.
 
 **What a participant link means.** It means *this identity is this domain's
 participant record*. It does **not** mean an event registration, an active
@@ -169,9 +172,9 @@ After the clean-slate reset the application mounts only the foundation:
 
 | Class | Routes | Guard |
 |---|---|---|
-| Admin | none yet | `get_current_admin` for every future admin route |
-| Identity | `GET /auth/me` | `get_current_user` |
-| Public | `/`, `/health`, `/ready`, `POST /auth/login`, `POST /auth/token` | none |
+| Admin | `/academy/admin/…` (Phase 3 Task 05) | `get_current_admin` |
+| Identity | `GET /auth/me`; `/academy/me/…` (Phase 3 Task 05) | `get_current_user` |
+| Public | `/`, `/health`, `/ready`, `POST /auth/login`, `POST /auth/token`; `GET /academy/events…` (Phase 3 Task 05) | none |
 
 Structural tests replace the Task 04 counts (Clean-Slate D11):
 
