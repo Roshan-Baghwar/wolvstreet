@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import auth, health
+from app.api.routes import academy_admin, academy_participant, academy_public, auth, health
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -47,6 +47,9 @@ if settings.trusted_hosts_list:
 
 app.include_router(health.router, prefix=settings.API_V1_PREFIX)
 app.include_router(auth.router, prefix=settings.API_V1_PREFIX)
+app.include_router(academy_public.router, prefix=settings.API_V1_PREFIX)
+app.include_router(academy_participant.router, prefix=settings.API_V1_PREFIX)
+app.include_router(academy_admin.router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/")

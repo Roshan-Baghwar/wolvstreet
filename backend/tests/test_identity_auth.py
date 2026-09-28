@@ -389,6 +389,19 @@ NON_ADMIN_ROUTES = {
     ("POST", "/auth/token"): "public",
     ("GET", "/health"): "public",
     ("GET", "/ready"): "public",
+    # Academy public surface (Academy spec §17, BR-8): public schemas only.
+    ("GET", "/academy/events"): "public",
+    ("GET", "/academy/events/{slug}"): "public",
+    ("GET", "/academy/events/{slug}/sessions/{session_id}"): "public",
+    ("GET", "/academy/events/{slug}/resources"): "public",
+    # Academy participant surface (§16, §19): the caller's own records only.
+    ("POST", "/academy/me/registrations"): "identity",
+    ("GET", "/academy/me/registrations"): "identity",
+    ("GET", "/academy/me/registrations/{registration_id}"): "identity",
+    ("POST", "/academy/me/registrations/{registration_id}/cancel"): "identity",
+    ("GET", "/academy/me/attendance"): "identity",
+    ("GET", "/academy/me/events/{event_id}/resources"): "identity",
+    ("GET", "/academy/me/sessions/{session_id}/join"): "identity",
 }
 
 

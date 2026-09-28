@@ -29,7 +29,7 @@ from app.models import (
     AcademySessionAttendance,
     AcademySessionStatus,
 )
-from app.services.academy_events import AcademyServiceError, get_event_session
+from app.services.academy_events import AcademyServiceError, get_event, get_event_session
 from app.services.academy_registrations import get_registration
 
 NOTES_MAX_LENGTH = 500
@@ -93,6 +93,44 @@ def find_attendance(
         AcademySessionAttendance.session_id == session_id,
         AcademySessionAttendance.registration_id == registration_id,
     )).first()
+
+
+def list_session_attendance(db: Session, session_id: uuid.UUID) -> list[AcademySessionAttendance]:
+    event_session = get_event_session(db, session_id)
+    return list(db.exec(
+        select(AcademySessionAttendance)
+        .where(AcademySessionAttendance.session_id == event_session.id)
+        .order_by(AcademySessionAttendance.recorded_at, AcademySessionAttendance.id)
+    ))
+
+
+def list_event_attendance(db: Session, event_id: uuid.UUID) -> list[AcademySessionAttendance]:
+    event = get_event(db, event_id)
+    return list(db.exec(
+        select(AcademySessionAttendance)
+        .where(AcademySessionAttendance.event_id == event.id)
+        .order_by(AcademySessionAttendance.recorded_at, AcademySessionAttendance.id)
+    ))
+
+
+def list_registrations_attendance(
+    db: Session, registration_ids: list[uuid.UUID]
+) -> list[AcademySessionAttendance]:
+    if not registration_ids:
+        return []
+    return list(db.exec(
+        select(AcademySessionAttendance)
+        .where(AcademySessionAttendance.registration_id.in_(registration_ids))
+        .order_by(AcademySessionAttendance.recorded_at, AcademySessionAttendance.id)
+    ))
+
+
+def has_attended(db: Session, registration_id: uuid.UUID) -> bool:
+    """At least one ATTENDED or PARTIAL session (§10.5 "attended an event")."""
+    return db.exec(select(AcademySessionAttendance.id).where(
+        AcademySessionAttendance.registration_id == registration_id,
+        AcademySessionAttendance.status.in_((AcademyAttendanceStatus.ATTENDED, AcademyAttendanceStatus.PARTIAL)),
+    )).first() is not None
 
 
 # --- Recording ------------------------------------------------------------------------------------

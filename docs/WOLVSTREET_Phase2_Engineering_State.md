@@ -132,6 +132,48 @@ This section is a summary; the specification governs Academy product behaviour.
   (OQ-5); STAFF operations (OQ-16). The participant model (OQ-13) and the legacy
   paid-course cut-over (OQ-17) are resolved by the Clean-Slate Decisions.
 
+### 4.1 Academy API (Phase 3 Task 05)
+
+The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
+`academy`), over the Phase 3 Tasks 01–04 models and services:
+
+| Router | Prefix | Guard | Surface |
+|---|---|---|---|
+| `routes/academy_public.py` | `/academy` | none | published / cancelled / completed events by slug, their sessions, `PUBLISHED`+`PUBLIC` resources |
+| `routes/academy_participant.py` | `/academy/me` | `get_current_user` | register, own registrations (upcoming / past / cancelled), own registration detail, cancel own registration, own attendance, event resources by access, session join details |
+| `routes/academy_admin.py` | `/academy/admin` | `get_current_admin` | events, sessions, registrations (list / inspect / register a user / cancel / promote), attendance (record-or-correct, list, read), resources (create / edit / publish / archive / restore / list) |
+
+- **Domain access:** `app/core/academy_access.py` answers Academy-only
+  questions over `AcademyParticipant` (public visibility, ownership,
+  `REGISTRANTS` resources, join details). No roles, Lab or Floor.
+- **Services own the rules.** Task 05 added the missing event/session
+  create/edit services (§7.4, §8.2–§8.4, BR-17, BR-25) and read helpers
+  (`list_*`, `capacity_state`, `is_registration_open`). Handlers commit on
+  success and roll back on failure (`app/api/academy_support.py`).
+- **Errors:** `{"detail": {"code", "message"}}`; 404 for missing or not-owned
+  records, 409 for state conflicts (`academy_event_full` for a full event
+  without a waitlist), 422 for invalid values.
+- **Response schemas** (`app/schemas/academy.py`) are split by audience; public
+  and participant schemas cannot carry `join_url`, `join_instructions`, notes,
+  counts, attendee data or actor ids.
+- **[assumption]** A user with no participant record gets empty "My Academy"
+  lists (the first registration creates the record, §19); records addressed
+  by id are 404.
+- **[assumption]** "My events" grouping: *cancelled* = the registration or
+  the event is cancelled; *past* = the event is completed or its last session
+  has ended; *upcoming* = the rest.
+- **[assumption]** `REGISTRANTS` resources: CONFIRMED registrants, plus
+  registrants who attended (ATTENDED/PARTIAL) and later cancelled — the OQ-12
+  recommended default. Join details: CONFIRMED registrants, non-cancelled
+  sessions only.
+- **[assumption]** A published event keeps its display timezone (§7.4 does not
+  list it as editable); `waitlist_enabled` stays editable with capacity.
+- **[deferred]** Academy audit trail for attendance corrections (BR-30) and
+  reschedules (§8.4); event unpublish / draft deletion (§18.1); participant
+  directory and suspension (§18.4); reporting (§18.7); hosts and tags; IANA
+  timezone validation. OQ-1 (public account acquisition) still gates
+  self-service launch.
+
 ---
 
 ## 5. Lab state
