@@ -311,6 +311,9 @@ ADMIN_REQUESTS = [
     ("post", f"/admin/registrations/{uuid.uuid4()}/promote"),
     ("put", f"/admin/sessions/{uuid.uuid4()}/attendance/{uuid.uuid4()}"),
     ("post", f"/admin/resources/{uuid.uuid4()}/publish"),
+    ("get", f"/admin/events/{uuid.uuid4()}/operational-summary"),
+    ("get", f"/admin/events/{uuid.uuid4()}/registration-summary"),
+    ("get", f"/admin/sessions/{uuid.uuid4()}/attendance-summary"),
 ]
 
 
@@ -804,6 +807,98 @@ def test_attendance_refused_for_waitlisted_or_other_event_registrations(client, 
     assert response.status_code == 422 and response.json()["detail"]["code"] == "academy_attendance_event_mismatch"
 
 
+# --- Admin: reports -------------------------------------------------------------------------------
+
+def test_admin_event_reports_derive_from_registrations_and_attendance(client, admin, asha, ravi):
+    event_id, session_id = seed_event(capacity=2, waitlist_enabled=True)
+    walkin = make_user("walkin@example.com")
+    first, second = register(client, asha, event_id), register(client, ravi, event_id)
+    waitlisted = client.post(f"{API}/admin/events/{event_id}/registrations", json={"user_id": str(walkin)},
+                             headers=admin).json()
+    assert waitlisted["status"] == "waitlisted"
+    start_session_now(session_id)
+    client.put(f"{API}/admin/sessions/{session_id}/attendance/{first['id']}", json={"status": "attended"},
+               headers=admin)
+    client.put(f"{API}/admin/sessions/{session_id}/attendance/{second['id']}", json={"status": "partial"},
+               headers=admin)
+    # A cancelled registration keeps its attendance (§10.4) but leaves the active population.
+    client.post(f"{API}/admin/registrations/{second['id']}/cancel", json={"reason": "Left early"}, headers=admin)
+
+    registrations = client.get(f"{API}/admin/events/{event_id}/registration-summary", headers=admin)
+    assert registrations.status_code == 200
+    assert registrations.json() == {
+        "event_id": str(event_id), "capacity": 2, "waitlist_enabled": True, "total": 3, "confirmed": 1,
+        "waitlisted": 1, "cancelled": 1, "remaining_capacity": 1, "is_full": False,
+    }
+
+    attendance = client.get(f"{API}/admin/sessions/{session_id}/attendance-summary", headers=admin)
+    assert attendance.status_code == 200
+    body = attendance.json()
+    assert {k: body[k] for k in ("session_id", "event_id", "status")} == {
+        "session_id": str(session_id), "event_id": str(event_id), "status": "scheduled"}
+    assert {k: body[k] for k in ("confirmed_registrations", "recorded", "attended", "partial", "absent",
+                                 "not_recorded")} == {
+        "confirmed_registrations": 1, "recorded": 1, "attended": 1, "partial": 0, "absent": 0, "not_recorded": 0}
+
+    summary = client.get(f"{API}/admin/events/{event_id}/operational-summary", headers=admin)
+    assert summary.status_code == 200
+    report = summary.json()
+    assert set(report) == {"event_id", "slug", "title", "event_type", "status", "delivery_mode", "registrations",
+                           "session_count", "sessions"}
+    assert (report["event_id"], report["status"], report["session_count"]) == (str(event_id), "published", 1)
+    assert report["registrations"] == registrations.json()
+    assert report["sessions"] == [body]
+
+
+def test_admin_reports_show_unlimited_capacity_and_empty_events(client, admin):
+    event_id, session_id = seed_event()
+    registrations = client.get(f"{API}/admin/events/{event_id}/registration-summary", headers=admin).json()
+    assert (registrations["capacity"], registrations["remaining_capacity"], registrations["is_full"]) == (
+        None, None, False)
+    assert registrations["total"] == 0
+    session_report = client.get(f"{API}/admin/sessions/{session_id}/attendance-summary", headers=admin).json()
+    assert (session_report["confirmed_registrations"], session_report["not_recorded"]) == (0, 0)
+
+    draft = client.post(f"{API}/admin/events", headers=admin, json={
+        "slug": "no-sessions-yet", "title": "No sessions yet", "event_type": "workshop",
+        "delivery_mode": "online", "timezone": "Asia/Kolkata",
+    })
+    assert draft.status_code == 201, draft.text
+    empty = client.get(f"{API}/admin/events/{draft.json()['id']}/operational-summary", headers=admin).json()
+    assert (empty["status"], empty["session_count"], empty["sessions"]) == ("draft", 0, [])
+
+
+def test_admin_reports_404_for_missing_records(client, admin):
+    for path, code in ((f"/admin/events/{uuid.uuid4()}/operational-summary", "academy_event_not_found"),
+                       (f"/admin/events/{uuid.uuid4()}/registration-summary", "academy_event_not_found"),
+                       (f"/admin/sessions/{uuid.uuid4()}/attendance-summary", "academy_session_not_found")):
+        response = client.get(f"{API}{path}", headers=admin)
+        assert response.status_code == 404 and response.json()["detail"]["code"] == code, path
+
+
+def test_admin_reports_expose_no_attendee_or_actor_data(client, admin, asha):
+    event_id, session_id = seed_event()
+    registration = register(client, asha, event_id)
+    start_session_now(session_id)
+    client.put(f"{API}/admin/sessions/{session_id}/attendance/{registration['id']}",
+               json={"status": "attended", "notes": "Private note"}, headers=admin)
+    for path in (f"/admin/events/{event_id}/operational-summary", f"/admin/events/{event_id}/registration-summary",
+                 f"/admin/sessions/{session_id}/attendance-summary"):
+        response = client.get(f"{API}{path}", headers=admin)
+        assert response.status_code == 200
+        assert not keys_in(response.json()) & (PRIVATE_FIELDS - {"capacity", "waitlist_enabled"}), path
+        for secret in ("asha@example.com", registration["id"], "Private note", SECRET_JOIN_URL):
+            assert secret not in response.text, (path, secret)
+
+
+def test_admin_reports_have_no_public_or_participant_equivalent(client, asha):
+    event_id, session_id = seed_event()
+    slug = slug_of(event_id)
+    for path in (f"/events/{slug}/operational-summary", f"/events/{slug}/registration-summary",
+                 f"/me/events/{event_id}/operational-summary", f"/me/sessions/{session_id}/attendance-summary"):
+        assert client.get(f"{API}{path}", headers=asha).status_code in (404, 405), path
+
+
 # --- Admin: resources -----------------------------------------------------------------------------
 
 def test_admin_resource_lifecycle(client, admin):
@@ -846,7 +941,8 @@ def test_admin_resource_lifecycle(client, admin):
 
 ACADEMY_API_MODULES = ["app/api/routes/academy_public.py", "app/api/routes/academy_participant.py",
                        "app/api/routes/academy_admin.py", "app/api/academy_support.py",
-                       "app/core/academy_access.py", "app/schemas/academy.py"]
+                       "app/core/academy_access.py", "app/schemas/academy.py",
+                       "app/services/academy_reporting.py"]
 
 
 def _imports(path: Path) -> set[str]:

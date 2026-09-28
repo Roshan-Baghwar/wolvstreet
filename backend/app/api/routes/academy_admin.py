@@ -23,10 +23,13 @@ from app.models import AcademyEventStatus, AcademyRegistrationSource, AcademyReg
 from app.schemas.academy import (
     AdminAttendance,
     AdminEvent,
+    AdminEventOperationalSummary,
+    AdminEventRegistrationSummary,
     AdminRegistration,
     AdminRegistrationCreate,
     AdminResource,
     AdminSession,
+    AdminSessionAttendanceSummary,
     AttendanceRecord,
     CancelWithReason,
     EventCreate,
@@ -36,7 +39,13 @@ from app.schemas.academy import (
     SessionCreate,
     SessionUpdate,
 )
-from app.services import academy_attendance, academy_events, academy_registrations, academy_resources
+from app.services import (
+    academy_attendance,
+    academy_events,
+    academy_registrations,
+    academy_reporting,
+    academy_resources,
+)
 
 router = APIRouter(prefix="/academy/admin", tags=["academy"])
 
@@ -411,3 +420,41 @@ def restore_resource(
     session: Session = Depends(get_session),
 ) -> AdminResource:
     return _resource_action(session, academy_resources.restore_resource, resource_id)
+
+
+# --- Reports (§18.7) ------------------------------------------------------------------------------
+
+@router.get("/events/{event_id}/operational-summary", response_model=AdminEventOperationalSummary)
+def read_event_operational_summary(
+    event_id: uuid.UUID,
+    admin: UserAccount = Depends(get_current_admin),
+    session: Session = Depends(get_session),
+) -> AdminEventOperationalSummary:
+    with academy_errors():
+        return AdminEventOperationalSummary.model_validate(
+            academy_reporting.get_event_operational_summary(session, event_id)
+        )
+
+
+@router.get("/events/{event_id}/registration-summary", response_model=AdminEventRegistrationSummary)
+def read_event_registration_summary(
+    event_id: uuid.UUID,
+    admin: UserAccount = Depends(get_current_admin),
+    session: Session = Depends(get_session),
+) -> AdminEventRegistrationSummary:
+    with academy_errors():
+        return AdminEventRegistrationSummary.model_validate(
+            academy_reporting.get_event_registration_summary(session, event_id)
+        )
+
+
+@router.get("/sessions/{session_id}/attendance-summary", response_model=AdminSessionAttendanceSummary)
+def read_session_attendance_summary(
+    session_id: uuid.UUID,
+    admin: UserAccount = Depends(get_current_admin),
+    session: Session = Depends(get_session),
+) -> AdminSessionAttendanceSummary:
+    with academy_errors():
+        return AdminSessionAttendanceSummary.model_validate(
+            academy_reporting.get_session_attendance_summary(session, session_id)
+        )
