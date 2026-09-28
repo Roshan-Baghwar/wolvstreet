@@ -14,11 +14,12 @@ starts at a single V2 baseline:
 
 | Revision | Creates |
 |---|---|
-| `67d220efa493` — WOLVSTREET V2 foundation baseline (root, current head) | `useraccount`, `userrole`, enum types `accountstatus` and `identityrole` |
+| `67d220efa493` — WOLVSTREET V2 foundation baseline (root) | `useraccount`, `userrole`, enum types `accountstatus` and `identityrole` |
+| `36509b07b02c` — WOLVS Academy V2 domain foundation (current head) | `academy_participant`, `academy_event`, `academy_event_session`, `academy_registration`, `academy_session_attendance`, `academy_resource` and their `academy*` enum types |
 
-Nothing else exists in the schema: no product tables, no triggers, no
-functions. V2 domains (Academy, then Lab) add their tables in new, additive,
-reviewed revisions on top of this baseline; applied revisions are not edited.
+There are no triggers or functions in the schema. V2 domains (Academy, then
+Lab) add their tables in new, additive, reviewed revisions on top of this
+baseline; applied revisions are not edited.
 
 The previous 20-revision legacy lineage (root `f38950098cb3` → head
 `b8d3e6f1a2c5`) and its frozen snapshot `alembic/bootstrap_e12a4b6c8d90.sql`
@@ -79,7 +80,7 @@ python -m app.scripts.create_admin
 ```
 
 `alembic current` and `alembic heads` should both report the single head
-(currently `67d220efa493 (head)`). Admin creation assumes the schema already
+(currently `36509b07b02c (head)`). Admin creation assumes the schema already
 exists and never creates tables; it creates a `useraccount` identity holding
 the ADMIN role (see [identity-and-authentication.md](identity-and-authentication.md)).
 Start the API normally after creating the admin.
