@@ -1,12 +1,11 @@
 """Unified identity, authentication and role-authorisation behaviour."""
-import importlib
-import pkgutil
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import APIRouter, Depends, FastAPI
+from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 from jose import jwt
 from sqlalchemy.exc import IntegrityError
@@ -240,22 +239,22 @@ def test_revoking_admin_role_takes_effect_on_the_next_request(client, admin_prob
     assert client.get("/api/v1/auth/me", headers=headers).json()["roles"] == ["member"]
 
 
+def _mounted_api_routes():
+    """Every API route of the application as mounted: its effective path,
+    methods and dependant, including prefixes and dependencies added by
+    include_router(...). app.routes alone holds the included routers
+    unexpanded, and the routers' own routes lack those include-time parts."""
+    return [route for route in iter_route_contexts(app.routes)
+            if isinstance(route.original_route, APIRoute) and route.path != "/"]  # "/": service banner
+
+
+def _depends_on(dependant, call) -> bool:
+    return any(dep.call is call or _depends_on(dep, call) for dep in dependant.dependencies)
+
+
 def _admin_routes():
     """(path, route) for every mounted API route that depends on get_current_admin."""
-    import app.api.routes as routes_package
-    from fastapi.routing import APIRoute
-
-    def depends_on_admin(dependant) -> bool:
-        return any(dep.call is get_current_admin or depends_on_admin(dep) for dep in dependant.dependencies)
-
-    found = {}
-    for module_info in pkgutil.iter_modules(routes_package.__path__):
-        module = importlib.import_module(f"{routes_package.__name__}.{module_info.name}")
-        for router in (value for value in vars(module).values() if isinstance(value, APIRouter)):
-            for route in router.routes:
-                if isinstance(route, APIRoute) and depends_on_admin(route.dependant):
-                    found[(route.path, tuple(sorted(route.methods)))] = route
-    return [(get_settings().API_V1_PREFIX + route.path, route) for route in found.values()]
+    return [(route.path, route) for route in _mounted_api_routes() if _depends_on(route.dependant, get_current_admin)]
 
 
 def test_every_admin_route_rejects_an_authenticated_member(client):
@@ -270,6 +269,11 @@ def test_every_admin_route_rejects_an_authenticated_member(client):
         for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
             response = client.request(method, path, headers=headers)
             assert response.status_code == 403, (method, route.path, response.status_code)
+
+
+def test_admin_route_audit_sees_mounted_routes():
+    """Guards the audit itself: an empty route list would pass vacuously."""
+    assert any(path.startswith(get_settings().API_V1_PREFIX + "/academy/admin/") for path, _ in _admin_routes())
 
 
 def test_role_primitives_compose_for_future_product_apis():
@@ -406,42 +410,23 @@ NON_ADMIN_ROUTES = {
 
 
 def test_route_inventory_every_non_public_route_keeps_its_admin_guard():
-    import app.api.routes as routes_package
-    from fastapi.routing import APIRoute
-
-    def depends_on(dependant, call) -> bool:
-        return any(dep.call is call or depends_on(dep, call) for dep in dependant.dependencies)
-
-    admin_routes, other_routes = set(), {}
-    for module_info in pkgutil.iter_modules(routes_package.__path__):
-        module = importlib.import_module(f"{routes_package.__name__}.{module_info.name}")
-        for router in (value for value in vars(module).values() if isinstance(value, APIRouter)):
-            for route in (r for r in router.routes if isinstance(r, APIRoute)):
-                for method in route.methods - {"HEAD", "OPTIONS"}:
-                    key = (method, route.path)
-                    if depends_on(route.dependant, get_current_admin):
-                        admin_routes.add(key)
-                    else:
-                        other_routes[key] = "identity" if depends_on(route.dependant, get_current_user) else "public"
+    prefix = get_settings().API_V1_PREFIX
+    other_routes = {}
+    for route in _mounted_api_routes():
+        if _depends_on(route.dependant, get_current_admin):
+            continue
+        for method in route.methods - {"HEAD", "OPTIONS"}:
+            key = (method, route.path.removeprefix(prefix))
+            other_routes[key] = "identity" if _depends_on(route.dependant, get_current_user) else "public"
     assert other_routes == NON_ADMIN_ROUTES
 
 
-def test_every_mounted_route_comes_from_the_audited_route_modules():
-    """The route inventory above scans app/api/routes; nothing may be mounted
-    on the application around it."""
-    import app.api.routes as routes_package
-    from fastapi.routing import APIRoute
-
-    audited = set()
-    for module_info in pkgutil.iter_modules(routes_package.__path__):
-        module = importlib.import_module(f"{routes_package.__name__}.{module_info.name}")
-        for router in (value for value in vars(module).values() if isinstance(value, APIRouter)):
-            audited.update(route.endpoint for route in router.routes if isinstance(route, APIRoute))
+def test_every_mounted_api_route_is_versioned():
+    """The inventory above keys routes by their path under the API prefix;
+    nothing may be mounted on the application outside it."""
     prefix = get_settings().API_V1_PREFIX
-    for route in (r for r in app.routes if isinstance(r, APIRoute)):
-        if route.path == "/":
-            continue  # unversioned service banner
-        assert route.path.startswith(prefix + "/") and route.endpoint in audited, route.path
+    for route in _mounted_api_routes():
+        assert route.path.startswith(prefix + "/"), route.path
 
 
 @pytest.mark.parametrize("path", ["/api/v1/auth/login", "/api/v1/auth/token"])
