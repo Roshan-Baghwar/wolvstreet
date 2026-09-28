@@ -94,17 +94,29 @@ historical rows written directly by verifier scripts (e.g.
 500. JSON login keeps `EmailStr` input validation; such rows should be
 disabled operationally.
 
-Accounts are created by public registration (below), or provisioned by
-`python -m app.scripts.create_admin` (ADMIN) or `app/services/identity.py`
-(`create_user`, `grant_role`, `revoke_role`). ADMIN, STAFF and MENTOR are never
-obtainable through the API.
+Accounts are created by self-registration within a product workflow (below),
+or provisioned by `python -m app.scripts.create_admin` (ADMIN) or
+`app/services/identity.py` (`create_user`, `grant_role`, `revoke_role`). ADMIN,
+STAFF and MENTOR are never obtainable through the API.
 
-## Public account acquisition
+## Identity acquisition for product workflows
 
-This resolves the engineering side of Academy OQ-1 (option (a), public
-self-signup in the identity domain). It is an identity feature: it creates a
-`UserAccount` and nothing else. Academy participation still starts with the
-first Academy registration, and Lab membership with Lab admission.
+WOLVSTREET provides system-wide identity acquisition for authenticated product
+workflows. `POST /auth/register` is an identity-domain **capability**: the
+platform can acquire a new WOLVSTREET identity when a workflow that needs one
+(Academy event registration first; later Lab application, Floor access and
+others) asks for it. It is **not** a public signup website. The public site
+stays institution-first, with no global `Sign Up | Log In` call to action, and
+authentication is contextual to the action that requires identity (Product
+Architecture v2 §48.1).
+
+Authentication is system-wide even though product participation is
+domain-specific. The account belongs to WOLVSTREET, not to the product that
+prompted it. Registration creates a `UserAccount` and nothing else: Academy
+participation still starts with the first Academy registration, and Lab
+membership with Lab admission. This resolves Academy OQ-1 at the
+architectural/identity level (option (a): identity-domain self-registration).
+Self-service launch still depends on the deferred items below.
 
 ```
 POST /api/v1/auth/register      {email, password, full_name} → 202 {verification_required: true, detail}
@@ -138,8 +150,9 @@ POST /api/v1/auth/verify-email  {token}                      → 200 {email_veri
 ### Deferred security and product follow-ups
 
 - **Abuse protection:** no rate limiting, CAPTCHA, disposable-address checks
-  or signup throttling. Public signup abuse is **not** solved by this change,
-  and these must land before a public launch.
+  or signup throttling. Registration abuse is **not** solved by this change,
+  and these must land before any self-service workflow (e.g. Academy
+  registration) launches.
 - **Email delivery** and a **resend-verification** flow. Until then an address
   squatted by an unverified registration cannot be reclaimed through the API.
   Resend and password reset are the intended remedy.

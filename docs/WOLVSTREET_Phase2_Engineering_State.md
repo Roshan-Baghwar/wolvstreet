@@ -129,9 +129,10 @@ This section is a summary; the specification governs Academy product behaviour.
   anything that creates, gates or feeds Lab membership.
 - **Unresolved questions that matter for upcoming work:** registration terms
   acknowledgement (OQ-4); notifications (OQ-5); STAFF operations (OQ-16).
-  Public account acquisition (OQ-1) is implemented on the identity side (§4.4)
-  but needs email delivery and abuse protection before a public launch. The participant model (OQ-13) and the legacy
-  paid-course cut-over (OQ-17) are resolved by the Clean-Slate Decisions.
+  Account acquisition (OQ-1) is resolved at the architectural/identity level
+  (§4.4), but self-service launch still needs email delivery, resend
+  verification and abuse protection. The participant model (OQ-13) and the
+  legacy paid-course cut-over (OQ-17) are resolved by the Clean-Slate Decisions.
 
 ### 4.1 Academy API (Phase 3 Task 05)
 
@@ -202,8 +203,14 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
 - **[deferred]** Rates and ratios (derivable from the counts), cross-event /
   date-range reporting and the admin reports UI (§18.7).
 
-### 4.4 Public account acquisition (identity, Academy OQ-1)
+### 4.4 Identity acquisition for product workflows (Academy OQ-1)
 
+- WOLVSTREET provides system-wide identity acquisition for authenticated
+  product workflows. Public website navigation remains institution-first:
+  there is no global `Sign Up | Log In`, and account creation is contextual
+  to actions that require identity (Product Architecture v2 §48.1). Academy
+  event registration is the first consumer; the Portal's location is
+  **[open]**.
 - An identity-domain feature, not an Academy one: `POST /auth/register`
   creates an ACTIVE, **unverified** `UserAccount` holding only MEMBER, and
   `POST /auth/verify-email` consumes a single-use token. Login and
@@ -214,8 +221,14 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
   24-hour expiry). Pre-existing, operator-provisioned accounts were marked
   verified.
 - **[deferred]** Email delivery, resend-verification, rate limiting / CAPTCHA /
-  abuse protection, password reset, MFA and OAuth/social login. Details and
-  the security decisions: [identity-and-authentication.md](identity-and-authentication.md).
+  abuse protection, password reset, MFA and OAuth/social login. Academy
+  self-service is **not** production-ready until these operational pieces
+  land. Details and the security decisions:
+  [identity-and-authentication.md](identity-and-authentication.md).
+- **Frontend principle (for a later task):** `Academy → Register for Event →
+  Authentication`, `Lab → Apply → Authentication`, `Floor → Access →
+  Authentication`, not `Homepage → Sign Up / Log In`. The authenticated Portal
+  will become the persistent user environment.
 
 ---
 
@@ -399,7 +412,8 @@ hard-code them as if they were decided (Lab spec §31; Academy spec §26.2).
 
 | Decision | Reference |
 |---|---|
-| Public account creation: identity side implemented (§4.4); launch still needs email delivery and abuse protection. Self-serve Lab admission remains open | Academy OQ-1; Lab LOQ-8 |
+| Account acquisition: resolved at the identity level (§4.4); self-service launch still needs email delivery, resend verification and abuse protection. Self-serve Lab admission remains open | Academy OQ-1; Lab LOQ-8 |
+| Location (URL / domain / path) of the authenticated WOLVSTREET Portal | Product Architecture v2 §48.1 [open] |
 | Lab billing, tax/GST, payment, renewal and refund model | Lab LOQ-1 |
 | Lab admission / joining model | Lab LOQ-8 |
 | Lab agreement / terms mechanism and text | Lab LOQ-2 |

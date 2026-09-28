@@ -22,6 +22,10 @@ Academy participation ≠ Lab membership
 authentication    ≠ product access
 ```
 
+Authentication is system-wide (one `UserAccount`, one sign-in for every
+product); participation and access are decided per domain. There are no
+product-specific accounts or login systems.
+
 ## Layering
 
 Every protected request passes through the same pipeline. Each layer is a
