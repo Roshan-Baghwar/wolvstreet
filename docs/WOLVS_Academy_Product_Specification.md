@@ -578,6 +578,13 @@ means "not recorded", not "absent". **[v2 §6, P5]**
 
 Unique: one attendance record per **(session, registration)** (DB constraint).
 Recording again updates the record (correction), audited. **[assumption]**
+Each correction that changes `status`, `method` or `notes` appends one
+immutable `academy_session_attendance_audit` row: the record, the actor
+(`UserAccount.id`), the time, the action (`CORRECTED`) and the three values
+before and after. The first recording is not audited — the record's own
+`recorded_by`/`recorded_at` keep it, and the first correction's "before"
+values preserve what was first recorded; re-recording identical values is not
+a correction and adds no row. **[repo, Phase 3 Task 07]**
 
 ### 10.3 Status semantics
 
@@ -846,7 +853,7 @@ Numbered for reference by the database/API design task and tests.
 
 - **BR-28** Registration does not equal attendance; attendance is a separate per-session record. **[v2 §6]**
 - **BR-29** Attendance can be recorded only for `CONFIRMED` registrations, for non-cancelled sessions, after `starts_at`. **[assumption]**
-- **BR-30** One attendance record per (session, registration); corrections update it with an audit entry. **[assumption]**
+- **BR-30** One attendance record per (session, registration); corrections update it with an audit entry (§10.2). **[assumption; implemented Phase 3 Task 07]**
 - **BR-31** Event-level attendance and completion are derived, never stored as independent truth. **[assumption]**
 - **BR-32** Attendance/completion confers no certificate, credential, Lab eligibility or entitlement. **[v2 §7, §41]**
 

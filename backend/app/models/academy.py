@@ -1,7 +1,8 @@
 """WOLVS Academy V2 persistence foundation.
 
 Participants -> Events -> Sessions -> Registrations -> Attendance -> Resources,
-as defined in docs/WOLVS_Academy_Product_Specification.md (§7–§12).
+as defined in docs/WOLVS_Academy_Product_Specification.md (§7–§12), plus the
+append-only audit of attendance corrections (BR-30).
 
 Academy owns participation, never identity: an ``AcademyParticipant`` points at
 the canonical ``UserAccount`` and stores no name, email, password or role.
@@ -85,6 +86,13 @@ class AcademyAttendanceMethod(str, Enum):
     platform) and check-in capture are reserved future values (spec §10.2)."""
 
     MANUAL = "manual"
+
+
+class AcademyAttendanceAuditAction(str, Enum):
+    """What changed an attendance record. V1 audits corrections only; the first
+    recording is the record's own ``recorded_by_id``/``recorded_at`` (BR-30)."""
+
+    CORRECTED = "corrected"
 
 
 class AcademyResourceType(str, Enum):
@@ -306,6 +314,33 @@ class AcademySessionAttendance(SQLModel, table=True):
     recorded_by_id: uuid.UUID
     recorded_at: datetime = Field(default_factory=utc_now_naive)
     updated_at: datetime = Field(default_factory=utc_now_naive, sa_column_kwargs={"onupdate": utc_now_naive})
+
+
+class AcademySessionAttendanceAudit(SQLModel, table=True):
+    """One correction of an attendance record: who changed it, when, and its
+    status, method and notes before and after. Append-only: the services add
+    rows and never update or delete them."""
+
+    __tablename__ = "academy_session_attendance_audit"
+    __table_args__ = (
+        ForeignKeyConstraint(["attendance_id"], ["academy_session_attendance.id"],
+                             name="fk_academy_session_attendance_audit_attendance_id"),
+        ForeignKeyConstraint(["changed_by_id"], ["useraccount.id"],
+                             name="fk_academy_session_attendance_audit_changed_by_id_useraccount"),
+        Index("ix_academy_session_attendance_audit_attendance_id_changed_at", "attendance_id", "changed_at"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    attendance_id: uuid.UUID
+    action: AcademyAttendanceAuditAction
+    changed_by_id: uuid.UUID
+    changed_at: datetime = Field(default_factory=utc_now_naive)
+    previous_status: AcademyAttendanceStatus
+    new_status: AcademyAttendanceStatus
+    previous_method: AcademyAttendanceMethod
+    new_method: AcademyAttendanceMethod
+    previous_notes: str | None = Field(default=None, max_length=500)
+    new_notes: str | None = Field(default=None, max_length=500)
 
 
 class AcademyResource(SQLModel, table=True):

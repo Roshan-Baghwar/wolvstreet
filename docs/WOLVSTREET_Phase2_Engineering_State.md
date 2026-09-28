@@ -168,11 +168,21 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
   sessions only.
 - **[assumption]** A published event keeps its display timezone (§7.4 does not
   list it as editable); `waitlist_enabled` stays editable with capacity.
-- **[deferred]** Academy audit trail for attendance corrections (BR-30) and
-  reschedules (§8.4); event unpublish / draft deletion (§18.1); participant
+- **[deferred]** Academy audit trail for reschedules (§8.4); event unpublish / draft deletion (§18.1); participant
   directory and suspension (§18.4); reporting (§18.7); hosts and tags; IANA
   timezone validation. OQ-1 (public account acquisition) still gates
   self-service launch.
+
+### 4.2 Attendance correction audit (Phase 3 Task 07)
+
+- `academy_session_attendance_audit` (revision `15cfe65f434a`) closes BR-30:
+  `record_attendance` stages one append-only row per correction that changes
+  status, method or notes (actor, time, `CORRECTED`, before/after values), in
+  the same transaction as the update. The first recording and no-op
+  re-recordings are not audited (Academy spec §10.2).
+- Academy-owned and attendance-only: no generic audit log, no triggers. There
+  is no audit API yet; `list_attendance_audit` is the service-level read for a
+  future admin history view.
 
 ---
 

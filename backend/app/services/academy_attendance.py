@@ -12,6 +12,13 @@ adding another. The row keeps its original ``recorded_by_id`` and
 The absence of a row means "not recorded", not "absent" (§10.1), and
 cancelling the registration later leaves its attendance untouched (§10.4).
 
+Each correction that changes the row's status, method or notes also stages one
+append-only ``AcademySessionAttendanceAudit`` row (BR-30): who corrected it,
+when, and the values before and after. The first recording is not audited —
+the row's own ``recorded_by_id``/``recorded_at`` already record it, and the
+first audit row's previous values preserve what was first recorded — and
+re-recording the same values changes nothing, so it adds no audit row.
+
 Every function stages its changes on the caller's ``Session``; the caller
 commits (or rolls back). Actor and time are derived here, never supplied as
 field values (§14).
@@ -23,10 +30,12 @@ from sqlmodel import Session, select
 
 from app.core.time import utc_now_naive
 from app.models import (
+    AcademyAttendanceAuditAction,
     AcademyAttendanceMethod,
     AcademyAttendanceStatus,
     AcademyRegistrationStatus,
     AcademySessionAttendance,
+    AcademySessionAttendanceAudit,
     AcademySessionStatus,
 )
 from app.services.academy_events import AcademyServiceError, get_event, get_event_session
@@ -125,6 +134,16 @@ def list_registrations_attendance(
     ))
 
 
+def list_attendance_audit(db: Session, attendance_id: uuid.UUID) -> list[AcademySessionAttendanceAudit]:
+    """The corrections of one attendance record, oldest first."""
+    attendance = get_attendance(db, attendance_id)
+    return list(db.exec(
+        select(AcademySessionAttendanceAudit)
+        .where(AcademySessionAttendanceAudit.attendance_id == attendance.id)
+        .order_by(AcademySessionAttendanceAudit.changed_at, AcademySessionAttendanceAudit.id)
+    ))
+
+
 def has_attended(db: Session, registration_id: uuid.UUID) -> bool:
     """At least one ATTENDED or PARTIAL session (§10.5 "attended an event")."""
     return db.exec(select(AcademySessionAttendance.id).where(
@@ -151,7 +170,8 @@ def record_attendance(
     when omitted. A concurrent first recording of the same pair is resolved by
     the unique (session, registration) constraint: the insert runs in a
     savepoint and, if it loses, the winner's row is corrected instead; the
-    caller's transaction is left intact."""
+    caller's transaction is left intact. A correction that changes anything
+    stages its audit row alongside the update (BR-30)."""
     attendance_status = _attendance_status(status)
     cleaned_notes = _UNCHANGED if notes is _UNCHANGED else _notes(notes)
 
@@ -161,7 +181,8 @@ def record_attendance(
         raise AttendanceEventMismatch("The registration does not belong to this session's event.")
     if event_session.status == AcademySessionStatus.CANCELLED:
         raise SessionNotAttendable("Attendance cannot be recorded for a cancelled session.")
-    if utc_now_naive() < event_session.starts_at:
+    now = utc_now_naive()
+    if now < event_session.starts_at:
         raise AttendanceBeforeSessionStart("Attendance cannot be recorded before the session starts.")
     if registration.status != AcademyRegistrationStatus.CONFIRMED:
         raise RegistrationNotAttendable(
@@ -184,9 +205,18 @@ def record_attendance(
             if attendance is None:
                 raise
 
+    previous = (attendance.status, attendance.method, attendance.notes)
     attendance.status = attendance_status
     attendance.method = AcademyAttendanceMethod.MANUAL
     if cleaned_notes is not _UNCHANGED:
         attendance.notes = cleaned_notes
     db.add(attendance)
+    if (attendance.status, attendance.method, attendance.notes) != previous:
+        db.add(AcademySessionAttendanceAudit(
+            attendance_id=attendance.id, action=AcademyAttendanceAuditAction.CORRECTED,
+            changed_by_id=actor_id, changed_at=now,
+            previous_status=previous[0], new_status=attendance.status,
+            previous_method=previous[1], new_method=attendance.method,
+            previous_notes=previous[2], new_notes=attendance.notes,
+        ))
     return attendance

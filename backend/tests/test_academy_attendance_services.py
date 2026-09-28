@@ -1,4 +1,4 @@
-"""Academy session attendance services (Academy spec §8.3, §10; BR-28–BR-30).
+"""Academy session attendance services and correction audit (Academy spec §8.3, §10; BR-28–BR-30).
 
 Each test drives a service, commits as a caller would, and checks the persisted
 rows. The database constraints themselves are covered by test_academy_domain.py.
@@ -8,10 +8,12 @@ from datetime import timedelta
 
 import pytest
 from sqlalchemy import event as sa_event
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.core.time import utc_now_naive
 from app.models import (
+    AcademyAttendanceAuditAction,
     AcademyAttendanceMethod,
     AcademyAttendanceStatus,
     AcademyDeliveryMode,
@@ -24,6 +26,7 @@ from app.models import (
     AcademyRegistrationSource,
     AcademyRegistrationStatus,
     AcademySessionAttendance,
+    AcademySessionAttendanceAudit,
     AcademySessionStatus,
     UserAccount,
 )
@@ -145,6 +148,25 @@ def record(db: Session, event_session, registration, operator, status=ATTENDED, 
 def attendance_rows(db: Session) -> list[AcademySessionAttendance]:
     db.expire_all()
     return list(db.exec(select(AcademySessionAttendance)))
+
+
+def audit_rows(db: Session) -> list[AcademySessionAttendanceAudit]:
+    db.expire_all()
+    return list(db.exec(select(AcademySessionAttendanceAudit)))
+
+
+def stale_first_lookup(monkeypatch) -> list:
+    """Make the next ``find_attendance`` miss, as when a competing first
+    recording has not committed yet; later lookups see the real row."""
+    real_find = attendance.find_attendance
+    calls = []
+
+    def lookup(*args):
+        calls.append(args)
+        return None if len(calls) == 1 else real_find(*args)
+
+    monkeypatch.setattr(attendance, "find_attendance", lookup)
+    return calls
 
 
 # --- Recording ------------------------------------------------------------------------------------
@@ -350,3 +372,166 @@ def test_cancelled_session_keeps_attendance_recorded_before(db, started, confirm
     db.commit()
     assert reload(db, row).status == ATTENDED
     assert reload(db, started).status == AcademySessionStatus.CANCELLED
+
+
+# --- Correction audit (BR-30) ---------------------------------------------------------------------
+
+def test_first_recording_is_not_audited(db, started, confirmed, operator):
+    record(db, started, confirmed, operator, ATTENDED, notes="On time")
+    assert audit_rows(db) == []
+
+
+def test_correction_creates_one_audit_entry_with_actor_time_and_values(db, started, confirmed, operator, creator):
+    first = record(db, started, confirmed, operator, ATTENDED, notes="original note")
+    before = utc_now_naive()
+    record(db, started, confirmed, creator, ABSENT, notes="corrected note")
+
+    [entry] = audit_rows(db)
+    assert entry.attendance_id == first.id
+    assert entry.action == AcademyAttendanceAuditAction.CORRECTED
+    assert entry.changed_by_id == creator.id
+    assert before <= entry.changed_at <= utc_now_naive()
+    assert (entry.previous_status, entry.new_status) == (ATTENDED, ABSENT)
+    assert (entry.previous_method, entry.new_method) == (AcademyAttendanceMethod.MANUAL, AcademyAttendanceMethod.MANUAL)
+    assert (entry.previous_notes, entry.new_notes) == ("original note", "corrected note")
+
+
+def test_each_correction_appends_its_own_entry_and_keeps_the_history(db, started, confirmed, operator, creator,
+                                                                    monkeypatch):
+    first = record(db, started, confirmed, operator, ATTENDED, notes="original note")
+    earlier = utc_now_naive() - timedelta(hours=1)
+    first.recorded_at = earlier
+    db.add(first)
+    db.commit()
+    # One minute per correction, so the history order never depends on clock resolution.
+    ticks = iter(utc_now_naive() + timedelta(minutes=n) for n in range(1, 4))
+    monkeypatch.setattr(attendance, "utc_now_naive", lambda: next(ticks))
+
+    record(db, started, confirmed, creator, PARTIAL, notes="Left early")
+    record(db, started, confirmed, operator, ABSENT)            # notes omitted: kept
+    corrected = record(db, started, confirmed, creator, ABSENT, notes=None)
+
+    history = attendance.list_attendance_audit(db, first.id)
+    assert [(e.changed_by_id, e.previous_status, e.new_status, e.previous_notes, e.new_notes) for e in history] == [
+        (creator.id, ATTENDED, PARTIAL, "original note", "Left early"),
+        (operator.id, PARTIAL, ABSENT, "Left early", "Left early"),
+        (creator.id, ABSENT, ABSENT, "Left early", None),
+    ]
+    assert history[0].changed_at < history[1].changed_at < history[2].changed_at
+    # The attendance row still names its first recording.
+    assert (corrected.recorded_by_id, corrected.recorded_at) == (operator.id, earlier)
+    assert (corrected.status, corrected.notes) == (ABSENT, None)
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"notes": "Joined late"}, {"notes": "  Joined late  "}])
+def test_recording_the_same_values_again_adds_no_audit_entry(db, started, confirmed, operator, kwargs):
+    first = record(db, started, confirmed, operator, PARTIAL, notes="Joined late")
+    again = record(db, started, confirmed, operator, PARTIAL, **kwargs)
+
+    assert audit_rows(db) == []
+    assert (again.id, again.updated_at) == (first.id, first.updated_at)
+
+
+def test_audit_history_is_per_attendance_record(db, event, creator, started, confirmed, operator):
+    second = make_session(db, event, creator, starts_in=timedelta(minutes=-10))
+    one = record(db, started, confirmed, operator, ATTENDED)
+    other = record(db, second, confirmed, operator, ATTENDED)
+    record(db, started, confirmed, operator, ABSENT)
+
+    assert [e.new_status for e in attendance.list_attendance_audit(db, one.id)] == [ABSENT]
+    assert attendance.list_attendance_audit(db, other.id) == []
+    with pytest.raises(AttendanceNotFound):
+        attendance.list_attendance_audit(db, MISSING)
+
+
+def test_refused_correction_changes_nothing_and_adds_no_audit_entry(db, started, confirmed, operator):
+    record(db, started, confirmed, operator, ATTENDED, notes="original note")
+    with pytest.raises(InvalidAttendanceRequest):
+        attendance.record_attendance(db, started.id, confirmed.id, status=ABSENT, actor_id=operator.id,
+                                     notes="x" * 501)
+    academy_events.cancel_session(db, started.id, actor_id=operator.id, reason="Host unavailable")
+    db.commit()
+    with pytest.raises(SessionNotAttendable):
+        attendance.record_attendance(db, started.id, confirmed.id, status=ABSENT, actor_id=operator.id)
+    db.rollback()
+
+    [row] = attendance_rows(db)
+    assert (row.status, row.notes) == (ATTENDED, "original note")
+    assert audit_rows(db) == []
+
+
+def test_correction_and_its_audit_entry_roll_back_together(db, started, confirmed, operator):
+    """The correction is staged with its audit entry; when the caller's
+    transaction then fails, neither the change nor the entry persists."""
+    record(db, started, confirmed, operator, ATTENDED, notes="original note")
+    attendance.record_attendance(db, started.id, confirmed.id, status=ABSENT, actor_id=operator.id,
+                                 notes="corrected note")
+    db.add(AcademyParticipant(user_id=operator.id))
+    db.add(AcademyParticipant(user_id=operator.id))  # violates uq_academy_participant_user_id at commit
+    with pytest.raises(IntegrityError):
+        db.commit()
+    db.rollback()
+
+    [row] = attendance_rows(db)
+    assert (row.status, row.notes) == (ATTENDED, "original note")
+    assert audit_rows(db) == []
+
+
+def test_audit_entry_rolls_back_when_the_attendance_update_itself_fails(db, started, confirmed, operator):
+    record(db, started, confirmed, operator, ATTENDED)
+
+    def fail_attendance_update(_conn, _cursor, sql, *_args):
+        if sql.lstrip().upper().startswith("UPDATE ACADEMY_SESSION_ATTENDANCE "):
+            raise RuntimeError("attendance update failed")
+
+    attendance.record_attendance(db, started.id, confirmed.id, status=ABSENT, actor_id=operator.id)
+    sa_event.listen(db.get_bind(), "before_cursor_execute", fail_attendance_update)
+    try:
+        with pytest.raises(RuntimeError, match="attendance update failed"):
+            db.commit()
+    finally:
+        sa_event.remove(db.get_bind(), "before_cursor_execute", fail_attendance_update)
+    db.rollback()
+
+    assert [row.status for row in attendance_rows(db)] == [ATTENDED]
+    assert audit_rows(db) == []
+
+
+def test_losing_a_concurrent_first_recording_audits_the_correction_of_the_winner(
+    db, started, confirmed, operator, creator, monkeypatch
+):
+    winner = record(db, started, confirmed, operator, ATTENDED)
+    calls = stale_first_lookup(monkeypatch)
+
+    attendance.record_attendance(db, started.id, confirmed.id, status=ABSENT, actor_id=creator.id)
+    db.commit()
+
+    assert len(calls) == 2
+    assert [(r.id, r.status, r.recorded_by_id) for r in attendance_rows(db)] == [(winner.id, ABSENT, operator.id)]
+    [entry] = audit_rows(db)
+    assert (entry.attendance_id, entry.changed_by_id, entry.previous_status, entry.new_status) == \
+        (winner.id, creator.id, ATTENDED, ABSENT)
+
+
+def test_losing_a_concurrent_first_recording_with_the_same_values_adds_no_audit_entry(
+    db, started, confirmed, operator, monkeypatch
+):
+    record(db, started, confirmed, operator, ATTENDED)
+    calls = stale_first_lookup(monkeypatch)
+
+    attendance.record_attendance(db, started.id, confirmed.id, status=ATTENDED, actor_id=operator.id)
+    db.commit()
+
+    assert len(calls) == 2
+    assert len(attendance_rows(db)) == 1
+    assert audit_rows(db) == []
+
+
+def test_audit_history_survives_registration_cancellation(db, started, confirmed, operator):
+    row = record(db, started, confirmed, operator, ATTENDED)
+    record(db, started, confirmed, operator, PARTIAL)
+    academy_registrations.admin_cancel_registration(db, confirmed.id, actor_id=operator.id, reason="Withdrew")
+    db.commit()
+
+    history = attendance.list_attendance_audit(db, row.id)
+    assert [(e.previous_status, e.new_status) for e in history] == [(ATTENDED, PARTIAL)]
