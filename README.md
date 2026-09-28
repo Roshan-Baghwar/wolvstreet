@@ -17,6 +17,8 @@ docs/           Architecture, operations, and verification reports
 
 The architecture remains a modular monolith: one shared backend and identity system. See [architecture](docs/architecture/README.md) and [target architecture](docs/architecture/target-architecture.md). Future application boundaries do not change the current two-server development workflow.
 
+Current product and engineering truth lives in [Product Architecture v2](docs/WOLVSTREET_Product_Architecture_v2.md) and the [Phase 2 engineering state](docs/WOLVSTREET_Phase2_Engineering_State.md). Longer-term strategic and R&D thinking is kept separately in the non-normative [long-term ecosystem vision](docs/WOLVSTREET_Long_Term_Ecosystem_Vision.md).
+
 ## Development
 
 Run the following from the repository root in two PowerShell terminals, using your existing configured environment and database.
