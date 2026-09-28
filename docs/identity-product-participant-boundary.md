@@ -46,8 +46,10 @@ rules.
   membership, access, billing or pricing. In particular the Lab never reads
   Academy data (`test_lab_modules_never_import_academy_modules`).
 - Identities are provisioned through the identity domain
-  (`create_user(..., roles=[MEMBER])` today; public signup is an open decision,
-  Academy OQ-1 / Lab LOQ-8).
+  (`create_user(..., roles=[MEMBER])`, or public self-registration via
+  `POST /auth/register`, which creates an unverified MEMBER identity and no
+  product record; see [identity-and-authentication.md](identity-and-authentication.md)).
+  How Lab members are admitted remains Lab LOQ-8.
 
 The identity layer (`app/models/identity.py`, `app/services/identity.py`,
 `app/core/deps.py`, `app/api/routes/auth.py`) must not import or query product

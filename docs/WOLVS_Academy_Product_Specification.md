@@ -1132,7 +1132,7 @@ tested — but it is the **legacy model** that v2 intentionally moves away from.
 | `core/deps.py` | Authentication, `require_role`, `require_any_role`, `get_current_admin` | Reused as-is |
 | `core/academy_access.py` | `require_academy_participant` (resolves legacy `Student` by `user_id`), `ensure_own_student` | Pattern reused; target record changes (§19) |
 | `services/academy_participants.py` | Student ↔ identity resolution/reconciliation (Task 03) | Retires with `Student` (Clean-Slate D4) |
-| `services/identity.py` | Account provisioning (invite-only, no public signup) | Dependency: account acquisition for public registrants (OQ-1) |
+| `services/identity.py` | Account provisioning, public self-registration with email verification (OQ-1) | Dependency: account acquisition for public registrants (OQ-1) |
 | `services/academy_lifecycle.py`, `enrollment_activation.py`, `enrollment_guards.py` | Term creation, activation, completion, withdrawal, guards | Paid-programme lifecycle |
 | `services/academy_billing.py`, `course_payment.py` | Course-fee orders, settlement, reconciliation | Paid-programme billing |
 | `services/academy_operations.py` | Session timing (hard-coded `Asia/Kolkata`), attendance-due logic | Legacy session operations |
@@ -1356,7 +1356,7 @@ Academy V1 includes exactly:
 
 | ID | Question | Why it matters | Recommended default |
 |---|---|---|---|
-| **OQ-1** | **How does a public visitor obtain an account to register?** Accounts are invite-only today (no public signup). Options: (a) public self-signup in the identity domain; (b) guest registration by email with later account claim; (c) staff-created accounts only. | Blocks self-service registration. (b) creates duplicate-identity risk; (a) is an identity-domain feature (email verification, abuse controls). | (a) public self-signup delivered as a separate **identity** task before Academy self-service launch; Academy requires an account. |
+| **OQ-1** | **How does a public visitor obtain an account to register?** Accounts are invite-only today (no public signup). Options: (a) public self-signup in the identity domain; (b) guest registration by email with later account claim; (c) staff-created accounts only. | Blocks self-service registration. (b) creates duplicate-identity risk; (a) is an identity-domain feature (email verification, abuse controls). | (a) public self-signup delivered as a separate **identity** task before Academy self-service launch; Academy requires an account. **Engineering implemented:** option (a), `POST /auth/register` + email verification in the identity domain ([identity-and-authentication.md](identity-and-authentication.md)). Email delivery and abuse protection are still outstanding before launch. |
 | **OQ-2** | Will any Academy programme ever be paid (e.g. physical intensive bootcamps)? | v2 says "fundamentally free" but does not rule out cost recovery. | V1: all free. Any paid programme is a new explicit decision and a new billing design, not the legacy course-fee path. |
 | **OQ-3** | Do some events (e.g. intensives) need application/selection instead of first-come registration? | Would add a PENDING state and review workflow. | V1: no; first-come with capacity + waitlist. |
 | **OQ-4** | Must registrants acknowledge terms / risk disclosure / code of conduct at registration? If so, a click-through versioned acknowledgement, or nothing? | Legal/compliance; affects registration schema. The legacy signed-PDF consent flow is not proposed. | Click-through acknowledgement of a versioned public terms/risk page, recorded on the registration. Needs legal confirmation. |
@@ -1384,7 +1384,7 @@ Academy V1 includes exactly:
 | # | Dependency | Owner | Blocks |
 |---|---|---|---|
 | D1 | ~~Decision on OQ-13 and OQ-17~~ — resolved by the Clean-Slate Decisions (Task 09) | — | — |
-| D2 | Account acquisition for public registrants (OQ-1) | Identity domain task | Self-service registration launch (admin-registered flow can proceed) |
+| D2 | Account acquisition for public registrants (OQ-1): identity-side registration and verification **implemented**; email delivery and abuse protection outstanding | Identity domain task | Self-service registration launch (admin-registered flow can proceed) |
 | D3 | Academy access module rebuilt over the v2 participant record in `app/core/academy_access.py`; legacy `Student` resolution and its tests retire (Clean-Slate D4, D11) | Academy domain/API task | Participant APIs |
 | D4 | **Table/enum naming**: legacy tables `academysession` and `attendance` and enums `AcademySessionStatus`, `AttendanceStatus` already exist. v2 tables/enums need distinct names (e.g. `academy_event`, `academy_event_session`, `academy_registration`, `academy_session_attendance`, `academy_resource`, `academy_participant`) | Academy domain model task | Migrations |
 | D5 | v2 Academy tables are created on the **fresh V2 migration baseline** (Clean-Slate D3), not as additive revisions on the legacy chain from `b8d3e6f1a2c5`. Legacy tables are dropped by the reset | Migration-baseline task, then Academy implementation task | Everything v2 |
@@ -1415,7 +1415,7 @@ Each is a separate, narrowly scoped task; none is started by this spec.
    services, public/participant/admin routes, tests for §15 rules and §19
    boundaries (including an explicit "Academy registration does not change Lab
    eligibility or membership" test).
-6. **Identity: public account acquisition** (OQ-1) if confirmed.
+6. **Identity: public account acquisition** (OQ-1). Registration and email verification are implemented; email delivery and abuse protection remain.
 7. **Frontend (Phase 2.4)** — replace the public Academy page, add "My Academy",
    add admin Academy screens. Legacy admin pages are removed by the clean-slate implementation.
 8. **Documentation follow-ups** — mark `architecture/target-architecture.md` as

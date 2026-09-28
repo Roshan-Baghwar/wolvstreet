@@ -127,9 +127,10 @@ This section is a summary; the specification governs Academy product behaviour.
 - **Important exclusions:** payments or fees of any kind; LMS or course
   engine; certificates or exams; gamification; notifications infrastructure;
   anything that creates, gates or feeds Lab membership.
-- **Unresolved questions that matter for upcoming work:** public account
-  acquisition (OQ-1); registration terms acknowledgement (OQ-4); notifications
-  (OQ-5); STAFF operations (OQ-16). The participant model (OQ-13) and the legacy
+- **Unresolved questions that matter for upcoming work:** registration terms
+  acknowledgement (OQ-4); notifications (OQ-5); STAFF operations (OQ-16).
+  Public account acquisition (OQ-1) is implemented on the identity side (§4.4)
+  but needs email delivery and abuse protection before a public launch. The participant model (OQ-13) and the legacy
   paid-course cut-over (OQ-17) are resolved by the Clean-Slate Decisions.
 
 ### 4.1 Academy API (Phase 3 Task 05)
@@ -170,8 +171,8 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
   list it as editable); `waitlist_enabled` stays editable with capacity.
 - **[deferred]** Academy audit trail for reschedules (§8.4); event unpublish / draft deletion (§18.1); participant
   directory and suspension (§18.4); cross-event reporting (§18.7); hosts and tags; IANA
-  timezone validation. OQ-1 (public account acquisition) still gates
-  self-service launch.
+  timezone validation. Self-service launch still needs the OQ-1 follow-ups
+  (§4.4: email delivery, abuse protection).
 
 ### 4.2 Attendance correction audit (Phase 3 Task 07)
 
@@ -200,6 +201,21 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
   history, not counted. A cancelled session is reported with its status.
 - **[deferred]** Rates and ratios (derivable from the counts), cross-event /
   date-range reporting and the admin reports UI (§18.7).
+
+### 4.4 Public account acquisition (identity, Academy OQ-1)
+
+- An identity-domain feature, not an Academy one: `POST /auth/register`
+  creates an ACTIVE, **unverified** `UserAccount` holding only MEMBER, and
+  `POST /auth/verify-email` consumes a single-use token. Login and
+  `get_current_user` require a verified email. Registration creates no
+  Academy participant, Lab member or other product record.
+- Revision `3ae223a8368d`: `useraccount.email_verified_at` (status stays
+  ACTIVE/DISABLED) and `email_verification_token` (SHA-256 digests only,
+  24-hour expiry). Pre-existing, operator-provisioned accounts were marked
+  verified.
+- **[deferred]** Email delivery, resend-verification, rate limiting / CAPTCHA /
+  abuse protection, password reset, MFA and OAuth/social login. Details and
+  the security decisions: [identity-and-authentication.md](identity-and-authentication.md).
 
 ---
 
@@ -314,8 +330,8 @@ trusted-host and safe-error middleware; Alembic `env.py`;
 `scripts/verify_database_bootstrap.py`; the CI workflow; the admin/public
 frontend shells, auth primitives and design system.
 
-Mounted API: `/`, `/health`, `/ready`, `POST /auth/login`, `POST /auth/token`,
-`GET /auth/me`. Backend tests cover identity, authentication, account status,
+Mounted API (at Task 10): `/`, `/health`, `/ready`, `POST /auth/login`, `POST /auth/token`,
+`GET /auth/me` (public registration and email verification were added later, §4.4). Backend tests cover identity, authentication, account status,
 roles, authorisation layering and import boundaries, configuration, readiness,
 safe errors, CORS, the UTC clock contract and the PostgreSQL migration lineage.
 Count-based route assertions were replaced by structural guards (D11).
@@ -383,7 +399,7 @@ hard-code them as if they were decided (Lab spec §31; Academy spec §26.2).
 
 | Decision | Reference |
 |---|---|
-| Public account creation for Academy (and self-serve Lab) participants | Academy OQ-1; Lab LOQ-8 |
+| Public account creation: identity side implemented (§4.4); launch still needs email delivery and abuse protection. Self-serve Lab admission remains open | Academy OQ-1; Lab LOQ-8 |
 | Lab billing, tax/GST, payment, renewal and refund model | Lab LOQ-1 |
 | Lab admission / joining model | Lab LOQ-8 |
 | Lab agreement / terms mechanism and text | Lab LOQ-2 |

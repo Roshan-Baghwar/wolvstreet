@@ -21,8 +21,9 @@ retired in the Phase 2 Task 10 clean-slate reset.
 
 | Table | Purpose | Columns |
 |---|---|---|
-| `useraccount` (`UserAccount`) | The single WOLVSTREET identity | `id` UUID PK, `email` (unique, stored lower-case, `ck_useraccount_email_lowercase`), `hashed_password` (bcrypt), `full_name`, `status` (`accountstatus`: ACTIVE, DISABLED), `created_at`, `updated_at` |
+| `useraccount` (`UserAccount`) | The single WOLVSTREET identity | `id` UUID PK, `email` (unique, stored lower-case, `ck_useraccount_email_lowercase`), `hashed_password` (bcrypt), `full_name`, `status` (`accountstatus`: ACTIVE, DISABLED), `email_verified_at` (nullable; NULL = unverified), `created_at`, `updated_at` |
 | `userrole` (`UserRole`) | Authorisation roles held by a user | PK (`user_id` → `useraccount.id`, `role` `identityrole`: MEMBER, STAFF, MENTOR, ADMIN), `created_at` |
+| `email_verification_token` (`EmailVerificationToken`) | Single-use email-ownership secrets | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`, indexed), `token_hash` (hex SHA-256, unique), `created_at`, `expires_at` (`ck_email_verification_token_expiry`: after `created_at`), `consumed_at` (nullable) |
 
 ### Status
 
@@ -31,6 +32,33 @@ with an explicit status (the ORM default is ACTIVE). Only ACTIVE may
 authenticate: `UserAccount.is_active` is `status == ACTIVE`, so any other value
 — including one added later — is treated as inactive. DISABLED accounts are
 kept for audit history; their existing tokens stop working immediately.
+
+### Email verification
+
+Email verification is a separate identity fact, **not** an account status:
+`status` stays ACTIVE/DISABLED, and `email_verified_at` records when the
+address was proven. Signing in and using a token both require
+`UserAccount.can_authenticate` (`is_active` **and** `email_verified`), so a
+DISABLED account stays locked out however its address was verified.
+
+- Self-registered accounts start unverified. Identities provisioned by an
+  operator (`create_user`, `create_admin`) are vouched for by that operator
+  and start verified (`create_user(..., email_verified=False)` opts out).
+  Revision `3ae223a8368d` marked every pre-existing account verified as of its
+  `created_at`, since none could have self-registered.
+- Tokens (`issue_email_verification_token`) are `secrets.token_urlsafe(32)`
+  (256 bits). Only the SHA-256 digest is stored; with that much entropy an
+  unsalted digest cannot be reversed. They expire after
+  `EMAIL_VERIFICATION_TTL` (24 hours). Issuing a new token deletes the
+  account's unconsumed ones, so only the newest works.
+- `verify_email` consumes the token (`consumed_at`) under a row lock and sets
+  `email_verified_at`. The token alone identifies the account. Unknown,
+  expired and consumed tokens all raise the same `EmailVerificationFailed` and
+  write nothing. Verification grants no role, changes no status and creates
+  no product record.
+- Retention: token rows are disposable. They go with their account, and
+  consumed or expired rows may be purged (no purge job exists yet). The
+  durable record is `email_verified_at`.
 
 ### Roles
 
@@ -66,9 +94,64 @@ historical rows written directly by verifier scripts (e.g.
 500. JSON login keeps `EmailStr` input validation; such rows should be
 disabled operationally.
 
-There is no public registration. Accounts are provisioned by
+Accounts are created by public registration (below), or provisioned by
 `python -m app.scripts.create_admin` (ADMIN) or `app/services/identity.py`
-(`create_user`, `grant_role`, `revoke_role`).
+(`create_user`, `grant_role`, `revoke_role`). ADMIN, STAFF and MENTOR are never
+obtainable through the API.
+
+## Public account acquisition
+
+This resolves the engineering side of Academy OQ-1 (option (a), public
+self-signup in the identity domain). It is an identity feature: it creates a
+`UserAccount` and nothing else. Academy participation still starts with the
+first Academy registration, and Lab membership with Lab admission.
+
+```
+POST /api/v1/auth/register      {email, password, full_name} → 202 {verification_required: true, detail}
+POST /api/v1/auth/verify-email  {token}                      → 200 {email_verified: true}
+                                                               400 Invalid or expired verification token
+```
+
+- `register_account` (`app/services/identity.py`) creates an ACTIVE,
+  **unverified** identity holding only `MEMBER` (the ordinary platform
+  identity, as this note prescribes for onboarding) and stages one
+  verification token. Unknown request fields (`roles`, `status`, …) are
+  rejected with 422, not ignored.
+- **No account enumeration:** an address that already has an account gets the
+  same 202 body after the same bcrypt cost. The existing account is not
+  modified and no token is issued. A registration that loses a race to the
+  unique email index gets the same answer.
+- The response carries no token, identifier or role, and does not suggest the
+  account can sign in. Input errors are 422 and describe only the input.
+- **Password policy (self-registration):** 12+ characters, at most 72 UTF-8
+  bytes (bcrypt's limit: refused rather than silently truncated), not blank,
+  not the email address. No composition rules (NIST SP 800-63B style).
+  `full_name` is 1–200 characters after trimming. The existing `create_admin`
+  script keeps its own rules.
+- **Email delivery is deferred.** `register_account` returns the plaintext
+  token in `Registration.verification_token` as the hand-off point for a
+  future notification task. The route discards it. It is never returned,
+  logged or stored in plaintext. Until delivery exists, tests and operators
+  obtain tokens through the service (`register_account` /
+  `issue_email_verification_token`), never through the public API.
+
+### Deferred security and product follow-ups
+
+- **Abuse protection:** no rate limiting, CAPTCHA, disposable-address checks
+  or signup throttling. Public signup abuse is **not** solved by this change,
+  and these must land before a public launch.
+- **Email delivery** and a **resend-verification** flow. Until then an address
+  squatted by an unverified registration cannot be reclaimed through the API.
+  Resend and password reset are the intended remedy.
+- **Password reset**, **MFA**, **OAuth/social login**: not implemented.
+- **Breached-password screening** (e.g. a k-anonymity lookup) is not part of the policy.
+- **Token purge job** for consumed/expired `email_verification_token` rows.
+- **Email change** does not exist. If added, it must withdraw outstanding
+  tokens and re-verify the new address.
+- Academy's admin "register a user on their behalf" checks only `is_active`
+  (`app/services/academy_participants.py`), so an admin can register an
+  unverified account for an event. The account still cannot sign in. Whether
+  that should be refused is an Academy decision, left open here.
 
 ## Authentication
 
@@ -78,9 +161,10 @@ POST /api/v1/auth/token  (OAuth2 form)        ├─► JWT (HS256, sub=user id,
 GET  /api/v1/auth/me     → {id, email, full_name, status, roles}
 ```
 
-- Any **active** identity can sign in; login does not look at roles.
-- Unknown email, wrong password and disabled account all return the same
-  `401 Incorrect email or password`; unknown emails still run a bcrypt verify.
+- Any **active, email-verified** identity can sign in; login does not look at roles.
+- Unknown email, wrong password, disabled account and unverified account all
+  return the same `401 Incorrect email or password`; unknown emails still run
+  a bcrypt verify.
 - Emails are matched case-insensitively (normalised to lower case).
 - The token carries only `sub` and `exp`. Status and roles are read from the
   database on every request, so disabling an account or revoking a role takes
@@ -115,7 +199,9 @@ whose `/auth/me` profile is active and includes `admin`.
 `useraccount`, `userrole` and their enum types are created by the V2
 foundation baseline revision `67d220efa493` — the root of the active Alembic
 lineage since the Phase 2 Task 10 clean-slate reset. The identity tables keep
-the shape Task 02 established; they were not redesigned.
+the shape Task 02 established; they were not redesigned. The additive revision
+`3ae223a8368d` adds `useraccount.email_verified_at` and
+`email_verification_token` (no new enum, trigger or function).
 
 The earlier migration `a3f1c9e7b2d4` (which renamed the legacy `adminuser`
 table to `useraccount` and introduced `userrole`) belonged to the retired

@@ -30,10 +30,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, SQLModel
+from sqlmodel import Session, SQLModel, select
 
 from app import models  # noqa: F401 -- registers every table in SQLModel.metadata
 from app.core.deps import get_current_admin, get_session
+from app.core.time import utc_now_naive
 from app.main import app
 from app.models import (
     AcademyAttendanceStatus,
@@ -51,12 +52,13 @@ from app.models import (
     AcademyResourceVisibility,
     AcademySessionAttendance,
     AccountStatus,
+    EmailVerificationToken,
     IdentityRole,
     UserAccount,
     UserRole,
 )
 from app.scripts.bootstrap_database import BACKEND, alembic_config, bootstrap_database, migration_head
-from app.services.identity import create_user
+from app.services.identity import create_user, issue_email_verification_token, register_account
 
 
 POSTGRES_URL = os.getenv("WOLVS_TEST_POSTGRES_URL", "")
@@ -71,6 +73,8 @@ RETIRED_LEGACY_HEAD = "b8d3e6f1a2c5"
 V2_BASELINE = "67d220efa493"
 # The Academy domain foundation, below the attendance audit revision.
 ACADEMY_FOUNDATION = "36509b07b02c"
+# The attendance audit revision, below the identity email-verification revision.
+ACADEMY_ATTENDANCE_AUDIT = "15cfe65f434a"
 
 
 @contextmanager
@@ -240,11 +244,22 @@ def test_identity_foundation_schema_is_intact(migrated_url):
         ("useraccount", "ck_useraccount_email_lowercase", "c"),
         ("userrole", "pk_userrole", "p"),
         ("userrole", "fk_userrole_user_id_useraccount", "f"),
+        ("email_verification_token", "email_verification_token_pkey", "p"),
+        ("email_verification_token", "uq_email_verification_token_token_hash", "u"),
+        ("email_verification_token", "fk_email_verification_token_user_id_useraccount", "f"),
+        ("email_verification_token", "ck_email_verification_token_expiry", "c"),
     } <= constraints
     indexes = {(table, name) for table, name, _ in schema["indexes"]}
-    assert {("useraccount", "ix_useraccount_email"), ("userrole", "ix_userrole_role")} <= indexes
+    assert {("useraccount", "ix_useraccount_email"), ("userrole", "ix_userrole_role"),
+            ("email_verification_token", "ix_email_verification_token_user_id")} <= indexes
+    columns = {(table, column): (udt, nullable) for table, column, udt, nullable, *_ in schema["columns"]}
+    assert columns[("useraccount", "email_verified_at")] == ("timestamp", "YES")
+    assert columns[("email_verification_token", "token_hash")] == ("varchar", "NO")
+    definitions = {name: definition for _, name, _, definition in schema["constraints"]}
+    assert "ON DELETE CASCADE" in definitions["fk_email_verification_token_user_id_useraccount"]
 
 
+IDENTITY_TABLES = {"useraccount", "userrole", "email_verification_token"}
 ACADEMY_TABLES = {"academy_participant", "academy_event", "academy_event_session", "academy_registration",
                   "academy_session_attendance", "academy_session_attendance_audit", "academy_resource"}
 
@@ -253,7 +268,7 @@ def test_academy_schema_is_the_v2_domain_foundation(migrated_url):
     """The Academy revision adds only the V2 Academy tables, their enum types
     and their constraints; the identity layer is the only other schema."""
     schema = catalog(migrated_url)
-    assert {table for (table,) in schema["tables"]} == ACADEMY_TABLES | {"useraccount", "userrole", "alembic_version"}
+    assert {table for (table,) in schema["tables"]} == ACADEMY_TABLES | IDENTITY_TABLES | {"alembic_version"}
     enums = dict(schema["enums"])
     assert {name for name in enums if not name.startswith("academy")} == {"accountstatus", "identityrole"}
     assert enums["academyeventtype"] == "OPEN_SESSION,WORKSHOP,WEEKEND_BOOTCAMP,INTENSIVE_BOOTCAMP,OTHER_PROGRAMME"
@@ -319,6 +334,68 @@ def test_downgrade_of_the_attendance_audit_removes_only_its_table_and_enum():
         assert schema["version"] == ACADEMY_FOUNDATION
         upgrade_head(url)
         assert catalog(url) == built
+
+
+def test_downgrade_of_email_verification_removes_only_its_table_and_column():
+    with temporary_database() as url:
+        upgrade_head(url)
+        built = catalog(url)
+        result = alembic(url, "downgrade", ACADEMY_ATTENDANCE_AUDIT)
+        assert result.returncode == 0, result.stderr[-4000:]
+        schema = catalog(url)
+        assert {table for (table,) in schema["tables"]} == ACADEMY_TABLES | {"alembic_version", "useraccount", "userrole"}
+        assert ("useraccount", "email_verified_at") not in {(table, column) for table, column, *_ in schema["columns"]}
+        assert dict(schema["enums"])["accountstatus"] == "ACTIVE,DISABLED"
+        assert schema["version"] == ACADEMY_ATTENDANCE_AUDIT
+        upgrade_head(url)
+        assert catalog(url) == built
+
+
+def test_email_verification_upgrade_marks_operator_provisioned_accounts_verified():
+    """Accounts existing before public registration were provisioned by an
+    operator; the upgrade keeps them able to sign in."""
+    with temporary_database() as url:
+        result = alembic(url, "upgrade", ACADEMY_ATTENDANCE_AUDIT)
+        assert result.returncode == 0, result.stderr[-4000:]
+        created = datetime(2026, 9, 1, 8, 0)
+        run(url, "INSERT INTO useraccount (id, email, hashed_password, full_name, status, created_at, updated_at) "
+                 "VALUES (:id, 'operator@example.com', 'x', 'Operator', 'ACTIVE', :at, :at)",
+            {"id": uuid4(), "at": created})
+        upgrade_head(url)
+        assert run(url, "SELECT email_verified_at FROM useraccount") == [(created,)]
+
+
+def test_postgres_enforces_the_email_verification_invariants(migrated_url):
+    engine = create_engine(migrated_url)
+    now = utc_now_naive()
+    try:
+        with Session(engine) as session:
+            registration = register_account(session, email="pg-registrant@example.com",
+                                            password="a-long-enough-passphrase", full_name="Registrant")
+            session.commit()
+            user_id = registration.user.id
+            digest = session.exec(select(EmailVerificationToken.token_hash)
+                                  .where(EmailVerificationToken.user_id == user_id)).one()
+
+        def violates(row, constraint):
+            with Session(engine) as session:
+                session.add(row)
+                with pytest.raises(IntegrityError, match=constraint):
+                    session.commit()
+
+        violates(EmailVerificationToken(user_id=user_id, token_hash=digest, expires_at=now + timedelta(hours=1)),
+                 "uq_email_verification_token_token_hash")
+        violates(EmailVerificationToken(user_id=user_id, token_hash="0" * 64, created_at=now, expires_at=now),
+                 "ck_email_verification_token_expiry")
+        violates(EmailVerificationToken(user_id=uuid.uuid4(), token_hash="1" * 64, expires_at=now + timedelta(hours=1)),
+                 "fk_email_verification_token_user_id_useraccount")
+        # Tokens are disposable: they go with their account (roles do not cascade).
+        run(migrated_url, "DELETE FROM userrole WHERE user_id = :id", {"id": user_id})
+        run(migrated_url, "DELETE FROM useraccount WHERE id = :id", {"id": user_id})
+        assert run(migrated_url, "SELECT count(*) FROM email_verification_token WHERE user_id = :id",
+                   {"id": user_id}) == [(0,)]
+    finally:
+        engine.dispose()
 
 
 def test_postgres_enforces_the_academy_invariants(migrated_url):
@@ -496,6 +573,21 @@ def test_application_runs_against_the_migrated_database():
                 assert client.get("/api/v1/auth/me", headers=member).json()["roles"] == ["member"]
                 assert client.post("/api/v1/auth/login", json={"email": "member@example.com", "password": "wrong"}).status_code == 401
                 assert client.post("/api/v1/auth/login", json={"email": "disabled@example.com", "password": "disabled-password"}).status_code == 401
+
+                # Public account acquisition: registered, unable to sign in until verified.
+                registrant = {"email": "Registrant@Example.com", "password": "registrant-passphrase", "full_name": "Registrant"}
+                assert client.post("/api/v1/auth/register", json=registrant).status_code == 202
+                assert client.post("/api/v1/auth/register", json=registrant).status_code == 202  # duplicate: same answer
+                assert client.post("/api/v1/auth/login", json={"email": "registrant@example.com",
+                                                                "password": "registrant-passphrase"}).status_code == 401
+                with Session(engine) as session:
+                    registered = session.exec(select(UserAccount).where(UserAccount.email == "registrant@example.com")).one()
+                    verification = issue_email_verification_token(session, registered)
+                    session.commit()
+                assert client.post("/api/v1/auth/verify-email", json={"token": verification}).status_code == 200
+                assert client.post("/api/v1/auth/verify-email", json={"token": verification}).status_code == 400
+                registrant_token = token("registrant@example.com", "registrant-passphrase")
+                assert client.get("/api/v1/auth/me", headers=registrant_token).json()["roles"] == ["member"]
 
             probe = TestClient(admin_probe)
             assert probe.get("/admin-probe").status_code == 401
