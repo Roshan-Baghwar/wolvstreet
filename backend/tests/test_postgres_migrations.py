@@ -69,6 +69,8 @@ DATABASE_PREFIX = "wolvs_migration_test_"
 RETIRED_LEGACY_HEAD = "b8d3e6f1a2c5"
 # Root of the active lineage: the V2 foundation baseline (identity only).
 V2_BASELINE = "67d220efa493"
+# The Academy domain foundation, below the attendance audit revision.
+ACADEMY_FOUNDATION = "36509b07b02c"
 
 
 @contextmanager
@@ -244,7 +246,7 @@ def test_identity_foundation_schema_is_intact(migrated_url):
 
 
 ACADEMY_TABLES = {"academy_participant", "academy_event", "academy_event_session", "academy_registration",
-                  "academy_session_attendance", "academy_resource"}
+                  "academy_session_attendance", "academy_session_attendance_audit", "academy_resource"}
 
 
 def test_academy_schema_is_the_v2_domain_foundation(migrated_url):
@@ -258,8 +260,13 @@ def test_academy_schema_is_the_v2_domain_foundation(migrated_url):
     assert enums["academyregistrationstatus"] == "CONFIRMED,WAITLISTED,CANCELLED"
     assert enums["academyattendancestatus"] == "ATTENDED,PARTIAL,ABSENT"
     assert enums["academyattendancemethod"] == "MANUAL"
+    assert enums["academyattendanceauditaction"] == "CORRECTED"
     columns = {(table, column): (udt, nullable) for table, column, udt, nullable, *_ in schema["columns"]}
     assert columns[("academy_session_attendance", "method")] == ("academyattendancemethod", "NO")
+    for column in ("previous_status", "new_status"):
+        assert columns[("academy_session_attendance_audit", column)] == ("academyattendancestatus", "NO")
+    for column in ("previous_method", "new_method"):
+        assert columns[("academy_session_attendance_audit", column)] == ("academyattendancemethod", "NO")
     constraints = {(table, name, kind) for table, name, kind, _ in schema["constraints"]}
     assert {
         ("academy_participant", "uq_academy_participant_user_id", "u"),
@@ -271,11 +278,16 @@ def test_academy_schema_is_the_v2_domain_foundation(migrated_url):
         ("academy_session_attendance", "fk_academy_session_attendance_registration_academy_registration", "f"),
         ("academy_resource", "fk_academy_resource_session_academy_event_session", "f"),
         ("academy_resource", "ck_academy_resource_url_scheme", "c"),
+        ("academy_session_attendance_audit", "fk_academy_session_attendance_audit_attendance_id", "f"),
+        ("academy_session_attendance_audit", "fk_academy_session_attendance_audit_changed_by_id_useraccount", "f"),
     } <= constraints
+    indexes = {(table, name) for table, name, _ in schema["indexes"]}
+    assert ("academy_session_attendance_audit", "ix_academy_session_attendance_audit_attendance_id_changed_at")         in indexes
     definitions = {name: definition for _, name, _, definition in schema["constraints"]}
     assert "ON DELETE CASCADE" in definitions["fk_academy_event_session_event_id_academy_event"]
     assert "ON DELETE" not in definitions["fk_academy_registration_event_id_academy_event"]
     assert "ON DELETE" not in definitions["fk_academy_session_attendance_session_academy_event_session"]
+    assert "ON DELETE" not in definitions["fk_academy_session_attendance_audit_attendance_id"]
 
 
 def test_downgrade_to_the_baseline_removes_only_the_academy_foundation():
@@ -288,6 +300,23 @@ def test_downgrade_to_the_baseline_removes_only_the_academy_foundation():
         assert {table for (table,) in schema["tables"]} == {"alembic_version", "useraccount", "userrole"}
         assert {name for name, _ in schema["enums"]} == {"accountstatus", "identityrole"}
         assert schema["version"] == V2_BASELINE
+        upgrade_head(url)
+        assert catalog(url) == built
+
+
+def test_downgrade_of_the_attendance_audit_removes_only_its_table_and_enum():
+    with temporary_database() as url:
+        upgrade_head(url)
+        built = catalog(url)
+        result = alembic(url, "downgrade", ACADEMY_FOUNDATION)
+        assert result.returncode == 0, result.stderr[-4000:]
+        schema = catalog(url)
+        assert {table for (table,) in schema["tables"]} ==             ACADEMY_TABLES - {"academy_session_attendance_audit"} | {"alembic_version", "useraccount", "userrole"}
+        enums = dict(schema["enums"])
+        assert "academyattendanceauditaction" not in enums
+        assert enums["academyattendancestatus"] == "ATTENDED,PARTIAL,ABSENT"  # still owned by the foundation
+        assert enums["academyattendancemethod"] == "MANUAL"
+        assert schema["version"] == ACADEMY_FOUNDATION
         upgrade_head(url)
         assert catalog(url) == built
 

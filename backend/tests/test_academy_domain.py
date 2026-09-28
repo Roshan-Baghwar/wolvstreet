@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.models import (
+    AcademyAttendanceAuditAction,
     AcademyAttendanceMethod,
     AcademyAttendanceStatus,
     AcademyDeliveryMode,
@@ -132,6 +133,7 @@ def test_academy_enums_carry_exactly_the_specified_states():
     assert names(AcademyRegistrationActor) == ["PARTICIPANT", "ADMIN"]
     assert names(AcademyAttendanceStatus) == ["ATTENDED", "PARTIAL", "ABSENT"]
     assert names(AcademyAttendanceMethod) == ["MANUAL"]  # IMPORTED / CHECK_IN are reserved, not built
+    assert names(AcademyAttendanceAuditAction) == ["CORRECTED"]  # the first recording is not audited (BR-30)
     assert names(AcademyParticipantStatus) == ["ACTIVE", "SUSPENDED"]
     assert names(AcademyResourceVisibility) == ["PUBLIC", "REGISTRANTS"]
     assert names(AcademyResourceStatus) == ["DRAFT", "PUBLISHED", "ARCHIVED"]
@@ -406,7 +408,7 @@ def test_academy_models_depend_only_on_identity_foundation():
     references = {fk.column.table.name for table in SQLModel.metadata.tables.values()
                   if table.name.startswith("academy_") for fk in table.foreign_keys}
     assert references == {"useraccount", "academy_event", "academy_event_session", "academy_participant",
-                          "academy_registration"}
+                          "academy_registration", "academy_session_attendance"}
 
 
 def test_no_retired_legacy_academy_tables_are_declared():
