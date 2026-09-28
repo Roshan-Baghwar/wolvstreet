@@ -1,8 +1,9 @@
 """PostgreSQL migration-lineage validation (opt-in).
 
 Proves that Alembic alone builds a genuinely empty PostgreSQL database into
-exactly the schema the application models declare — the V2 foundation — and
-that nothing from the retired legacy lineage survives.
+exactly the schema the application models declare — the V2 foundation baseline
+plus the additive V2 revisions on top of it — and that nothing from the retired
+legacy lineage survives.
 
 Set WOLVS_TEST_POSTGRES_URL to a PostgreSQL URL for an account with CREATEDB
 permission (for example
@@ -17,11 +18,13 @@ import subprocess
 import sys
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
@@ -32,8 +35,27 @@ from sqlmodel import Session, SQLModel
 from app import models  # noqa: F401 -- registers every table in SQLModel.metadata
 from app.core.deps import get_current_admin, get_session
 from app.main import app
-from app.models import AccountStatus, IdentityRole, UserAccount, UserRole
-from app.scripts.bootstrap_database import BACKEND, bootstrap_database, migration_head
+from app.models import (
+    AcademyAttendanceStatus,
+    AcademyDeliveryMode,
+    AcademyEvent,
+    AcademyEventSession,
+    AcademyEventStatus,
+    AcademyEventType,
+    AcademyParticipant,
+    AcademyRegistration,
+    AcademyRegistrationSource,
+    AcademyRegistrationStatus,
+    AcademyResource,
+    AcademyResourceType,
+    AcademyResourceVisibility,
+    AcademySessionAttendance,
+    AccountStatus,
+    IdentityRole,
+    UserAccount,
+    UserRole,
+)
+from app.scripts.bootstrap_database import BACKEND, alembic_config, bootstrap_database, migration_head
 from app.services.identity import create_user
 
 
@@ -45,6 +67,8 @@ pytestmark = pytest.mark.skipif(
 DATABASE_PREFIX = "wolvs_migration_test_"
 # Head of the retired pre-production lineage (Git history only).
 RETIRED_LEGACY_HEAD = "b8d3e6f1a2c5"
+# Root of the active lineage: the V2 foundation baseline (identity only).
+V2_BASELINE = "67d220efa493"
 
 
 @contextmanager
@@ -149,14 +173,16 @@ def migrated_url():
         yield url
 
 
-def test_the_active_lineage_is_a_single_baseline():
-    """One root, one head: the V2 foundation baseline. The retired legacy
-    revisions are not part of the active lineage."""
-    history = alembic(POSTGRES_URL, "history")
-    assert history.returncode == 0, history.stderr[-4000:]
-    revisions = [line for line in history.stdout.splitlines() if "->" in line]
-    assert len(revisions) == 1 and revisions[0].startswith(f"<base> -> {migration_head()} (head)"), history.stdout
-    assert RETIRED_LEGACY_HEAD not in history.stdout
+def test_the_active_lineage_is_linear_from_the_v2_baseline():
+    """One root (the V2 foundation baseline), one head, no branches or merges.
+    The retired legacy revisions are not part of the active lineage."""
+    scripts = ScriptDirectory.from_config(alembic_config())
+    assert scripts.get_bases() == [V2_BASELINE]
+    chain = list(scripts.walk_revisions())  # head first
+    assert chain[0].revision == migration_head() and chain[-1].revision == V2_BASELINE
+    assert all(isinstance(script.down_revision, str) for script in chain[:-1])
+    assert all(len(script.nextrev) <= 1 for script in chain)
+    assert RETIRED_LEGACY_HEAD not in {script.revision for script in chain}
     assert not (BACKEND / "alembic" / "bootstrap_e12a4b6c8d90.sql").exists()
 
 
@@ -202,9 +228,9 @@ def test_database_contains_no_objects_beyond_the_models(migrated_url):
     assert schema["other_relations"] == []
 
 
-def test_foundation_schema_is_the_identity_layer(migrated_url):
+def test_identity_foundation_schema_is_intact(migrated_url):
     schema = catalog(migrated_url)
-    assert {name for name, _ in schema["enums"]} == {"accountstatus", "identityrole"}
+    assert dict(schema["enums"])["accountstatus"] == "ACTIVE,DISABLED"
     assert dict(schema["enums"])["identityrole"] == "MEMBER,STAFF,MENTOR,ADMIN"
     constraints = {(table, name, kind) for table, name, kind, _ in schema["constraints"]}
     assert {
@@ -215,6 +241,142 @@ def test_foundation_schema_is_the_identity_layer(migrated_url):
     } <= constraints
     indexes = {(table, name) for table, name, _ in schema["indexes"]}
     assert {("useraccount", "ix_useraccount_email"), ("userrole", "ix_userrole_role")} <= indexes
+
+
+ACADEMY_TABLES = {"academy_participant", "academy_event", "academy_event_session", "academy_registration",
+                  "academy_session_attendance", "academy_resource"}
+
+
+def test_academy_schema_is_the_v2_domain_foundation(migrated_url):
+    """The Academy revision adds only the V2 Academy tables, their enum types
+    and their constraints; the identity layer is the only other schema."""
+    schema = catalog(migrated_url)
+    assert {table for (table,) in schema["tables"]} == ACADEMY_TABLES | {"useraccount", "userrole", "alembic_version"}
+    enums = dict(schema["enums"])
+    assert {name for name in enums if not name.startswith("academy")} == {"accountstatus", "identityrole"}
+    assert enums["academyeventtype"] == "OPEN_SESSION,WORKSHOP,WEEKEND_BOOTCAMP,INTENSIVE_BOOTCAMP,OTHER_PROGRAMME"
+    assert enums["academyregistrationstatus"] == "CONFIRMED,WAITLISTED,CANCELLED"
+    assert enums["academyattendancestatus"] == "ATTENDED,PARTIAL,ABSENT"
+    assert enums["academyattendancemethod"] == "MANUAL"
+    columns = {(table, column): (udt, nullable) for table, column, udt, nullable, *_ in schema["columns"]}
+    assert columns[("academy_session_attendance", "method")] == ("academyattendancemethod", "NO")
+    constraints = {(table, name, kind) for table, name, kind, _ in schema["constraints"]}
+    assert {
+        ("academy_participant", "uq_academy_participant_user_id", "u"),
+        ("academy_event", "uq_academy_event_slug", "u"),
+        ("academy_event_session", "ck_academy_event_session_time_order", "c"),
+        ("academy_registration", "uq_academy_registration_event_id_participant_id", "u"),
+        ("academy_session_attendance", "uq_academy_session_attendance_session_id_registration_id", "u"),
+        ("academy_session_attendance", "fk_academy_session_attendance_session_academy_event_session", "f"),
+        ("academy_session_attendance", "fk_academy_session_attendance_registration_academy_registration", "f"),
+        ("academy_resource", "fk_academy_resource_session_academy_event_session", "f"),
+        ("academy_resource", "ck_academy_resource_url_scheme", "c"),
+    } <= constraints
+    definitions = {name: definition for _, name, _, definition in schema["constraints"]}
+    assert "ON DELETE CASCADE" in definitions["fk_academy_event_session_event_id_academy_event"]
+    assert "ON DELETE" not in definitions["fk_academy_registration_event_id_academy_event"]
+    assert "ON DELETE" not in definitions["fk_academy_session_attendance_session_academy_event_session"]
+
+
+def test_downgrade_to_the_baseline_removes_only_the_academy_foundation():
+    with temporary_database() as url:
+        upgrade_head(url)
+        built = catalog(url)
+        result = alembic(url, "downgrade", V2_BASELINE)
+        assert result.returncode == 0, result.stderr[-4000:]
+        schema = catalog(url)
+        assert {table for (table,) in schema["tables"]} == {"alembic_version", "useraccount", "userrole"}
+        assert {name for name, _ in schema["enums"]} == {"accountstatus", "identityrole"}
+        assert schema["version"] == V2_BASELINE
+        upgrade_head(url)
+        assert catalog(url) == built
+
+
+def test_postgres_enforces_the_academy_invariants(migrated_url):
+    """The Academy constraints hold in PostgreSQL itself, not only in SQLite."""
+    engine = create_engine(migrated_url)
+    start = datetime(2026, 10, 3, 4, 30)
+
+    def violates(row, constraint):
+        with Session(engine) as session:
+            session.add(row)
+            with pytest.raises(IntegrityError, match=constraint):
+                session.commit()
+
+    try:
+        with Session(engine) as session:
+            operator = create_user(session, email="academy-admin@example.com", password="admin-password",
+                                   full_name="Academy Admin", roles=[IdentityRole.ADMIN])
+            member = create_user(session, email="academy-member@example.com", password="member-password",
+                                 full_name="Academy Member", roles=[IdentityRole.MEMBER])
+            session.flush()  # create_user only stages the identities
+            events = [
+                AcademyEvent(slug=slug, title=slug, event_type=AcademyEventType.OPEN_SESSION,
+                             delivery_mode=AcademyDeliveryMode.ONLINE, timezone="Asia/Kolkata",
+                             status=AcademyEventStatus.PUBLISHED, published_at=start,
+                             created_by_id=operator.id, updated_by_id=operator.id)
+                for slug in ("market-structure", "risk-basics")
+            ]
+            session.add_all(events)
+            session.flush()
+            sessions = [
+                AcademyEventSession(event_id=event.id, starts_at=start, ends_at=start + timedelta(hours=2),
+                                    delivery_mode=AcademyDeliveryMode.ONLINE,
+                                    created_by_id=operator.id, updated_by_id=operator.id)
+                for event in events
+            ]
+            participant = AcademyParticipant(user_id=member.id)
+            session.add_all([*sessions, participant])
+            session.flush()
+            registration = AcademyRegistration(event_id=events[0].id, participant_id=participant.id,
+                                               status=AcademyRegistrationStatus.CONFIRMED, confirmed_at=start,
+                                               source=AcademyRegistrationSource.SELF_SERVICE)
+            session.add(registration)
+            session.commit()
+            operator_id, event_ids, session_ids = operator.id, [e.id for e in events], [s.id for s in sessions]
+            member_id, participant_id, registration_id = member.id, participant.id, registration.id
+
+        def attendance(session_id, status):
+            return AcademySessionAttendance(event_id=event_ids[0], session_id=session_id,
+                                            registration_id=registration_id, status=status, recorded_by_id=operator_id)
+
+        def resource(**fields):
+            return AcademyResource(**({"event_id": event_ids[0], "title": "Slides", "url": "https://example.com/s",
+                                       "resource_type": AcademyResourceType.PRESENTATION,
+                                       "visibility": AcademyResourceVisibility.PUBLIC,
+                                       "created_by_id": operator_id} | fields))
+
+        violates(AcademyParticipant(user_id=member_id), "uq_academy_participant_user_id")
+        violates(AcademyRegistration(event_id=event_ids[0], participant_id=participant_id,
+                                     status=AcademyRegistrationStatus.WAITLISTED, waitlisted_at=start,
+                                     source=AcademyRegistrationSource.ADMIN),
+                 "uq_academy_registration_event_id_participant_id")
+        violates(AcademyRegistration(event_id=event_ids[1], participant_id=participant_id,
+                                     status=AcademyRegistrationStatus.CONFIRMED,
+                                     source=AcademyRegistrationSource.SELF_SERVICE),
+                 "ck_academy_registration_confirmed_at")
+        violates(AcademyEventSession(event_id=event_ids[0], starts_at=start, ends_at=start,
+                                     delivery_mode=AcademyDeliveryMode.ONLINE,
+                                     created_by_id=operator_id, updated_by_id=operator_id),
+                 "ck_academy_event_session_time_order")
+        # The session belongs to another event than the registration.
+        violates(attendance(session_ids[1], AcademyAttendanceStatus.ATTENDED),
+                 "fk_academy_session_attendance_session_academy_event_session")
+        violates(resource(session_id=session_ids[1]), "fk_academy_resource_session_academy_event_session")
+        violates(resource(url="javascript:alert(1)"), "ck_academy_resource_url_scheme")
+
+        with Session(engine) as session:
+            session.add(attendance(session_ids[0], AcademyAttendanceStatus.PARTIAL))
+            session.commit()
+            assert session.execute(text("SELECT method::text FROM academy_session_attendance")).all() == [("MANUAL",)]
+        violates(attendance(session_ids[0], AcademyAttendanceStatus.ABSENT),
+                 "uq_academy_session_attendance_session_id_registration_id")
+        with Session(engine) as session:  # registrations and attendance history block event deletion
+            session.delete(session.get(AcademyEvent, event_ids[0]))
+            with pytest.raises(IntegrityError, match="fk_academy_"):
+                session.commit()
+    finally:
+        engine.dispose()
 
 
 def test_upgrade_head_on_a_current_database_changes_nothing(migrated_url):
