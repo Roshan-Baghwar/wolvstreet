@@ -408,6 +408,7 @@ change after product/architecture review, especially as the open decisions in
 | [WOLVS_Lab_Product_Specification.md](WOLVS_Lab_Product_Specification.md) | Lab product source of truth |
 | [WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md) | Clean-slate / legacy-retirement decisions (D1–D11); these override preservation language anywhere else |
 | [WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md) | Component-level retirement map (superseded by the decisions where they differ) |
+| [WOLVSTREET_Long_Term_Ecosystem_Vision.md](WOLVSTREET_Long_Term_Ecosystem_Vision.md) | Long-term strategic / R&D context only. **Non-normative:** creates no scope or requirement and never overrides the documents above |
 | `WOLVSTREET_Phase2_Engineering_State.md` (this document) | Current engineering checkpoint and status |
 | Technical notes (`identity-and-authentication.md`, `identity-product-participant-boundary.md`, `authorization-boundaries.md`, `database-provisioning.md`, …) | How the completed foundation is implemented |
 | Git history | Implementation history |

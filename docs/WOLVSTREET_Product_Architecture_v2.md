@@ -1355,3 +1355,11 @@ That difference should guide every subsequent product and engineering decision.
 # 60. Product Architecture v2 — One-Line Definition
 
 > **WOLVSTREET is a professional financial ecosystem that educates people openly, develops market capability systematically, provides professional environments for practice, operates its own market and research functions, delivers financial intelligence, and supports the human performance required to sustain that journey.**
+
+---
+
+# Related: Long-Term Ecosystem Vision (non-normative)
+
+Long-term strategic and R&D thinking beyond this architecture — a conceptual four-layer model (Participation → Capital → Intelligence → Financial Network) and deliberately unresolved research hypotheses — is recorded separately in [WOLVSTREET_Long_Term_Ecosystem_Vision.md](WOLVSTREET_Long_Term_Ecosystem_Vision.md).
+
+That document is **not** part of this specification. It changes no product definition, boundary or rule above, and it creates no implementation scope. Where it and this document disagree, this document wins. Any idea from it becomes product direction only when adopted here first, with the version number bumped.
