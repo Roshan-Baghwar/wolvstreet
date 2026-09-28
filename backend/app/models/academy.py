@@ -80,6 +80,13 @@ class AcademyAttendanceStatus(str, Enum):
     ABSENT = "absent"
 
 
+class AcademyAttendanceMethod(str, Enum):
+    """How attendance was captured. V1 records it manually; imported (video
+    platform) and check-in capture are reserved future values (spec §10.2)."""
+
+    MANUAL = "manual"
+
+
 class AcademyResourceType(str, Enum):
     DOCUMENT = "document"
     PRESENTATION = "presentation"
@@ -294,7 +301,8 @@ class AcademySessionAttendance(SQLModel, table=True):
     session_id: uuid.UUID
     registration_id: uuid.UUID
     status: AcademyAttendanceStatus
-    notes: str | None = Field(default=None, max_length=500)   # internal, admin-only
+    method: AcademyAttendanceMethod = Field(default=AcademyAttendanceMethod.MANUAL)
+    notes:str | None = Field(default=None, max_length=500)   # internal, admin-only
     recorded_by_id: uuid.UUID
     recorded_at: datetime = Field(default_factory=utc_now_naive)
     updated_at: datetime = Field(default_factory=utc_now_naive, sa_column_kwargs={"onupdate": utc_now_naive})

@@ -12,11 +12,12 @@ from pathlib import Path
 import uuid
 
 import pytest
-from sqlalchemy import event as sa_event
+from sqlalchemy import event as sa_event, text
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.models import (
+    AcademyAttendanceMethod,
     AcademyAttendanceStatus,
     AcademyDeliveryMode,
     AcademyEvent,
@@ -130,6 +131,7 @@ def test_academy_enums_carry_exactly_the_specified_states():
     assert names(AcademyRegistrationSource) == ["SELF_SERVICE", "ADMIN"]
     assert names(AcademyRegistrationActor) == ["PARTICIPANT", "ADMIN"]
     assert names(AcademyAttendanceStatus) == ["ATTENDED", "PARTIAL", "ABSENT"]
+    assert names(AcademyAttendanceMethod) == ["MANUAL"]  # IMPORTED / CHECK_IN are reserved, not built
     assert names(AcademyParticipantStatus) == ["ACTIVE", "SUSPENDED"]
     assert names(AcademyResourceVisibility) == ["PUBLIC", "REGISTRANTS"]
     assert names(AcademyResourceStatus) == ["DRAFT", "PUBLISHED", "ARCHIVED"]
@@ -327,6 +329,14 @@ def test_attendance_is_recorded_per_session_per_registration(world, session):
     first, second = world["sessions"]
     add(session, attendance(world, first), attendance(world, second, status=AcademyAttendanceStatus.PARTIAL))
     rejected(session, attendance(world, first, status=AcademyAttendanceStatus.ABSENT))
+
+
+def test_attendance_capture_method_is_manual_in_v1(world, session):
+    defaulted = add(session, attendance(world))
+    explicit = add(session, attendance(world, world["sessions"][1], method=AcademyAttendanceMethod.MANUAL))
+    assert defaulted.method == explicit.method == AcademyAttendanceMethod.MANUAL
+    stored = session.exec(text("SELECT DISTINCT method FROM academy_session_attendance")).all()
+    assert stored == [("MANUAL",)]
 
 
 def test_attendance_session_and_registration_must_share_an_event(world, session):

@@ -257,6 +257,9 @@ def test_academy_schema_is_the_v2_domain_foundation(migrated_url):
     assert enums["academyeventtype"] == "OPEN_SESSION,WORKSHOP,WEEKEND_BOOTCAMP,INTENSIVE_BOOTCAMP,OTHER_PROGRAMME"
     assert enums["academyregistrationstatus"] == "CONFIRMED,WAITLISTED,CANCELLED"
     assert enums["academyattendancestatus"] == "ATTENDED,PARTIAL,ABSENT"
+    assert enums["academyattendancemethod"] == "MANUAL"
+    columns = {(table, column): (udt, nullable) for table, column, udt, nullable, *_ in schema["columns"]}
+    assert columns[("academy_session_attendance", "method")] == ("academyattendancemethod", "NO")
     constraints = {(table, name, kind) for table, name, kind, _ in schema["constraints"]}
     assert {
         ("academy_participant", "uq_academy_participant_user_id", "u"),
@@ -365,6 +368,7 @@ def test_postgres_enforces_the_academy_invariants(migrated_url):
         with Session(engine) as session:
             session.add(attendance(session_ids[0], AcademyAttendanceStatus.PARTIAL))
             session.commit()
+            assert session.execute(text("SELECT method::text FROM academy_session_attendance")).all() == [("MANUAL",)]
         violates(attendance(session_ids[0], AcademyAttendanceStatus.ABSENT),
                  "uq_academy_session_attendance_session_id_registration_id")
         with Session(engine) as session:  # registrations and attendance history block event deletion

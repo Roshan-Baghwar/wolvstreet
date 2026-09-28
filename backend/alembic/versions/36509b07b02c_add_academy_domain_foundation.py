@@ -14,7 +14,7 @@ the Academy persistence foundation from docs/WOLVS_Academy_Product_Specification
   composite keys keeping session and registration inside the same event;
 * ``academy_resource`` — external-link resources on an event or one of its
   sessions;
-* their eleven ``academy*`` enum types.
+* their thirteen ``academy*`` enum types.
 
 No triggers or functions: cross-row rules (capacity, registration windows,
 attendance only for confirmed registrations) are enforced by the services.
@@ -43,6 +43,7 @@ REGISTRATION_STATUS = sa.Enum("CONFIRMED", "WAITLISTED", "CANCELLED", name="acad
 REGISTRATION_SOURCE = sa.Enum("SELF_SERVICE", "ADMIN", name="academyregistrationsource")
 REGISTRATION_ACTOR = sa.Enum("PARTICIPANT", "ADMIN", name="academyregistrationactor")
 ATTENDANCE_STATUS = sa.Enum("ATTENDED", "PARTIAL", "ABSENT", name="academyattendancestatus")
+ATTENDANCE_METHOD = sa.Enum("MANUAL", name="academyattendancemethod")
 RESOURCE_TYPE = sa.Enum("DOCUMENT", "PRESENTATION", "RECORDING", "WORKSHEET", "EXERCISE", "REFERENCE", "LINK",
                         name="academyresourcetype")
 RESOURCE_VISIBILITY = sa.Enum("PUBLIC", "REGISTRANTS", name="academyresourcevisibility")
@@ -50,7 +51,8 @@ RESOURCE_STATUS = sa.Enum("DRAFT", "PUBLISHED", "ARCHIVED", name="academyresourc
 
 ENUMS = (
     PARTICIPANT_STATUS, EVENT_TYPE, EVENT_STATUS, DELIVERY_MODE, SESSION_STATUS, REGISTRATION_STATUS,
-    REGISTRATION_SOURCE, REGISTRATION_ACTOR, ATTENDANCE_STATUS, RESOURCE_TYPE, RESOURCE_VISIBILITY, RESOURCE_STATUS,
+    REGISTRATION_SOURCE, REGISTRATION_ACTOR, ATTENDANCE_STATUS, ATTENDANCE_METHOD, RESOURCE_TYPE,
+    RESOURCE_VISIBILITY, RESOURCE_STATUS,
 )
 
 
@@ -203,6 +205,7 @@ def upgrade() -> None:
         sa.Column("session_id", sa.Uuid(), nullable=False),
         sa.Column("registration_id", sa.Uuid(), nullable=False),
         sa.Column("status", ATTENDANCE_STATUS, nullable=False),
+        sa.Column("method", ATTENDANCE_METHOD, nullable=False),
         sa.Column("notes", sa.String(length=500), nullable=True),
         sa.Column("recorded_by_id", sa.Uuid(), nullable=False),
         sa.Column("recorded_at", sa.DateTime(), nullable=False),

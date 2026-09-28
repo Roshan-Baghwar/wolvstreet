@@ -1,6 +1,7 @@
 from app.models.identity import UserAccount, UserRole
 from app.models.enums import AccountStatus, IdentityRole
 from app.models.academy import (
+    AcademyAttendanceMethod,
     AcademyAttendanceStatus,
     AcademyDeliveryMode,
     AcademyEvent,
@@ -41,6 +42,7 @@ __all__ = [
     "AcademyRegistrationSource",
     "AcademyRegistrationActor",
     "AcademyAttendanceStatus",
+    "AcademyAttendanceMethod",
     "AcademyResourceType",
     "AcademyResourceVisibility",
     "AcademyResourceStatus",
