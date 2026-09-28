@@ -238,15 +238,25 @@ def test_non_http_or_malformed_urls_are_rejected(db, event, operator, url):
 
 # --- Ordering -------------------------------------------------------------------------------------
 
-def test_resources_are_listed_by_sort_order_then_creation(db, event, event_session, operator, creator):
+def stamp(db: Session, row: AcademyResource, created_at: datetime) -> AcademyResource:
+    """Pins created_at so ordering never depends on clock resolution."""
+    row.created_at = created_at
+    return add(db, row)
+
+
+def test_resources_are_listed_by_sort_order_then_creation_then_id(db, event, event_session, operator, creator):
     third = create(db, event, operator, title="Recording", sort_order=5, session_id=event_session.id)
     first = create(db, event, operator, title="Overview", sort_order=-1)
-    second_a = create(db, event, operator, title="Worksheet A", sort_order=2)
-    second_b = create(db, event, operator, title="Worksheet B", sort_order=2)
+    # Inserted in reverse: created_at, not insertion order, breaks the sort_order tie.
+    second_b = stamp(db, create(db, event, operator, title="Worksheet B", sort_order=2), START + timedelta(minutes=1))
+    second_a = stamp(db, create(db, event, operator, title="Worksheet A", sort_order=2), START)
+    # An exact created_at tie falls back to id, the final deterministic key.
+    tied = sorted((stamp(db, create(db, event, operator, title=f"Handout {n}", sort_order=7), START)
+                   for n in range(3)), key=lambda r: r.id)
     create(db, make_event(db, creator), operator, title="Other event")
 
     listed = resources.list_event_resources(db, event.id)
-    assert [r.id for r in listed] == [first.id, second_a.id, second_b.id, third.id]
+    assert [r.id for r in listed] == [first.id, second_a.id, second_b.id, third.id, *(r.id for r in tied)]
 
 
 def test_listing_an_unknown_event_is_reported(db):
