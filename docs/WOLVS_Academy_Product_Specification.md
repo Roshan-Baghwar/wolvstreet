@@ -964,6 +964,12 @@ Derived from operational data, no analytics warehouse **[v2 §55]**:
   participants, events run by type and delivery mode, total session attendance.
 - No revenue, conversion-to-Lab, or financial metrics in Academy reporting. **[P1, P7]**
 
+The per-event counts are implemented as admin-only read services and
+endpoints: registration counts with remaining capacity (none for unlimited
+capacity), and per-session ATTENDED / PARTIAL / ABSENT / not-recorded counts
+over the event's `CONFIRMED` registrations. Rates are left to the client;
+cross-event reporting is not yet implemented. **[repo, Phase 3 Task 08]**
+
 ### 18.8 Admin UI reuse
 
 The existing admin shell, layout, sidebar, design system

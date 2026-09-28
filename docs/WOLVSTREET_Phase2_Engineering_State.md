@@ -141,7 +141,7 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
 |---|---|---|---|
 | `routes/academy_public.py` | `/academy` | none | published / cancelled / completed events by slug, their sessions, `PUBLISHED`+`PUBLIC` resources |
 | `routes/academy_participant.py` | `/academy/me` | `get_current_user` | register, own registrations (upcoming / past / cancelled), own registration detail, cancel own registration, own attendance, event resources by access, session join details |
-| `routes/academy_admin.py` | `/academy/admin` | `get_current_admin` | events, sessions, registrations (list / inspect / register a user / cancel / promote), attendance (record-or-correct, list, read), resources (create / edit / publish / archive / restore / list) |
+| `routes/academy_admin.py` | `/academy/admin` | `get_current_admin` | events, sessions, registrations (list / inspect / register a user / cancel / promote), attendance (record-or-correct, list, read), resources (create / edit / publish / archive / restore / list), reports (§4.3) |
 
 - **Domain access:** `app/core/academy_access.py` answers Academy-only
   questions over `AcademyParticipant` (public visibility, ownership,
@@ -169,7 +169,7 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
 - **[assumption]** A published event keeps its display timezone (§7.4 does not
   list it as editable); `waitlist_enabled` stays editable with capacity.
 - **[deferred]** Academy audit trail for reschedules (§8.4); event unpublish / draft deletion (§18.1); participant
-  directory and suspension (§18.4); reporting (§18.7); hosts and tags; IANA
+  directory and suspension (§18.4); cross-event reporting (§18.7); hosts and tags; IANA
   timezone validation. OQ-1 (public account acquisition) still gates
   self-service launch.
 
@@ -183,6 +183,23 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
 - Academy-owned and attendance-only: no generic audit log, no triggers. There
   is no audit API yet; `list_attendance_audit` is the service-level read for a
   future admin history view.
+
+### 4.3 Operational reporting (Phase 3 Task 08)
+
+- `app/services/academy_reporting.py` derives the per-event part of Academy
+  spec §18.7 from current rows (BR-31): no migration, index, counter or stored
+  report. Read-only; nothing is staged on the session.
+- Admin-only reads under `/academy/admin`: `GET /events/{id}/registration-summary`
+  (total / confirmed / waitlisted / cancelled; `remaining_capacity =
+  max(capacity - confirmed, 0)`, null with `is_full` false for unlimited
+  capacity), `GET /sessions/{id}/attendance-summary` (attended / partial /
+  absent / recorded / not recorded over the event's CONFIRMED registrations)
+  and `GET /events/{id}/operational-summary` (event identity, the registration
+  summary and every session's attendance summary, in a fixed number of queries).
+- Attendance kept by a registration that is no longer CONFIRMED (§10.4) is
+  history, not counted. A cancelled session is reported with its status.
+- **[deferred]** Rates and ratios (derivable from the counts), cross-event /
+  date-range reporting and the admin reports UI (§18.7).
 
 ---
 

@@ -403,3 +403,51 @@ class AdminResource(_Response):
     created_by_id: UUID
     created_at: datetime
     updated_at: datetime
+
+
+# --- Responses: admin reports (§18.7) -------------------------------------------------------------
+
+class AdminEventRegistrationSummary(_Response):
+    """``capacity`` and ``remaining_capacity`` are null for unlimited capacity,
+    which is never ``is_full``."""
+
+    event_id: UUID
+    capacity: int | None
+    waitlist_enabled: bool
+    total: int
+    confirmed: int
+    waitlisted: int
+    cancelled: int
+    remaining_capacity: int | None
+    is_full: bool
+
+
+class AdminSessionAttendanceSummary(_Response):
+    """Attendance of the event's CONFIRMED registrations for one session;
+    ``not_recorded = confirmed_registrations - recorded``."""
+
+    session_id: UUID
+    event_id: UUID
+    title: str | None
+    sequence: int | None
+    starts_at: datetime
+    ends_at: datetime
+    status: AcademySessionStatus
+    confirmed_registrations: int
+    recorded: int
+    attended: int
+    partial: int
+    absent: int
+    not_recorded: int
+
+
+class AdminEventOperationalSummary(_Response):
+    event_id: UUID
+    slug: str
+    title: str
+    event_type: AcademyEventType
+    status: AcademyEventStatus
+    delivery_mode: AcademyDeliveryMode
+    registrations: AdminEventRegistrationSummary
+    session_count: int
+    sessions: list[AdminSessionAttendanceSummary]
