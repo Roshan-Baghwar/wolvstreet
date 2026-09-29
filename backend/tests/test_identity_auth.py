@@ -89,7 +89,7 @@ def test_identity_is_created_without_roles_or_product_membership():
         assert user.created_at is not None and user.updated_at is not None
         assert user.hashed_password != PASSWORD and user.hashed_password.startswith("$2")
     columns = set(UserAccount.__table__.columns.keys())
-    assert columns == {"id", "email", "hashed_password", "full_name", "status", "created_at", "updated_at"}
+    assert columns == {"id", "email", "hashed_password", "full_name", "status", "email_verified_at", "created_at", "updated_at"}
 
 
 def test_email_is_a_unique_case_insensitive_login_identifier():
@@ -391,6 +391,9 @@ NON_ADMIN_ROUTES = {
     ("GET", "/auth/me"): "identity",
     ("POST", "/auth/login"): "public",
     ("POST", "/auth/token"): "public",
+    # Public account acquisition (Academy OQ-1): creates an unverified MEMBER identity only.
+    ("POST", "/auth/register"): "public",
+    ("POST", "/auth/verify-email"): "public",
     ("GET", "/health"): "public",
     ("GET", "/ready"): "public",
     # Academy public surface (Academy spec §17, BR-8): public schemas only.

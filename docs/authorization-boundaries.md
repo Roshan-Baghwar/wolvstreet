@@ -22,6 +22,10 @@ Academy participation ≠ Lab membership
 authentication    ≠ product access
 ```
 
+Authentication is system-wide (one `UserAccount`, one sign-in for every
+product); participation and access are decided per domain. There are no
+product-specific accounts or login systems.
+
 ## Layering
 
 Every protected request passes through the same pipeline. Each layer is a
@@ -32,7 +36,7 @@ repeats their checks.
 request
   │
   ▼  1. Authentication            app/core/deps.py · get_current_user
-  │     valid bearer token, known identity, status == ACTIVE          else 401
+  │     valid bearer token, known identity, ACTIVE, email verified    else 401
   ▼  2. Platform role             app/core/deps.py · require_role / require_any_role / get_current_admin
   │     holds the role(s) the endpoint lists                          else 403
   ▼  3. Domain participation      owned by each V2 domain's access module (none built yet)
@@ -56,8 +60,9 @@ An endpoint uses layer 2, layer 3, or both, depending on the resource:
 
 `get_current_user` (alias `require_authenticated_user`) decodes the JWT
 (`sub`, `exp`, both required), loads the `UserAccount` and requires
-`status == ACTIVE`. Missing, malformed, expired or unknown-subject tokens and
-DISABLED accounts all return the same `401 Invalid or expired credentials`
+`status == ACTIVE` and a verified email address (`can_authenticate`). Missing,
+malformed, expired or unknown-subject tokens and DISABLED or unverified
+accounts all return the same `401 Invalid or expired credentials`
 with `WWW-Authenticate: Bearer`. Status and roles are re-read from the
 database on every request, so disabling an account or revoking a role takes
 effect immediately. Route handlers must not re-check status: every other

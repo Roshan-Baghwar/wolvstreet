@@ -127,10 +127,12 @@ This section is a summary; the specification governs Academy product behaviour.
 - **Important exclusions:** payments or fees of any kind; LMS or course
   engine; certificates or exams; gamification; notifications infrastructure;
   anything that creates, gates or feeds Lab membership.
-- **Unresolved questions that matter for upcoming work:** public account
-  acquisition (OQ-1); registration terms acknowledgement (OQ-4); notifications
-  (OQ-5); STAFF operations (OQ-16). The participant model (OQ-13) and the legacy
-  paid-course cut-over (OQ-17) are resolved by the Clean-Slate Decisions.
+- **Unresolved questions that matter for upcoming work:** registration terms
+  acknowledgement (OQ-4); notifications (OQ-5); STAFF operations (OQ-16).
+  Account acquisition (OQ-1) is resolved at the architectural/identity level
+  (§4.4), but self-service launch still needs email delivery, resend
+  verification and abuse protection. The participant model (OQ-13) and the
+  legacy paid-course cut-over (OQ-17) are resolved by the Clean-Slate Decisions.
 
 ### 4.1 Academy API (Phase 3 Task 05)
 
@@ -170,8 +172,8 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
   list it as editable); `waitlist_enabled` stays editable with capacity.
 - **[deferred]** Academy audit trail for reschedules (§8.4); event unpublish / draft deletion (§18.1); participant
   directory and suspension (§18.4); cross-event reporting (§18.7); hosts and tags; IANA
-  timezone validation. OQ-1 (public account acquisition) still gates
-  self-service launch.
+  timezone validation. Self-service launch still needs the OQ-1 follow-ups
+  (§4.4: email delivery, abuse protection).
 
 ### 4.2 Attendance correction audit (Phase 3 Task 07)
 
@@ -200,6 +202,33 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
   history, not counted. A cancelled session is reported with its status.
 - **[deferred]** Rates and ratios (derivable from the counts), cross-event /
   date-range reporting and the admin reports UI (§18.7).
+
+### 4.4 Identity acquisition for product workflows (Academy OQ-1)
+
+- WOLVSTREET provides system-wide identity acquisition for authenticated
+  product workflows. Public website navigation remains institution-first:
+  there is no global `Sign Up | Log In`, and account creation is contextual
+  to actions that require identity (Product Architecture v2 §48.1). Academy
+  event registration is the first consumer; the Portal's location is
+  **[open]**.
+- An identity-domain feature, not an Academy one: `POST /auth/register`
+  creates an ACTIVE, **unverified** `UserAccount` holding only MEMBER, and
+  `POST /auth/verify-email` consumes a single-use token. Login and
+  `get_current_user` require a verified email. Registration creates no
+  Academy participant, Lab member or other product record.
+- Revision `3ae223a8368d`: `useraccount.email_verified_at` (status stays
+  ACTIVE/DISABLED) and `email_verification_token` (SHA-256 digests only,
+  24-hour expiry). Pre-existing, operator-provisioned accounts were marked
+  verified.
+- **[deferred]** Email delivery, resend-verification, rate limiting / CAPTCHA /
+  abuse protection, password reset, MFA and OAuth/social login. Academy
+  self-service is **not** production-ready until these operational pieces
+  land. Details and the security decisions:
+  [identity-and-authentication.md](identity-and-authentication.md).
+- **Frontend principle (for a later task):** `Academy → Register for Event →
+  Authentication`, `Lab → Apply → Authentication`, `Floor → Access →
+  Authentication`, not `Homepage → Sign Up / Log In`. The authenticated Portal
+  will become the persistent user environment.
 
 ---
 
@@ -314,8 +343,8 @@ trusted-host and safe-error middleware; Alembic `env.py`;
 `scripts/verify_database_bootstrap.py`; the CI workflow; the admin/public
 frontend shells, auth primitives and design system.
 
-Mounted API: `/`, `/health`, `/ready`, `POST /auth/login`, `POST /auth/token`,
-`GET /auth/me`. Backend tests cover identity, authentication, account status,
+Mounted API (at Task 10): `/`, `/health`, `/ready`, `POST /auth/login`, `POST /auth/token`,
+`GET /auth/me` (public registration and email verification were added later, §4.4). Backend tests cover identity, authentication, account status,
 roles, authorisation layering and import boundaries, configuration, readiness,
 safe errors, CORS, the UTC clock contract and the PostgreSQL migration lineage.
 Count-based route assertions were replaced by structural guards (D11).
@@ -383,7 +412,8 @@ hard-code them as if they were decided (Lab spec §31; Academy spec §26.2).
 
 | Decision | Reference |
 |---|---|
-| Public account creation for Academy (and self-serve Lab) participants | Academy OQ-1; Lab LOQ-8 |
+| Account acquisition: resolved at the identity level (§4.4); self-service launch still needs email delivery, resend verification and abuse protection. Self-serve Lab admission remains open | Academy OQ-1; Lab LOQ-8 |
+| Location (URL / domain / path) of the authenticated WOLVSTREET Portal | Product Architecture v2 §48.1 [open] |
 | Lab billing, tax/GST, payment, renewal and refund model | Lab LOQ-1 |
 | Lab admission / joining model | Lab LOQ-8 |
 | Lab agreement / terms mechanism and text | Lab LOQ-2 |

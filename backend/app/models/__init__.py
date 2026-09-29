@@ -1,4 +1,4 @@
-from app.models.identity import UserAccount, UserRole
+from app.models.identity import EmailVerificationToken, UserAccount, UserRole
 from app.models.enums import AccountStatus, IdentityRole
 from app.models.academy import (
     AcademyAttendanceAuditAction,
@@ -27,6 +27,7 @@ from app.models.academy import (
 __all__ = [
     "UserAccount",
     "UserRole",
+    "EmailVerificationToken",
     "AccountStatus",
     "IdentityRole",
     "AcademyParticipant",

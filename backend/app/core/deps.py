@@ -23,7 +23,7 @@ def get_session() -> Generator[Session, None, None]:
 # Request pipeline: authentication -> active UserAccount -> platform role
 # -> domain access. This module owns the first three steps only:
 #
-#   get_current_user        who is this? (valid token, ACTIVE account)   401
+#   get_current_user        who is this? (valid token, ACTIVE, verified) 401
 #   require_role(r)         holds platform role r                         403
 #   require_any_role(*rs)   holds at least one of rs                      403
 #   get_current_admin       holds ADMIN                                   403
@@ -39,7 +39,7 @@ def get_current_user(
     token: str = Depends(oauth2_scheme),
     session: Session = Depends(get_session),
 ) -> UserAccount:
-    """Resolve the bearer token to an active identity, or 401."""
+    """Resolve the bearer token to an active, email-verified identity, or 401."""
     unauthorized = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Invalid or expired credentials",
@@ -53,7 +53,7 @@ def get_current_user(
     except ValueError:
         raise unauthorized
     user = session.get(UserAccount, user_id)
-    if user is None or not user.is_active:
+    if user is None or not user.can_authenticate:
         raise unauthorized
     return user
 

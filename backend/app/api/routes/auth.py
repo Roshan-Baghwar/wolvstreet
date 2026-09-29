@@ -1,23 +1,61 @@
 import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from app.core.deps import get_current_user, get_session
 from app.core.security import create_access_token
 from app.models import UserAccount
-from app.schemas.auth import CurrentUserResponse, LoginRequest, TokenResponse
-from app.services.identity import authenticate
+from app.schemas.auth import (
+    CurrentUserResponse,
+    EmailVerificationRequest,
+    EmailVerificationResponse,
+    LoginRequest,
+    RegistrationAcceptedResponse,
+    RegistrationRequest,
+    TokenResponse,
+)
+from app.services.identity import EmailVerificationFailed, RegistrationError, authenticate, register_account, verify_email
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-# Deliberately no POST /auth/register here. Accounts are provisioned via
-# app/scripts/create_admin.py (or app/services/identity.py), run by someone
-# who already has server access — not exposed as a public API endpoint.
+# Public registration creates an unverified MEMBER identity only; it grants no
+# other role and no Academy/Lab/Floor/Mind participation. Administrators are
+# still provisioned by app/scripts/create_admin.py, never through the API.
 #
-# Login is identity-only: any active account may obtain a token. What that
-# token may do is decided by role checks (app/core/deps.py) and, later, by
-# product domains. Logout is client-side: tokens are stateless and expire.
+# Login is identity-only: any active, email-verified account may obtain a
+# token. What that token may do is decided by role checks (app/core/deps.py)
+# and by product domains. Logout is client-side: tokens are stateless and expire.
+
+
+@router.post("/register", response_model=RegistrationAcceptedResponse, status_code=status.HTTP_202_ACCEPTED)
+def register(payload: RegistrationRequest, session: Session = Depends(get_session)) -> RegistrationAcceptedResponse:
+    """The response is the same whether or not the address already has an
+    account, so it cannot be used to discover accounts."""
+    try:
+        # The returned verification token is the hand-off point for the future
+        # email-delivery task. It is never returned, logged or stored in plaintext.
+        register_account(session, email=payload.email, password=payload.password, full_name=payload.full_name)
+        session.commit()
+    except RegistrationError as exc:
+        session.rollback()
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc))
+    except IntegrityError:
+        # A concurrent registration claimed the address first: answer as for any existing address.
+        session.rollback()
+    return RegistrationAcceptedResponse()
+
+
+@router.post("/verify-email", response_model=EmailVerificationResponse)
+def confirm_email(payload: EmailVerificationRequest, session: Session = Depends(get_session)) -> EmailVerificationResponse:
+    try:
+        verify_email(session, payload.token)
+        session.commit()
+    except EmailVerificationFailed:
+        session.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired verification token")
+    return EmailVerificationResponse()
 
 
 def _login(email: str, password: str, session: Session) -> TokenResponse:

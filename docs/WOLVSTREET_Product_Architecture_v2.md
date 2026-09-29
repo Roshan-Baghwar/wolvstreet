@@ -1199,6 +1199,58 @@ This remains structurally valid.
 
 Intelligence may eventually receive a prominent product position once sufficiently developed.
 
+## 48.1 Public Surface, Identity and the Portal
+
+**System-wide identity.** WOLVSTREET has one canonical identity, the
+`UserAccount`, shared across the whole ecosystem. There is no AcademyAccount,
+LabAccount or FloorAccount, and no product-specific login system.
+Authentication is system-wide even though product participation is
+domain-specific: identity ≠ product membership ≠ authorisation. Each product
+owns its own relationship to the identity, with no cross-product membership
+abstraction:
+
+> `UserAccount` → `AcademyParticipant` → `AcademyRegistration`
+> `UserAccount` → Lab membership · `UserAccount` → Floor access · …
+
+**The public website is an institutional surface.** It presents WOLVSTREET,
+Academy, Lab, Floor, Mind, Desk, future Intelligence/research, content, events
+and institutional information. It is organisation-first, not a consumer SaaS
+site. The global public navigation is **not** designed around a persistent
+`Sign Up | Log In` call to action. This is a product/UX decision, not an
+authentication limitation.
+
+**Authentication is contextual and intent-driven.** A visitor authenticates
+when they attempt an action that actually requires identity:
+
+* **Academy:** `Register for Event` → `Continue with WOLVSTREET` → existing
+  user `Sign In` / new user `Create WOLVSTREET Account` → email verification →
+  continue the Academy registration.
+* **Lab:** `Apply to Lab` → authentication or account creation as part of the
+  application.
+* **Floor:** `Access Floor` → authentication.
+* **Mind:** where identity is needed, `Manage / Book` → authentication.
+
+So the intended shape is `Academy → Register for Event → Authentication` (and
+likewise Lab → Apply, Floor → Access), not `Homepage → Sign Up / Log In`. The
+exact screens belong to a later frontend task.
+
+**Identity acquisition is a platform capability, not a signup website.**
+WOLVSTREET provides system-wide identity acquisition for authenticated product
+workflows. The identity endpoint that creates an account (`POST /auth/register`)
+means "the platform can acquire a new WOLVSTREET identity when a product
+workflow needs one". It does **not** mean the homepage exposes a Sign Up
+button. Academy registration is its first consumer; Lab application, Floor
+access and future workflows can use the same capability. The account always
+belongs to WOLVSTREET, never to the product that prompted its creation.
+
+**Public website vs. authenticated Portal.** Alongside the public website,
+WOLVSTREET will have an authenticated **Portal**: the private, persistent user
+environment. It will eventually hold the account/profile, Academy
+registrations and participant experience, the Lab dashboard and development
+state, Floor access, the Mind relationship and future product experiences.
+**[open]** The Portal's URL, domain or path (for example `/portal`,
+`portal.wolvstreet.com` or another host) is not decided.
+
 ---
 
 # 49. Visual Product Philosophy
