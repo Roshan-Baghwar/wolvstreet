@@ -1,0 +1,2 @@
+.ws-wordmark { display: block; width: 100%; height: auto; overflow: visible; }
+.ws-wordmark text { fill: currentColor; font-family: var(--ws-font); font-weight: 900; font-stretch: 125%; }

@@ -1,63 +1,41 @@
+// The one seam to the WOLVSTREET backend. Base URL includes /api/v1; the
+// production build refuses to start without an explicit HTTPS value
+// (vite.config.js). Errors carry the backend's `detail` message and, when
+// present, its `reason_code`.
 const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/$/, '')
 
-async function apiRequest(path, options = {}) {
-  const token = localStorage.getItem('wolvs_access_token')
-  const isFormData = options.body instanceof FormData
-  const { responseType, ...fetchOptions } = options
-
-  const headers = {
-    ...(options.body && !isFormData ? { 'Content-Type': 'application/json' } : {}),
-    ...(options.headers || {}),
+export class ApiError extends Error {
+  constructor(message, { status, reasonCode = '' } = {}) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.reasonCode = reasonCode
   }
-
-  if (token) {
-    headers.Authorization = `Bearer ${token}`
-  }
-
-  let response
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, { ...fetchOptions, headers })
-  } catch (error) {
-    if (error.name === 'AbortError') throw error
-    throw new Error('Unable to reach WOLVSTREET. Check your connection and try again.')
-  }
-
-  if (response.status === 401 && token && !['/auth/login', '/auth/token'].includes(path) && localStorage.getItem('wolvs_access_token') === token) {
-    localStorage.removeItem('wolvs_access_token')
-    window.dispatchEvent(new Event('wolvs:session-expired'))
-  }
-
-  if (!response.ok) {
-    let detail = 'Something went wrong.'
-    let reasonCode = ''
-
-    try {
-      const data = await response.json()
-      if (typeof data.detail === 'string') detail = data.detail
-      else if (data.detail && typeof data.detail.message === 'string') {
-        detail = data.detail.message
-        reasonCode = typeof data.detail.reason_code === 'string' ? data.detail.reason_code : ''
-      }
-      else if (Array.isArray(data.detail)) detail = data.detail.map(item => item.msg || 'Invalid input').join('; ')
-    } catch {
-      // Response wasn't JSON.
-    }
-
-    const error = new Error(detail)
-    error.status = response.status
-    error.reasonCode = reasonCode
-    throw error
-  }
-
-  if (response.status === 204) {
-    return null
-  }
-
-  if (responseType === 'blob') {
-    return response.blob()
-  }
-
-  return response.json()
 }
 
-export default apiRequest
+function describe(data) {
+  const detail = data?.detail
+  if (typeof detail === 'string') return { message: detail }
+  if (detail && typeof detail.message === 'string') return { message: detail.message, reasonCode: detail.reason_code || '' }
+  if (Array.isArray(detail)) return { message: detail.map(item => item.msg || 'Invalid input').join('; ') }
+  return { message: 'Something went wrong.' }
+}
+
+export async function apiRequest(path, { json, headers, ...options } = {}) {
+  let response
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers: { ...(json !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
+      ...(json !== undefined ? { body: JSON.stringify(json) } : {}),
+    })
+  } catch (error) {
+    if (error.name === 'AbortError') throw error
+    throw new ApiError('Unable to reach WOLVSTREET. Check your connection and try again.', { status: 0 })
+  }
+  if (!response.ok) {
+    const { message, reasonCode } = describe(await response.json().catch(() => null))
+    throw new ApiError(message, { status: response.status, reasonCode })
+  }
+  return response.status === 204 ? null : response.json()
+}

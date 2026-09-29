@@ -1,0 +1,8 @@
+.ws-band { padding-block: clamp(16px, 3vw, 40px) clamp(64px, 9vw, 128px); }
+.ws-band-type { overflow: hidden; color: var(--ws-ink); }
+.ws-continuation { max-width: 21ch; margin: clamp(28px, 4vw, 56px) 0 0 var(--ws-s-offset); font-weight: 500; font-size: clamp(1.7rem, .9rem + 2.5vw, 3.4rem); line-height: 1.04; letter-spacing: -.035em; text-wrap: balance; }
+.ws-band .ws-button { margin: 36px 0 0 var(--ws-s-offset); }
+
+@media (max-width: 720px) {
+  .ws-continuation, .ws-band .ws-button { margin-left: 0; }
+}
