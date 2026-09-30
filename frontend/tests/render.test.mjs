@@ -46,26 +46,58 @@ test('the current route is marked in the navigation', () => {
   assert.match(header(render('/access')), /class="ws-access active" href="\/access" aria-current="page"|aria-current="page" class="ws-access active"/)
 })
 
-test('home opens with the wordmark and continues the definition from the S', () => {
+test('home opens with the wordmark, continues the definition from the S, and leads into the page', () => {
   const html = render('/')
   assert.match(html, /<a class="ws-skip" href="#main">Skip to content<\/a>/)
   assert.match(html, /<svg class="ws-wordmark" viewBox="0 0 1000 82\.225" aria-hidden="true" focusable="false"><text[^>]*textLength="1000" lengthAdjust="spacing">WOLVSTREET<\/text><\/svg>/)
   assert.match(html, /<h1 class="ws-continuation" id="home-title"[^>]*><span class="ws-visually-hidden">WOLVSTREET <\/span>is building a modern organization/)
   assert.match(html, /--ws-s-offset:41\.715%/)
   assert.equal(html.match(/<h1/g).length, 1)
-  assert.match(html, /<a class="ws-button" href="\/academy"[^>]*>Explore WOLVSTREET<\/a>/)
+  assert.match(html, /<a class="ws-button" href="#academy-events">See upcoming events<\/a>/)
+  assert.match(html, /<a class="ws-text-link" href="#structure"><span>How WOLVSTREET is organised/)
 })
 
-test('the environment overview links all five environments under their letter pairs', () => {
+test('home follows the homepage model: identity, structure, open door, method, operation', () => {
   const html = render('/')
-  const cells = [...html.matchAll(/<a class="ws-overview-cell( ws-on-ink)?" href="([^"]+)"[^>]*><span class="ws-pair" aria-hidden="true">(\w\w)<\/span><h3>(\w+)<\/h3>/g)]
-  assert.deepEqual(cells.map(([, ink, href, pair, name]) => [href, pair, name, Boolean(ink)]), [
-    ['/academy', 'WO', 'Academy', false],
-    ['/lab', 'LV', 'Lab', false],
-    ['/floor', 'ST', 'Floor', false],
-    ['/mind', 'RE', 'Mind', false],
-    ['/desk', 'ET', 'Desk', true],
+  const sections = [...html.matchAll(/<section[^>]*aria-labelledby="([^"]+)"/g)].map(([, id]) => id)
+  assert.deepEqual(sections, ['home-title', 'structure-title', 'academy-door-title', 'principles-title', 'desk-title'])
+  assert.deepEqual([...html.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map(([, title]) => title), [
+    'Four public environments. One internal operation.', 'The open door.', 'Build capability, not dependency.', 'How WOLVSTREET operates.',
   ])
+  assert.match(html, /<section class="ws-section ws-home-section ws-split ws-desk ws-on-ink"/, 'Desk is the ink plane')
+  // Nothing on the page is a claim, a metric or a funnel.
+  assert.doesNotMatch(text(html), /sign ?up|log ?in|testimonial|trusted by|world-class|industry-leading|financial freedom|unlock|master the markets|get started|limited|%|₹|\$/i)
+  assert.doesNotMatch(text(html), /Intelligence|blockchain|WINR|token|DeFi|Network/i, 'future layers stay off the homepage')
+})
+
+test('the structure groups four public environments under their letter pairs and sets Desk apart', () => {
+  const html = render('/')
+  const group = id => html.split(`<div class="ws-structure-group ws-structure-${id}">`)[1].split('</ol></div>')[0]
+  const cells = markup => [...markup.matchAll(/<div class="ws-structure-cell( ws-on-ink)?"><span class="ws-pair" aria-hidden="true">(\w\w)<\/span><h3 class="ws-structure-name"><a href="([^"]+)"[^>]*>(\w+)<\/a><\/h3><p class="ws-structure-verb">(\w+)<\/p><p class="ws-structure-line">[^<]+<\/p><p class="ws-structure-status ws-info"><span class="ws-visually-hidden">Status: <\/span>([^<]+)<\/p>/g)]
+    .map(([, ink, pair, href, name, verb, status]) => [pair, href, name, verb, status, Boolean(ink)])
+  assert.match(group('participation'), /<p class="ws-structure-label ws-info" id="structure-participation">Participation · Public<\/p><ol class="ws-structure-list" aria-labelledby="structure-participation">/)
+  assert.deepEqual(cells(group('participation')), [
+    ['WO', '/academy', 'Academy', 'Learn', 'Open', false],
+    ['LV', '/lab', 'Lab', 'Develop', 'In development', false],
+    ['ST', '/floor', 'Floor', 'Practice', 'Planned', false],
+    ['RE', '/mind', 'Mind', 'Sustain', 'Planned', false],
+  ])
+  assert.match(group('organisation'), /Organisation · Internal/)
+  assert.deepEqual(cells(group('organisation')), [['ET', '/desk', 'Desk', 'Operate', 'Internal', true]])
+})
+
+test('the Academy listing renders its loading state first and never blocks the page', () => {
+  const html = render('/')
+  assert.match(html, /<div class="ws-events" aria-live="polite" aria-busy="true"><p class="ws-events-message ws-info">Loading the Academy calendar\.<\/p><\/div>/)
+  assert.match(html, /<a class="ws-text-link" href="\/academy"[^>]*><span>Visit the Academy/)
+  assert.match(html, /<h2 id="desk-title">/, 'content after the listing is already rendered')
+})
+
+test('the footer repeats the structure without inventing pages', () => {
+  const footer = render('/').match(/<footer class="ws-footer ws-on-ink">([\s\S]*?)<\/footer>/)[1]
+  assert.match(footer, /<nav class="ws-footer-nav" aria-label="Footer">/)
+  assert.deepEqual([...footer.matchAll(/<li><a href="([^"]+)"/g)].map(([, href]) => href), ['/academy', '/lab', '/floor', '/mind', '/desk', '/about', '/access'])
+  assert.match(footer, /WOLVSTREET does not provide trading signals, investment advice or managed accounts\./)
 })
 
 test('every foundation route renders one page heading inside the shell', () => {
@@ -78,4 +110,31 @@ test('every foundation route renders one page heading inside the shell', () => {
   }
   assert.match(render('/desk'), /<section class="ws-section ws-intro ws-on-ink"/, 'Desk is the ink plane')
   assert.doesNotMatch(render('/academy'), /ws-intro ws-on-ink/)
+})
+
+test('the Academy listing settles into events, a calm empty state, or an error with a retry', async () => {
+  const { EventListing } = await server.ssrLoadModule('/src/components/home/AcademyOpenDoor.jsx')
+  const listing = props => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(EventListing, props)))
+  const event = {
+    id: 'e1', title: 'Risk Management Fundamentals', summary: 'Position sizing and drawdown.', event_type: 'open_session', delivery_mode: 'online',
+    timezone: 'Asia/Kolkata', starts_at: '2026-10-10T13:00:00', ends_at: '2026-10-10T14:30:00', registration_open: true, capacity_state: 'waitlist',
+  }
+
+  const ready = listing({ status: 'ready', events: [event] })
+  assert.match(ready, /aria-busy="false"/)
+  assert.match(ready, /<ol class="ws-events-list" aria-labelledby="academy-events-title"><li class="ws-event">/)
+  assert.match(ready, /<h4>Risk Management Fundamentals<\/h4>/)
+  assert.match(ready, /Open session · Online/)
+  assert.match(ready, /<time dateTime="2026-10-10T13:00:00.000Z">Sat 10 Oct 2026<\/time>/)
+  assert.match(ready, /18:30–20:00 GMT\+5:30/)
+  assert.match(ready, /Full — waitlist open/)
+
+  const empty = listing({ status: 'ready', events: [] })
+  assert.match(empty, /No upcoming Academy events are published at the moment\./)
+  assert.match(empty, /href="\/academy"/)
+  assert.doesNotMatch(empty, /<ol/)
+
+  const error = listing({ status: 'error', events: [], retry: () => {} })
+  assert.match(error, /The Academy calendar could not be loaded just now\./)
+  assert.match(error, /<button type="button" class="ws-text-link"><span>Try again<\/span><\/button>/)
 })

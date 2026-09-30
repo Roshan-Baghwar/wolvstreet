@@ -1,0 +1,9 @@
+.ws-principles { border-top: 2px solid var(--ws-ink); }
+.ws-principles > li { display: grid; grid-template-columns: 3rem minmax(0, 2fr) minmax(0, 3fr); gap: 8px 24px; align-items: baseline; padding: 20px 0 22px; border-bottom: 1px solid var(--ws-rule); }
+.ws-principles h3 { font-weight: 700; font-size: clamp(1.1rem, .95rem + .45vw, 1.4rem); line-height: 1.15; letter-spacing: -.025em; font-stretch: var(--ws-width-heading); }
+.ws-principles p { max-width: 46ch; font-size: 15px; line-height: 1.55; color: var(--ws-ink-2); }
+
+@media (max-width: 720px) {
+  .ws-principles > li { grid-template-columns: 2.5rem minmax(0, 1fr); }
+  .ws-principles p { grid-column: 2; }
+}

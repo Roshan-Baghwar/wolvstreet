@@ -1,0 +1,61 @@
+.ws-structure-section { border-top: 2px solid var(--ws-ink); }
+
+/* Five columns under WO · LV · ST · RE · ET. Each group is a subgrid, so the
+   group labels share one row and every cell keeps its letter column. */
+.ws-structure { display: grid; grid-template-columns: var(--ws-pair-columns, repeat(5, 1fr)); grid-template-rows: auto auto; }
+.ws-structure-group { display: grid; grid-row: span 2; grid-template-columns: subgrid; grid-template-rows: subgrid; }
+.ws-structure-participation { grid-column: 1 / 5; }
+.ws-structure-organisation { grid-column: 5 / 6; }
+
+/* One rule over the public environments, a separate one over Desk. */
+.ws-structure-label { grid-column: 1 / -1; padding: 10px 12px 14px 0; border-top: 2px solid var(--ws-ink); color: var(--ws-ink); }
+.ws-structure-participation .ws-structure-label { margin-right: 20px; }
+.ws-structure-organisation .ws-structure-label { padding-left: 12px; }
+
+.ws-structure-list { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.ws-structure-list > li { display: flex; }
+.ws-structure-cell { position: relative; display: flex; flex: 1; flex-direction: column; gap: 10px; min-height: 320px; padding: 16px 16px 18px 12px; border-left: 1px solid var(--ws-ink); }
+.ws-pair { font-size: clamp(2.4rem, 1.4rem + 3vw, 4.4rem); font-weight: 800; line-height: .8; letter-spacing: -.02em; font-stretch: var(--ws-width-institution); color: var(--ws-rule); }
+.ws-structure-name { margin-top: auto; font-weight: 700; font-size: clamp(1.3rem, 1rem + .9vw, 1.9rem); letter-spacing: -.03em; font-stretch: var(--ws-width-heading); }
+.ws-structure-name a { text-decoration: none; }
+.ws-structure-verb { margin-top: -4px; font-size: 15px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-stretch: var(--ws-width-action); }
+.ws-structure-line { min-height: 4.5em; font-size: 14px; line-height: 1.5; color: var(--ws-ink-2); } /* three lines: names stay on one baseline */
+.ws-structure-status { padding-top: 10px; border-top: 1px solid var(--ws-rule); color: var(--ws-ink); }
+
+/* The whole cell is the link's target; its name stays the environment name. */
+.ws-structure-name a::after { content: ''; position: absolute; inset: 0; }
+.ws-structure-name a:focus-visible { outline: none; }
+.ws-structure-name a:focus-visible::after { outline: 2px solid var(--ws-focus); outline-offset: -2px; }
+.ws-structure-cell:hover .ws-structure-name { color: var(--ws-blue); }
+
+/* Desk: the closed, internal environment is the ink plane. */
+.ws-structure-cell.ws-on-ink .ws-pair { color: var(--ws-ink-rule); }
+.ws-structure-cell.ws-on-ink .ws-structure-line { color: var(--ws-ink-text); }
+.ws-structure-cell.ws-on-ink .ws-structure-status { border-top-color: var(--ws-ink-rule); color: var(--ws-bone); }
+.ws-structure-cell.ws-on-ink:hover .ws-structure-name { color: var(--ws-blue-on-ink); }
+
+@media (max-width: 1200px) {
+  .ws-structure-line { min-height: 6em; } /* narrower columns wrap to four lines */
+}
+
+.ws-structure-note { max-width: 46ch; margin: clamp(28px, 4vw, 44px) 0 0 var(--ws-s-offset); font-size: 16px; line-height: 1.5; color: var(--ws-ink-2); }
+
+/* Below 1000px the columns become a stepped list: the public group, then Desk apart. */
+@media (max-width: 1000px) {
+  .ws-structure { display: block; }
+  .ws-structure-group { display: block; }
+  .ws-structure-organisation { margin-top: 28px; }
+  .ws-structure-participation .ws-structure-label { margin-right: 0; }
+  .ws-structure-organisation .ws-structure-label { padding-left: 0; }
+  .ws-structure-list { display: block; }
+  .ws-structure-cell {
+    display: grid; grid-template-columns: 5.4rem minmax(0, 1fr); grid-template-areas: 'pair name' 'pair verb' '. line' '. status';
+    gap: 6px 16px; min-height: 0; padding: 16px 12px 18px; border-left: 0; border-top: 1px solid var(--ws-ink);
+  }
+  .ws-pair { grid-area: pair; font-size: 2.4rem; } /* fixed so the pair always fits its column */
+  .ws-structure-name { grid-area: name; margin: 0; }
+  .ws-structure-verb { grid-area: verb; margin: 0; }
+  .ws-structure-line { grid-area: line; min-height: 0; margin-top: 4px; }
+  .ws-structure-status { grid-area: status; justify-self: start; padding-top: 8px; }
+  .ws-structure-note { margin-left: 0; }
+}

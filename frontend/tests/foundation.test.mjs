@@ -15,7 +15,7 @@ async function files(dir, ext) {
 test('the ecosystem is five environments, one of them internal', () => {
   assert.deepEqual(ENVIRONMENTS.map(({ name, verb, pair, path, status }) => [name, verb, pair, path, status]), [
     ['Academy', 'Learn', 'WO', '/academy', 'Open'],
-    ['Lab', 'Develop', 'LV', '/lab', 'Enquiries'],
+    ['Lab', 'Develop', 'LV', '/lab', 'In development'],
     ['Floor', 'Practice', 'ST', '/floor', 'Planned'],
     ['Mind', 'Sustain', 'RE', '/mind', 'Planned'],
     ['Desk', 'Operate', 'ET', '/desk', 'Internal'],
@@ -70,6 +70,7 @@ test('Archivo is self-hosted and width carries hierarchy', async () => {
   }
   assert.doesNotMatch(html, /fonts\.googleapis|fonts\.gstatic/)
   const { dependencies } = JSON.parse(pkg)
+  // No animation, chart, image or data-fetching libraries: the homepage is React and CSS.
   assert.deepEqual(Object.keys(dependencies).sort(), ['@fontsource-variable/archivo', 'react', 'react-dom', 'react-router-dom'])
 })
 
@@ -85,11 +86,12 @@ test('motion is one-time and yields to reduced motion', async () => {
 })
 
 test('interaction state is blue, and never depends on hover alone', async () => {
-  const [header, overview, actions] = await Promise.all(['components/navigation/SiteHeader.css', 'components/environments/EnvironmentOverview.css', 'components/actions/actions.css']
+  const [header, overview, actions] = await Promise.all(['components/navigation/SiteHeader.css', 'components/home/EcosystemSection.css', 'components/actions/actions.css']
     .map(path => readFile(new URL(path, src), 'utf8')))
   assert.match(header, /\.ws-nav a:hover, \.ws-nav a\[aria-current='page'\] \{ color: var\(--ws-blue\); \}/)
   assert.match(header, /\.ws-access > span \{ border-bottom: 2px solid var\(--ws-blue\);/)
-  assert.match(overview, /\.ws-overview-cell:hover h3 \{ color: var\(--ws-blue\); \}/)
+  assert.match(overview, /\.ws-structure-cell:hover \.ws-structure-name \{ color: var\(--ws-blue\); \}/)
+  assert.match(overview, /\.ws-structure-name a:focus-visible::after \{ outline: 2px solid var\(--ws-focus\);/, 'the whole cell shows focus')
   assert.match(actions, /\.ws-button:hover \{ background: var\(--ws-blue\); \}/)
   assert.match(actions, /\.ws-text-link > span \{ border-bottom: 2px solid var\(--ws-blue\);/)
   assert.match(`${header}\n${actions}`, /min-height: 44px/)

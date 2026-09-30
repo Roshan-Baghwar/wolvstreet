@@ -5,8 +5,8 @@ body {
   font-family: var(--ws-font); font-stretch: var(--ws-width-voice);
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
 }
-h1, h2, h3, p, blockquote, ol, ul, dl, dd, figure { margin: 0; padding: 0; }
-h1, h2, h3 { color: inherit; font-family: inherit; }
+h1, h2, h3, h4, p, blockquote, ol, ul, dl, dd, figure { margin: 0; padding: 0; }
+h1, h2, h3, h4 { color: inherit; font-family: inherit; }
 ol, ul { list-style: none; }
 a { color: inherit; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }

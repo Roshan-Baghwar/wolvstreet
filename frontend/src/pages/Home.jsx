@@ -1,24 +1,22 @@
-import { ButtonLink } from '../components/actions/Actions'
-import Wordmark from '../components/brand/Wordmark'
-import EnvironmentOverview from '../components/environments/EnvironmentOverview'
-import { CONTINUATION } from '../content/site'
+import AcademyOpenDoor from '../components/home/AcademyOpenDoor'
+import DeskSection from '../components/home/DeskSection'
+import EcosystemSection from '../components/home/EcosystemSection'
+import InstitutionalOpening from '../components/home/InstitutionalOpening'
+import PrinciplesSection from '../components/home/PrinciplesSection'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import './Home.css'
 
-// The C3 opening: the name is the page's foundation and the definition
-// continues it from the S. Final homepage content is a later task.
+// The institutional homepage (UX specification §22.1): who WOLVSTREET is, how
+// it is organised, the open door, its method, and how it operates.
 export default function Home() {
   useDocumentTitle()
   return (
     <>
-      <section className="ws-section ws-band" aria-labelledby="home-title">
-        <div className="ws-band-type" data-reveal><Wordmark /></div>
-        <h1 className="ws-continuation" id="home-title" data-reveal>
-          <span className="ws-visually-hidden">WOLVSTREET </span>{CONTINUATION}
-        </h1>
-        <ButtonLink to="/academy">Explore WOLVSTREET</ButtonLink>
-      </section>
-      <EnvironmentOverview />
+      <InstitutionalOpening />
+      <EcosystemSection />
+      <AcademyOpenDoor />
+      <PrinciplesSection />
+      <DeskSection />
     </>
   )
 }

@@ -1,8 +1,28 @@
+/* The opening band */
 .ws-band { padding-block: clamp(16px, 3vw, 40px) clamp(64px, 9vw, 128px); }
 .ws-band-type { overflow: hidden; color: var(--ws-ink); }
 .ws-continuation { max-width: 21ch; margin: clamp(28px, 4vw, 56px) 0 0 var(--ws-s-offset); font-weight: 500; font-size: clamp(1.7rem, .9rem + 2.5vw, 3.4rem); line-height: 1.04; letter-spacing: -.035em; text-wrap: balance; }
-.ws-band .ws-button { margin: 36px 0 0 var(--ws-s-offset); }
+.ws-band-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; margin: 36px 0 0 var(--ws-s-offset); }
 
+/* Homepage sections share one rhythm and one heading voice. */
+.ws-home-section { padding-block: clamp(56px, 8vw, 104px); border-top: 1px solid var(--ws-ink); }
+.ws-home-section.ws-on-ink { border-top: 0; }
+.ws-home-head { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: baseline; margin-bottom: clamp(28px, 4vw, 44px); }
+.ws-home-section h2 { font-weight: 700; font-size: clamp(1.8rem, 1rem + 2.4vw, 3.2rem); line-height: 1; letter-spacing: -.04em; font-stretch: var(--ws-width-heading); text-wrap: balance; }
+.ws-home-lead { max-width: 34ch; margin-top: 20px; font-weight: 500; font-size: clamp(1.1rem, .95rem + .5vw, 1.35rem); line-height: 1.35; letter-spacing: -.015em; color: var(--ws-ink-2); }
+.ws-on-ink .ws-home-lead { color: var(--ws-ink-text); }
+
+/* Split: the heading holds the left, the content starts on the S line. */
+.ws-split { display: grid; grid-template-columns: var(--ws-s-offset) minmax(0, 1fr); }
+.ws-split-head { padding-right: clamp(24px, 3vw, 48px); }
+.ws-split-head > .ws-info { margin-bottom: 14px; }
+.ws-split-head .ws-facts { max-width: 30rem; }
+.ws-split-head .ws-text-link { margin-top: 12px; }
+
+@media (max-width: 1000px) {
+  .ws-split { grid-template-columns: minmax(0, 1fr); row-gap: 40px; }
+  .ws-split-head { padding-right: 0; }
+}
 @media (max-width: 720px) {
-  .ws-continuation, .ws-band .ws-button { margin-left: 0; }
+  .ws-continuation, .ws-band-actions { margin-left: 0; }
 }

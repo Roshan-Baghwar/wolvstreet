@@ -1,0 +1,5 @@
+.ws-desk-principle { max-width: 18ch; margin-top: clamp(28px, 4vw, 48px); padding-top: 14px; border-top: 1px solid var(--ws-ink-rule); font-weight: 500; font-size: clamp(1.3rem, 1rem + 1vw, 1.9rem); line-height: 1.15; letter-spacing: -.02em; color: var(--ws-bone); }
+.ws-desk-body { max-width: 56ch; font-size: 16px; line-height: 1.6; color: var(--ws-ink-text); }
+.ws-desk-body + .ws-desk-body { margin-top: 14px; }
+.ws-desk .ws-facts { max-width: 40rem; }
+.ws-desk-links { display: flex; flex-wrap: wrap; gap: 4px 32px; margin-top: 20px; }

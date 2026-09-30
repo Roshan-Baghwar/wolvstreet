@@ -16,13 +16,15 @@ src/
     brand/               Wordmark and its measured letter geometry
     navigation/          SiteHeader, SiteFooter
     actions/             ButtonLink, TextLink
-    environments/        EnvironmentOverview (the WO·LV·ST·RE·ET grid)
+    home/                homepage sections: opening, structure (WO·LV·ST·RE·ET), Academy open door, principles, Desk
     page/                PageIntro, Facts (the C3 environment plane)
   content/site.js        navigation, environments and working copy
-  hooks/                 useReveal, useDocumentTitle
+  content/home.js        homepage working copy
+  hooks/                 useReveal, useDocumentTitle, useUpcomingEvents
   styles/                fonts, tokens, base, motion
   api/client.js          the single backend seam (VITE_API_BASE_URL)
-tests/                   node:test: SSR rendering, foundation rules, API client
+  api/academy.js         public Academy events (GET /academy/events)
+tests/                   node:test: SSR rendering, foundation rules, API client, Academy events
 ```
 
 ## Routes
