@@ -1,26 +1,43 @@
-# WOLVSTREET — Frontend Design & UX Architecture v1
+# WOLVSTREET — Frontend Design & UX Specification (document version 1)
 
-> **Precedence (2026-09-30). The [C3 frontend foundation](02-c3-frontend-foundation.md)
-> is canonical and overrides this document.** Superseded here, and not to be
-> implemented: the visual language (§3.2, §8 — the dark theme, Inter / DM Sans /
-> monospace typography and colour philosophy), design-system foundations and
-> light/dark (§17.1, §17.4), and any description of the pre-C3 site as current
-> (§2). Header specifics defer to C3 (mark · Academy Lab Floor Mind · Desk
-> About · Access). Still valid as design direction, subordinate to C3 and
-> [Product Architecture v2.1](../WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md):
-> design principles, information architecture, navigation structure,
-> authentication UX, product entry patterns, the authenticated-experience model,
-> and the motion, performance, responsive and accessibility principles. "v1"
-> in this title is this document's version, not the retired legacy
-> architecture. The [v0.1 draft](../archive/frontend/01-public-frontend-architecture-v0.1.md)
-> this document refers to throughout is **retired** (archived); references to
-> it, to the legacy site and to legacy public copy (§2) are historical.
+> **Status of this document — read first.**
+>
+> - **C3 is the canonical frontend implementation foundation.** The
+>   [C3 frontend foundation](02-c3-frontend-foundation.md) and the code built on
+>   it are WOLVSTREET's only frontend architecture. The canonical implementation
+>   boundary is **v2 backend + C3 frontend**.
+> - **This document is a design / UX specification and research layer.** It
+>   informs future work *on* C3. A `[decision]` here governs implementation
+>   only where it is explicitly adopted into C3 work. It never overrides C3.
+> - **It does not define a frontend architecture.** It sets no rendering
+>   strategy, application structure, token system, component library or
+>   technical stack. Those are defined by C3.
+> - **"v1" is this document's own version number**, not a WOLVSTREET frontend
+>   implementation version. There is no "v1 frontend" to choose; the legacy
+>   frontend is retired. The filename is kept only for link stability.
+> - **Superseded by C3, not to be implemented:** the visual language (§3.2,
+>   §8 — dark theme, Inter / DM Sans / monospace typography, colour
+>   philosophy), design-system foundations and light/dark (§17.1, §17.4), and
+>   header specifics (C3 defines: mark · Academy Lab Floor Mind · Desk About ·
+>   Access).
+> - **Still useful as design direction, subordinate to C3 and
+>   [Product Architecture v2.1](../WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md):**
+>   design principles, information architecture, navigation structure,
+>   authentication UX, product entry patterns, the authenticated-experience
+>   model, and the motion, performance, responsive and accessibility principles.
+> - **The v0.1 frontend architecture draft is retired.** It is archived at
+>   [archive/frontend/01-public-frontend-architecture-v0.1.md](../archive/frontend/01-public-frontend-architecture-v0.1.md)
+>   as a historical record only. It is **not** a technical reference and has no
+>   authority over C3 or anything else. Where this document cites v0.1 (for
+>   example "v0.1 §7"), the citation records where an idea came from; the idea
+>   applies only as restated here, and only where C3 adopts it.
+> - Descriptions of the site "as current" in §2 describe the pre-C3 legacy site
+>   at `19c5edc`. That site has been removed.
 
-**Status:** Design / UX research and architecture document, v1. **Authoritative for frontend design direction** once reviewed. It is **not** an implementation plan, not a product specification, and not approved for build.
-**Date:** 29 September 2026
+**Status:** Design / UX specification and research document, document version 1 (29 September 2026; status clarified 2026-09-30). It informs C3 implementation where explicitly adopted. It is **not** a frontend architecture, not an implementation plan and not a product specification.
 **Derives from:** [WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md](../WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md) (product source of truth, especially §2, §30, §38–§41, §48–§50, §53), [WOLVS_Academy_Product_Specification.md](../WOLVS_Academy_Product_Specification.md), [WOLVS_Lab_Product_Specification.md](../WOLVS_Lab_Product_Specification.md), [identity-and-authentication.md](../identity-and-authentication.md), [identity-product-participant-boundary.md](../identity-product-participant-boundary.md), [authorization-boundaries.md](../authorization-boundaries.md)
-**Context only (non-normative):** [WOLVSTREET_Long_Term_Ecosystem_Vision.md](../archive/WOLVSTREET_Long_Term_Ecosystem_Vision.md)
-**Relationship to v0.1:** see §3.3. In short, this document **supersedes** [01-public-frontend-architecture-v0.1.md](../archive/frontend/01-public-frontend-architecture-v0.1.md) on visual direction, information architecture, navigation and authentication UX. v0.1 **remains** the working reference for technical frontend architecture (rendering strategy, bundle splitting, token implementation, motion technique ladder, performance measurement framework) wherever this document does not contradict it.
+**Subordinate to:** the [C3 frontend foundation](02-c3-frontend-foundation.md) for everything about frontend implementation and the visual system.
+**Historical context only (retired):** [Long-Term Ecosystem Vision](../archive/WOLVSTREET_Long_Term_Ecosystem_Vision.md); [frontend v0.1 draft](../archive/frontend/01-public-frontend-architecture-v0.1.md).
 **Baseline inspected:** `dev` at `19c5edc` (after Phase 3 Task 09, public account acquisition)
 
 > Nothing in this document changes application behaviour, routes, APIs,
@@ -74,9 +91,9 @@ Identifiers are stable: design principles `DP-nn`, decisions `DD-nn`, open quest
 
 **In scope:** the public WOLVSTREET website; the transitions from public pages into product flows (event registration, Lab application, Floor access, Mind booking); the authentication experience; the conceptual shape of authenticated environments and the WOLVSTREET-level account layer; the design language shared by all of them.
 
-**Out of scope:** implementation; component code; route or API design; the admin console's internal design (governed by [admin-ui-design-system.md](../archive/admin-ui-design-system.md)); public copy approval (requires product and legal review, Lab LOQ-28, Academy §17); the Portal's domain or URL (v2 §48.1 `[open]`); Layer 3/4 capabilities.
+**Out of scope:** implementation; component code; route or API design; the admin console's internal design (the legacy admin console and its [design system](../archive/admin-ui-design-system.md) are retired; V2 admin screens are built on C3); public copy approval (requires product and legal review, Lab LOQ-28, Academy §17); the Portal's domain or URL (v2 §48.1 `[open]`); Layer 3/4 capabilities.
 
-**Current state of the frontend** `[confirmed]` (verified at `19c5edc`):
+**State of the frontend at `19c5edc` — historical, pre-C3.** The legacy site described in this list was removed in the September 2026 frontend reset. The current frontend is the C3 foundation (see the [frontend README](../../frontend/README.md)).
 
 - One React 19 + Vite 8 SPA with React Router 7 in declarative mode, shared by the public site and the admin console. No animation, CSS or component libraries.
 - Public routes: `/`, `/academy`, `/lab`, `/floor`, `/mind`, `/desk`, `/about`, `/careers`, `/contact`, `/faq`, four legal pages. Header labels: Academy · Lab · Floor · Mind · Desk · About · FAQ · Careers, plus one CTA, **Enquire** (`/contact#enquire`). No Sign Up, Login, Join, Access or Portal label exists in the public header.
@@ -102,33 +119,30 @@ Identifiers are stable: design principles `DP-nn`, decisions `DD-nn`, open quest
 
 | Rank | Source | Authority here |
 |---|---|---|
-| 1 | Product Architecture v2 | Product hierarchy, brand philosophy (§2), website architecture and identity model (§48, §48.1), visual philosophy (§49–§50), trust model (§53). This document may not contradict it. |
-| 2 | Academy and Lab product specifications | Product behaviour, lifecycles, states, what authenticated experiences contain (Academy §6, §16–§17; Lab §5, §9, §22). |
-| 3 | Identity / authorisation / participant-boundary notes; Engineering State | How identity, verification and access actually work today. |
-| 4 | **This document** | Frontend design direction, IA, navigation, authentication UX, design-system direction. |
-| 5 | Frontend v0.1 | Technical frontend architecture where not superseded (§3.3). |
-| 6 | Long-Term Ecosystem Vision | Context only. Non-normative. Creates no requirement here. |
-| 7 | Current frontend code | Evidence of the present state. **Not** authoritative for future design. |
+| 1 | Product Architecture v2.1 | Product hierarchy, brand philosophy (§2), website architecture and identity model (§48, §48.1), visual philosophy (§49–§50), trust model (§53). This document may not contradict it. |
+| 2 | Academy and Lab product specifications | Product behaviour, lifecycles, states, what authenticated experiences contain. |
+| 3 | Identity / authorisation / participant-boundary notes; Engineering State | How identity, verification and access actually work. |
+| 4 | **C3 frontend foundation** and the C3 code | **The canonical frontend implementation and visual system.** Overrides this document wherever they differ. |
+| 5 | **This document** | Design / UX direction (IA, navigation, authentication UX, entry patterns, interaction principles), applied to C3 where adopted. |
+| — | Frontend v0.1 draft, legacy frontend code, Long-Term Ecosystem Vision | **Retired / historical. No authority.** |
 
 ### 3.2 Where v2 constrains visual design
 
-v2 §49 states the visual identity "should remain: dark, restrained, premium, professional, modern, data-oriented, rectangular/geometric, clean, typography-led", with **Inter** for brand/wordmark and **DM Sans** for body/UI "where appropriate", and it lists things to avoid. That is a *product-level* constraint and this document honours it `[confirmed]`.
+*(Superseded — historical.)* When this document was written, v2.0 §49 specified a dark theme with Inter and DM Sans, and this section and §8 worked within it. Product Architecture v2.1 §49 now makes the **C3 foundation the canonical visual system** (bone/ink palette, ultramarine for state only, Archivo, no product colours). The v2.0 direction and the legacy visual implementation are retired. What survives: v2 sets the brand principles (restrained, institutional, typography-led, no hype), and C3 is their implementation.
 
-The brief for this document states the **legacy visual implementation** must not constrain the future site. These are compatible: v2 §49 sets principles; the legacy implementation (specific hex values, the five-hue accent system, card tilt, the Georgia italic accent word, the orbit/grid decorations, current layouts) is one interpretation of them and is **not binding** `[decision, DD-01]`. Where this document proposes something v2 §49 does not already permit (for example, light reading surfaces), it is tagged `[open]` and requires a v2 amendment first.
+### 3.3 Relationship to v0.1 (historical)
 
-### 3.3 Relationship to v0.1
+The v0.1 draft is **retired** and archived. It is not a technical reference and has no authority. This table records how its ideas were treated when this document was written. Anything listed as restated applies **only as written in this document**, and only where C3 adopts it. The technical frontend architecture (rendering, code splitting, tokens, motion technique, performance measurement, testing) is defined by C3, not by v0.1.
 
-| Topic | v0.1 status after this document |
+| Topic from v0.1 | Treatment |
 |---|---|
-| Visual identity "preserve and evolve" (v0.1 C-06), vertical accent hues (C-07), vertical motifs, card tilt | **Superseded** by §8 of this document |
-| Information architecture and navigation (v0.1 §9) | **Superseded** by §9–§10 |
-| Authenticated areas as sub-trees of verticals (v0.1 §9.2 principle, Q-08) | **Superseded** by §15–§16 (the domain/path question stays open, FQ-01) |
-| Design north star "make the underlying architecture visible", ecosystem-visualization options V1–V6, ecosystem registry | **Retained**, reframed in §8.9 and §22 |
-| Anti-hype rules (v0.1 §4.5, C-08, R-06) | **Retained and reinforced** (§6) |
-| Motion hierarchy levels 0–5, technique ladder, rejected motion approaches | **Retained**; §18 adds principles |
-| Rendering strategy (Q-01), code splitting, SEO, performance-budget framework, testing strategy | **Retained** as the technical reference; §19 adds provisional targets |
-
-v0.1 is not edited by this task.
+| Visual identity, vertical accent hues, vertical motifs, card tilt | Retired (superseded here, then by C3) |
+| Information architecture and navigation | Replaced by §9–§10 of this document |
+| Authenticated areas as sub-trees of verticals | Replaced by §15–§16 (domain/path question open, FQ-01) |
+| Design north star "make the underlying architecture visible"; ecosystem-visualisation idea | Restated in §8.9 and §22 as design direction |
+| Anti-hype rules | Restated and reinforced in §6 |
+| Motion hierarchy principles | Restated in §18 as principles; technique is C3's |
+| Rendering strategy, code splitting, SEO, performance budgets, testing strategy | **Not carried forward.** §19's performance principles are design inputs; the technical approach belongs to C3 |
 
 ---
 
@@ -988,7 +1002,7 @@ Dark default `[confirmed]`; light reading surfaces and environment light theme a
 
 ## 18. Motion and Interaction Principles
 
-`[confirmed, v2 §49–§50; v0.1 §6]` Motion communicates system state or information; nothing moves without a reason. The v0.1 Level 0–5 hierarchy and technique ladder remain the reference.
+`[confirmed, v2 §49–§50; v0.1 §6]` Motion communicates system state or information; nothing moves without a reason. Motion technique is defined by C3 (one-time reveals; content visible without JavaScript and under reduced motion). The v0.1 hierarchy is historical.
 
 ### 18.1 Principles
 
@@ -1020,7 +1034,7 @@ No scroll hijacking · no unnecessary animation · no visual jitter · no heavy 
 
 `[decision, DD-31]`
 
-1. **The institution loads like a document.** Public pages are meaningful as HTML + CSS before JavaScript (supports the prerendering direction, v0.1 Q-01).
+1. **The institution loads like a document.** Public pages are meaningful as HTML + CSS before JavaScript (a design requirement; the rendering approach is a C3 decision).
 2. **Public visitors never pay for environments or admin.** Route-level separation of public, flows, environments and admin (v0.1 F-02).
 3. **Real data islands, not app shells.** The event list and event detail load real data into a stable layout with designed loading/empty/error states; no skeleton flicker for fast responses.
 4. **Fonts are budgeted** (≤ 3 families; subset; critical weights preloaded; metric-compatible fallbacks to avoid shift).
@@ -1136,9 +1150,9 @@ No statistics section until real, material operating facts exist (§7.6 finding 
 | ID | Question | Why it matters | Owner / next step |
 |---|---|---|---|
 | **FQ-01** | Portal / environment location: same origin (paths) vs. separate host | Session handling, intent return, isolation, deployment | Architecture + security; with session-mechanism review (v2 §48.1 [open]) |
-| FQ-10 | Monospace family (and whether it is needed at all) | Instrument voice vs. font budget | Design exploration |
-| FQ-11 | Heading font rendering verification; whether an editorial serif exists for long-form | Typography integrity | Design exploration |
-| FQ-12 | Product identifier tints: none, or low-chroma indicator-only | Wayfinding vs. one-brand restraint | Design exploration + usability test |
+| FQ-10 | *(Closed by C3: Archivo is the single typeface.)* Monospace family | — | — |
+| FQ-11 | *(Closed by C3: Archivo only; any editorial serif would be a new C3 design decision.)* Heading font rendering; editorial serif | — | — |
+| FQ-12 | *(Closed by C3: no product colours or tints.)* Product identifier tints | — | — |
 | FQ-13 | Light reading surface for long-form (requires v2 §49 amendment) | Readability | Product decision |
 | FQ-14 | Light theme inside environments (requires v2 §49 amendment) | Long work sessions | Product decision |
 | FQ-15 | Ecosystem diagram approach (v0.1 V1–V5) and its mobile form | Signature visual; honest representation | Prototype + hallway tests |
@@ -1185,11 +1199,13 @@ Inherited and still open (not answered here): Academy OQ-4 (registration acknowl
 
 ## 26. Proposed Next Design Phase
 
+> *(Status 2026-09-30.)* Written before C3. The C3 foundation has since settled the visual system and the implementation base; the remaining items apply as design work on C3.
+
 Documentation and design exploration only; no production code `[decision]`.
 
 1. **Review of this document** — product owner confirms or overturns `[decision]` items, especially DD-19 (no "Join WOLVSTREET"), DD-20 (Access / Sign in), DD-08 (neutral-first colour), DD-26 (thin account layer).
 2. **Design exploration (low → high fidelity, outside the codebase):**
-   - Typography and colour studies (FQ-10–FQ-12), including a colour-blindness and contrast pass.
+   - *(Closed by C3: typography and colour are settled — FQ-10–FQ-12.)* A colour-blindness and contrast pass on C3 pages.
    - Public header variants (FQ-16) at desktop and mobile.
    - Homepage and Academy event detail as the first two full-fidelity pages.
    - The bridge, Access, verification and confirm-registration screens as a complete mobile-first flow.
@@ -1197,7 +1213,7 @@ Documentation and design exploration only; no production code `[decision]`.
    - Ecosystem diagram prototypes (FQ-15) with static, reduced-motion and mobile forms.
 3. **Usability testing** (5–8 participants per round, including first-time and returning users on phones): FQ-17, FQ-18, FQ-19, FQ-22; the question "what is the relationship between Academy and Lab?" (v0.1 §21.2).
 4. **Inputs required from other workstreams** before the corresponding UI can ship: identity email delivery, resend and password reset; abuse protection; Academy OQ-4; the FQ-01 location decision; the FQ-24 relationship-listing approach; approved public copy (LOQ-28).
-5. **Then** a scoped frontend implementation plan, sequenced with v0.1 Phase 0 (rendering, splitting, 404, tokens), recorded as a separate document or a version bump of this one.
+5. **Then** scoped implementation tasks **on the C3 foundation**, adopting the relevant decisions from this document explicitly in each task.
 
 ---
 
@@ -1218,4 +1234,5 @@ Checked against the authoritative sources at `19c5edc`:
 
 | Version | Date | Change |
 |---|---|---|
+| 1.0.1 | 2026-09-30 | Status clarified: C3 is the canonical frontend foundation; this document is a design/UX specification layer applied to C3 where adopted, and defines no frontend architecture. "v1" is the document version. v0.1 retired with no authority. Visual sections, FQ-10–FQ-12 and v0.1-based technical direction marked superseded by C3. Title changed from "Frontend Design & UX Architecture v1". |
 | 1.0 | 2026-09-29 | Initial design & UX architecture: first-principles visual direction, reference research, public IA and navigation, Join/Access evaluation, contextual authentication flows, authenticated experience model, public ↔ authenticated boundary, design-system direction, motion, performance, mobile, accessibility, open questions. Supersedes v0.1 on visual direction, IA, navigation and auth UX. |

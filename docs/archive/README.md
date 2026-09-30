@@ -47,7 +47,7 @@ CURRENT CANONICAL IMPLEMENTATION
 | [product-write-path-policy.md](product-write-path-policy.md), [backend-domain-reconciliation.md](backend-domain-reconciliation.md), [post-reconciliation-release-audit.md](post-reconciliation-release-audit.md) | Legacy backend domain rules and audits | v2 backend; Phase 2 Engineering State |
 | [wolvs-lab-foundation.md](wolvs-lab-foundation.md), [wolvs-lab-membership-lifecycle.md](wolvs-lab-membership-lifecycle.md), [wolvs-lab-frontend-handoff.md](wolvs-lab-frontend-handoff.md) | Lab as "funded trader preparation / payout readiness" for Academy students | Lab Product Specification |
 | [admin-ui-design-system.md](admin-ui-design-system.md) | Legacy admin console visual system | C3 frontend foundation (admin screens to be rebuilt) |
-| [public-brand-pages.md](public-brand-pages.md), [public-frontend-refinement.md](public-frontend-refinement.md), [frontend/01-public-frontend-architecture-v0.1.md](frontend/01-public-frontend-architecture-v0.1.md) | Legacy public website, five-hue product colour system, pre-C3 frontend architecture | C3 frontend foundation; Frontend Design & UX v1 (non-visual parts) |
+| [public-brand-pages.md](public-brand-pages.md), [public-frontend-refinement.md](public-frontend-refinement.md), [frontend/01-public-frontend-architecture-v0.1.md](frontend/01-public-frontend-architecture-v0.1.md) | Legacy public website, five-hue product colour system, pre-C3 frontend architecture | C3 frontend foundation (design direction: Frontend Design & UX Specification, applied to C3 where adopted) |
 
 **Removed outright** (no historical value beyond Git history):
 `batch-7a-test-count-reconciliation.md`, `reconciliation-roadmap-batch-6b.md`,
