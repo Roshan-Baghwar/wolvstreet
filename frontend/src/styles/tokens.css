@@ -14,9 +14,9 @@
   --ws-blue: #1e2bd6; /* canonical ultramarine: every interaction and state colour */
   --ws-blue-deep: #0e1566;
   --ws-on-blue: #f1f0eb;
-  /* Exception, ink surfaces only: ultramarine is 2.2:1 on ink, under the 3:1
-     needed for focus rings and 4.5:1 for text, so ink-plane hover text and
-     focus use this lighter blue (8.4:1). Filled blue buttons on ink stay ultramarine. */
+  /* Exception, the focus ring on ink only: ultramarine is 2.2:1 on ink, under
+     the 3:1 a 2px focus indicator needs; this is 8.4:1. Everything else on ink
+     (fills, rules, large type) stays ultramarine; hover text stays bone. */
   --ws-blue-on-ink: #9aa2ff;
 
   /* The ink plane (Desk, footer) */

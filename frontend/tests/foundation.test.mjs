@@ -95,6 +95,8 @@ test('interaction state is blue, and never depends on hover alone', async () => 
   assert.match(actions, /\.ws-button:hover \{ background: var\(--ws-blue\); \}/)
   assert.match(actions, /\.ws-text-link > span \{ border-bottom: 2px solid var\(--ws-blue\);/)
   assert.match(`${header}\n${actions}`, /min-height: 44px/)
+  const css = (await Promise.all((await files(src, '.css')).map(file => readFile(file, 'utf8')))).join('\n')
+  assert.deepEqual(css.match(/var\(--ws-blue-on-ink\)/g), ['var(--ws-blue-on-ink)'], 'the lighter blue is only the focus ring on ink')
   const base = await readFile(new URL('styles/base.css', src), 'utf8')
   assert.match(base, /:focus-visible \{ outline: 2px solid var\(--ws-focus\); outline-offset: 3px; \}/)
 })

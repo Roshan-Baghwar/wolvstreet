@@ -32,7 +32,8 @@
 .ws-structure-cell.ws-on-ink .ws-pair { color: var(--ws-ink-rule); }
 .ws-structure-cell.ws-on-ink .ws-structure-line { color: var(--ws-ink-text); }
 .ws-structure-cell.ws-on-ink .ws-structure-status { border-top-color: var(--ws-ink-rule); color: var(--ws-bone); }
-.ws-structure-cell.ws-on-ink:hover .ws-structure-name { color: var(--ws-blue-on-ink); }
+.ws-structure-cell.ws-on-ink:hover .ws-structure-name { color: var(--ws-bone); }
+.ws-structure-cell.ws-on-ink:hover .ws-pair { color: var(--ws-blue); } /* large, structural: ultramarine holds on ink */
 
 @media (max-width: 1200px) {
   .ws-structure-line { min-height: 6em; } /* narrower columns wrap to four lines */

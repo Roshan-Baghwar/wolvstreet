@@ -34,7 +34,7 @@ This note records what was recovered, what was deliberately changed and why, and
 | Letter positions are measured once and stored in `components/brand/wordmarkGeometry.js`, not measured at runtime | The lab measured `getExtentOfChar` on `document.fonts.ready`, before the web font had loaded. That set the columns and the S offset from fallback-font metrics, several percent off the real letters. The stored values are measured with the self-hosted font, so columns now start exactly at WO, LV, ST, RE and ET, and the definition starts exactly at the S. There is also no layout shift and no JavaScript dependency. |
 | Archivo is self-hosted (`@fontsource-variable/archivo`, latin, `wdth` axis) and its width is set with `font-stretch` | The lab loaded Google Fonts. The rendering was verified identical to the lab's `font-variation-settings`. |
 | Information grey is `#65666a` instead of `#7a7b7f` | 4.5:1 contrast for 12px labels on bone. |
-| Blue marks the current page, hover and focus in navigation, the environment names and text links. Ultramarine `#1e2bd6` (`--ws-blue`) is the interaction and state colour everywhere it has the contrast. The one exception is `#9aa2ff` (`--ws-blue-on-ink`): hover text and focus on ink, where ultramarine is 2.2:1 and `#9aa2ff` is 8.4:1. Filled buttons on ink stay ultramarine. | C3 had anchor links with no current state. Blue is used for state only, never for decoration or products. |
+| Blue marks the current page, hover and focus in navigation, the environment names and text links. Ultramarine `#1e2bd6` (`--ws-blue`) is the interaction and state colour everywhere it has the contrast. The one exception is `#9aa2ff` (`--ws-blue-on-ink`), used only for the 2px focus ring on ink, where ultramarine is 2.2:1 and `#9aa2ff` is 8.4:1. Everything else on ink stays ultramarine: filled buttons, the rule under a hovered link, and Desk's letter pair on hover. Hover text on ink stays bone. | C3 had anchor links with no current state. Blue is used for state only, never for decoration or products. |
 | 44px minimum targets on the mark, nav links, Access, Menu, text links and skip link | Touch accessibility. The visual size of each is unchanged. |
 | Overview descriptions reserve three lines; below 1000px the pair column is 5.4rem at a fixed 2.4rem | Names share one baseline, and a pair never collides with its name at tablet width. |
 | Menu: `aria-controls`, Escape closes it and returns focus, and it closes on navigation. The site also has a skip link and a focusable `main`. | Keyboard use. |
@@ -51,7 +51,7 @@ These are either C3R-adjacent effects the brief excluded or lab scaffolding, not
 ## Rules for new pages
 
 - Use the tokens. There are no product colours, shadows, radii or gradients. `tests/foundation.test.mjs` enforces the palette.
-- Blue means interaction or state: hover, focus, current, links and buttons. Use `var(--ws-blue)`; use `var(--ws-blue-on-ink)` only for text or focus on ink. Put ink surfaces under `.ws-on-ink`, which switches focus automatically.
+- Blue means interaction or state: hover, focus, current, links and buttons. Use `var(--ws-blue)`; never use `var(--ws-blue-on-ink)` outside the focus ring on ink. Put ink surfaces under `.ws-on-ink`, which switches focus automatically.
 - Align to the wordmark using `var(--ws-s-offset)` and `var(--ws-pair-columns)`, which are set on `.ws-site`.
 - Page content goes in `content/`. Sections use `.ws-section` for the margins.
 - Mark an element with `data-reveal` to give it the one-time reveal.
