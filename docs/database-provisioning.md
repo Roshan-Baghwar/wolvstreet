@@ -143,3 +143,17 @@ upgrade/head, confirms bootstrap refuses populated databases, creates a
 disposable admin using the real admin script, and verifies its password hash. A
 `finally` block disconnects and drops only that generated database. Development
 data is never deleted or seeded.
+
+## UTC timestamp persistence
+
+The PostgreSQL schema stores application timestamps as `TIMESTAMP WITHOUT TIME
+ZONE`; SQLite tests use SQLAlchemy's equivalent naive `DATETIME`. These values
+represent UTC despite carrying no timezone offset. New persisted timestamp
+defaults must call `app.core.time.utc_now_naive` rather than
+`datetime.utcnow()` or an inline local-time expression. The helper obtains an
+aware UTC instant with the supported Python API and removes the UTC marker only
+to preserve the existing database and API contract. Converting persistence to
+timezone-aware columns requires a separately reviewed data migration.
+
+(Moved here from the retired `docs/architecture/README.md`, where it was
+recorded originally. The rule is current.)

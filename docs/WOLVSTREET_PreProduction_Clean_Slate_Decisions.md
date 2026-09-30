@@ -2,8 +2,8 @@
 
 **Status:** Architectural/engineering decision record (Phase 2, Task 09). Documentation only.
 **Baseline:** `dev` at `051c52d` (after PR #47).
-**Builds on:** [WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md) (Task 08).
-**Aligned documents:** [WOLVSTREET_Product_Architecture_v2.md](WOLVSTREET_Product_Architecture_v2.md),
+**Builds on:** [WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](archive/WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md) (Task 08).
+**Aligned documents:** [WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md](WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md),
 [WOLVS_Academy_Product_Specification.md](WOLVS_Academy_Product_Specification.md),
 [WOLVS_Lab_Product_Specification.md](WOLVS_Lab_Product_Specification.md),
 [WOLVSTREET_Phase2_Engineering_State.md](WOLVSTREET_Phase2_Engineering_State.md),

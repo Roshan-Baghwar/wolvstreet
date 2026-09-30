@@ -1,13 +1,13 @@
 # WOLVS Lab — Product Specification (V1)
 
 **Status:** Product/domain specification — Phase 2, Task 06
-**Derives from:** [WOLVSTREET_Product_Architecture_v2.md](WOLVSTREET_Product_Architecture_v2.md) (source of truth, v2.0)
+**Derives from:** [WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md](WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md) (source of truth, v2.1)
 **Sibling specification:** [WOLVS_Academy_Product_Specification.md](WOLVS_Academy_Product_Specification.md)
 **Related:** [identity-and-authentication.md](identity-and-authentication.md),
 [identity-product-participant-boundary.md](identity-product-participant-boundary.md),
 [authorization-boundaries.md](authorization-boundaries.md),
-[product-write-path-policy.md](product-write-path-policy.md),
-[legacy-evaluation-reward-archive.md](legacy-evaluation-reward-archive.md)
+[product-write-path-policy.md](archive/product-write-path-policy.md),
+[legacy-evaluation-reward-archive.md](archive/legacy-evaluation-reward-archive.md)
 **Baseline inspected:** `dev` at `44c25ee` (after Phase 2 Tasks 01–05)
 
 > This is a specification, not an implementation. It defines what WOLVS Lab V1
@@ -15,6 +15,15 @@
 > and what happens to the existing Lab code. Database design, API contracts,
 > billing redesign and the legacy migration are separate follow-up tasks
 > (§33). Nothing in this document changes production behaviour.
+
+> **Canonical boundary (2026-09-30).** This specification derives from Product
+> Architecture **v2.1**. The current implementation is the v2 backend and the
+> C3 frontend foundation. "V1" here means the first release scope of this v2
+> product, not the retired legacy architecture. Sections that map legacy code
+> or legacy frontend files (KEEP / REPLACE / RETIRE tables, conflict lists)
+> are historical: that code and frontend have been removed, and links to
+> legacy documents point into [docs/archive/](archive/README.md), which is not
+> a source of truth.
 
 > **Clean-slate amendment (Phase 2, Task 09).** WOLVSTREET is pre-production and
 > V2 is authoritative. Per
@@ -155,6 +164,16 @@ WOLVSTREET
 └── Mind           Human Performance / Sustain       future
 ```
 **[v2 §1, §38, §57]**
+
+> **Alignment note (Product Architecture v2.1, 2026-09-30).** Desk is now
+> "WOLVSTREET Desk", an internal proprietary quantitative research and trading
+> operation, and Intelligence is an internal-first intelligence layer rather
+> than a separate premium product (v2 §30, §31). Lab V1 behaviour and the
+> boundary rules below are unchanged. v2 §37 records a Mind hypothesis of
+> complementary sessions/credits possibly attached to Lab membership; that
+> is an **open product decision** (v2 §65 PD-1), not adopted. **The current
+> rule stands:** joining Lab creates no Mind relationship ("Lab grants Mind?"
+> below; LB-22). Only a recorded product decision can change it.
 
 Lab is **one independent product domain**. v2's "Academy → Lab → Floor" is a
 progression of increasing depth that people *may* follow; it is not a funnel of
@@ -1492,7 +1511,7 @@ Numbered for reference by the design task and future tests.
 > no live members or payments to migrate, no legacy row is preserved, and nothing
 > is re-anchored. The V2 Lab is built fresh from this specification on the fresh
 > V2 migration baseline. The component-level retirement map is
-> [WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md) §5–§6.
+> [WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](archive/WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md) §5–§6.
 
 Inspected on `dev` at `44c25ee`. The current Lab implementation is a **paid
 monthly "funded-trader preparation / payout-readiness" membership for current

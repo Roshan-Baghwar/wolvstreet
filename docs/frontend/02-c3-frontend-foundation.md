@@ -3,7 +3,7 @@
 **Status:** Canonical frontend base, September 2026.
 **Source:** C3 — WOLVSTREET Experimental, from `task/visual-dna-lab` at `f166d1a` (`frontend/src/prototype/visual-dna/`: `c3.css`, the shared rules in `dnaLab.css`, `primitives.jsx` `Wordmark`, the C3 branches of `DnaSite.jsx`, and `content.js`). C3 Refined (`task/c3-refinement-lab`) was rejected and is not a source.
 
-This note records what was recovered, what was deliberately changed and why, and the rules for building further pages. It does not replace the [v0.1 architecture draft](01-public-frontend-architecture-v0.1.md).
+This note records what was recovered, what was deliberately changed and why, and the rules for building further pages. **The C3 foundation is the canonical frontend architecture and visual system.** It supersedes the retired [v0.1 architecture draft](../archive/frontend/01-public-frontend-architecture-v0.1.md) and every earlier frontend visual system (the legacy site, the five-hue product colours, and the Inter/DM Sans dark direction). Where the [Frontend Design & UX Specification](02-wolvstreet-frontend-design-and-ux-architecture-v1.md) conflicts with this note, this note wins.
 
 ## Recovered as-is
 

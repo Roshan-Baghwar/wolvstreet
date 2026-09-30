@@ -2,7 +2,7 @@
 
 Technical note, established in Phase 2 Task 03 and rewritten in Phase 2
 Task 10. Product intent lives in
-[WOLVSTREET_Product_Architecture_v2.md](WOLVSTREET_Product_Architecture_v2.md);
+[WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md](WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md);
 identity itself is described in
 [identity-and-authentication.md](identity-and-authentication.md).
 

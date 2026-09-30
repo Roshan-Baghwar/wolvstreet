@@ -11,7 +11,7 @@
 > baseline** is the intended strategy. See
 > [WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md).
 > Where the Task 08 inventory
-> ([WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md))
+> ([WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](archive/WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md))
 > left options open, it is superseded by those decisions. Future Academy/Lab
 > engineering is designed from the V2 specifications, not from legacy schema
 > constraints.
@@ -58,7 +58,7 @@ v2 Academy or v2 Lab domain has been implemented yet.**
 | 05 | Academy Product Specification | **COMPLETED** | `1d20aef` docs(academy): define Academy product specification | PR #44 → `44c25ee` |
 | 06 | Lab Product Specification | **COMPLETED** | `338e45e` docs(lab): define Lab product specification; `daa6e22` docs(lab): clarify membership and product decision boundaries | PR #45 → `527eea4` |
 
-Task 01 also added `docs/WOLVSTREET_Product_Architecture_v2.md` to the
+Task 01 also added `docs/WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md` to the
 repository.
 
 Follow-on documentation tasks:
@@ -286,7 +286,7 @@ This section is a summary; the specification governs Lab product behaviour.
 The legacy business systems that were **settled for retirement** (Clean-Slate
 D1–D10) have been deleted, not migrated or preserved. Git history is the only
 record. The component-level map remains the
-[Legacy Retirement Inventory](WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md).
+[Legacy Retirement Inventory](archive/WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md).
 
 ### 6.1 Database and migrations
 
@@ -351,21 +351,18 @@ Count-based route assertions were replaced by structural guards (D11).
 
 ### 6.4 Intentionally not implemented / still outstanding
 
-- **Not implemented (by design):** Academy V2 (participants, events, sessions,
-  registrations, attendance, resources), Lab V2 (members, billing, curriculum,
+- **Not implemented at Task 10 (by design):** Academy V2 (participants, events, sessions,
+  registrations, attendance, resources — since implemented in Phase 3, §4.1–§4.3), Lab V2 (members, billing, curriculum,
   practice, …), any payment provider, any enquiry/lead capture, any document
   upload pipeline, any admin screen for V2 domains.
-- **Public content:** the public Academy/Lab/Home/FAQ/legal copy still carries
-  legacy positioning (three-month paid course, Academy-only "funded trader
-  preparation" Lab, ₹4,999). Replacing it needs product and legal review (Lab
-  LOQ-28) and is a separate frontend/content task. The legal drafts also still
-  mention an enquiry form.
-- **Legacy documentation:** the legacy docs listed in Inventory §9.5
-  (`academy-v1-*`, `wolvs-lab-*`, `consent-document-operations.md`,
-  `architecture/evaluation-lifecycle-*`, `architecture/target-architecture.md`,
-  …) describe deleted code and are retained only because the V2 specifications
-  and the Task 08/09 records link to them. Retiring or labelling them is a
-  documentation follow-up.
+- **Public content:** *(resolved by the September 2026 frontend reset.)* The
+  legacy public pages, login and admin console were removed and replaced by the
+  C3 frontend foundation, whose working copy follows v2 (free Academy, Lab by
+  enquiry, Desk internal). Approved public copy still needs product and legal
+  review (Lab LOQ-28).
+- **Legacy documentation:** *(resolved 2026-09-30.)* Legacy docs describing
+  deleted code were moved to [docs/archive/](archive/README.md), each marked
+  RETIRED, and five with no historical value were removed.
 - **Local untracked data:** git-ignored local files (`backend/storage/`,
   `backend/*.db`, `*.sqlite`) are legacy test artifacts and can be deleted
   locally; nothing depends on them.
@@ -500,14 +497,22 @@ change after product/architecture review, especially as the open decisions in
 
 ## 11. Source-of-truth hierarchy
 
+> **Canonical implementation boundary.** WOLVSTREET's current implementation
+> is based on the **v2 backend** and the **C3 frontend foundation**. Legacy v1
+> architecture is historical and superseded. New engineering work must not
+> derive requirements from retired v1 architecture unless a specific
+> historical reference is required. Retired documents are in
+> [docs/archive/](archive/README.md) and are never a source of truth.
+
 | Source | Authority for |
 |---|---|
-| [WOLVSTREET_Product_Architecture_v2.md](WOLVSTREET_Product_Architecture_v2.md) | Ecosystem and product-architecture source of truth. Changes to product direction happen here first. |
+| [WOLVSTREET_VISION.md](WOLVSTREET_VISION.md), [WOLVSTREET_ARCHITECTURE.md](WOLVSTREET_ARCHITECTURE.md), [strategy/](strategy/WOLVSTREET_GLOBAL_STRATEGY.md), [desk/](desk/WOLVSTREET_DESK_VISION.md), [intelligence/](intelligence/WOLVS_INTELLIGENCE_VISION.md) | Foundational direction (added 2026-09-30). Sets purpose, institutional architecture, strategy, roadmap, Desk and Intelligence. Creates no implementation scope by itself: only Current / Near-term capabilities adopted into Product Architecture v2 or a product specification drive engineering (Vision §12). |
+| [WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md](WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md) | Ecosystem and product-architecture source of truth (v2.1). Changes to product direction happen here first. |
 | [WOLVS_Academy_Product_Specification.md](WOLVS_Academy_Product_Specification.md) | Academy product source of truth |
 | [WOLVS_Lab_Product_Specification.md](WOLVS_Lab_Product_Specification.md) | Lab product source of truth |
 | [WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md) | Clean-slate / legacy-retirement decisions (D1–D11); these override preservation language anywhere else |
-| [WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md) | Component-level retirement map (superseded by the decisions where they differ) |
-| [WOLVSTREET_Long_Term_Ecosystem_Vision.md](WOLVSTREET_Long_Term_Ecosystem_Vision.md) | Long-term strategic / R&D context only. **Non-normative:** creates no scope or requirement and never overrides the documents above |
+| [WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](archive/WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md) | Component-level retirement map (superseded by the decisions where they differ) |
+| [WOLVSTREET_Long_Term_Ecosystem_Vision.md](archive/WOLVSTREET_Long_Term_Ecosystem_Vision.md) | **Superseded** by the foundational set (2026-09-30); historical record only |
 | `WOLVSTREET_Phase2_Engineering_State.md` (this document) | Current engineering checkpoint and status |
 | Technical notes (`identity-and-authentication.md`, `identity-product-participant-boundary.md`, `authorization-boundaries.md`, `database-provisioning.md`, …) | How the completed foundation is implemented |
 | Git history | Implementation history |
