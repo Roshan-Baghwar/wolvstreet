@@ -32,7 +32,7 @@ const header = html => html.match(/<header class="ws-header">([\s\S]*?)<\/header
 
 test('the header is one tier: WOLVSTREET | Academy Lab Floor Mind | Desk About | Access', () => {
   const markup = header(render('/'))
-  assert.equal(text(markup), 'WOLVSTREET Academy Lab Floor Mind Desk About Access → Menu')
+  assert.equal(text(markup), 'WOLVSTREET Academy Lab Floor Mind Desk About Access Menu')
   assert.match(markup, /<nav id="ws-navigation" class="ws-nav" aria-label="Primary">/)
   assert.match(markup, /<li class="ws-nav-group-start"><a[^>]*href="\/desk"/, 'Desk starts the organisation group')
   assert.match(markup, /<button type="button" class="ws-menu-button" aria-expanded="false" aria-controls="ws-navigation">Menu<\/button>/)
@@ -43,7 +43,7 @@ test('the current route is marked in the navigation', () => {
   const markup = header(render('/academy'))
   assert.equal(markup.match(/aria-current="page"/g)?.length, 1)
   assert.match(markup, /aria-current="page"[^>]*href="\/academy"|href="\/academy"[^>]*aria-current="page"/)
-  assert.match(header(render('/access')), /class="ws-access active" href="\/access" aria-current="page"|aria-current="page" class="ws-access active"/)
+  assert.match(header(render('/access')), /class="ws-button ws-access active" href="\/access" aria-current="page"|aria-current="page" class="ws-button ws-access active"/)
 })
 
 test('home opens with the wordmark, continues the definition from the S, and leads into the page', () => {

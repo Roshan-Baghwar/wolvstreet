@@ -89,7 +89,7 @@ test('interaction state is blue, and never depends on hover alone', async () => 
   const [header, overview, actions] = await Promise.all(['components/navigation/SiteHeader.css', 'components/home/EcosystemSection.css', 'components/actions/actions.css']
     .map(path => readFile(new URL(path, src), 'utf8')))
   assert.match(header, /\.ws-nav a:hover, \.ws-nav a\[aria-current='page'\] \{ color: var\(--ws-blue\); \}/)
-  assert.match(header, /\.ws-access > span \{ border-bottom: 2px solid var\(--ws-blue\);/)
+  assert.match(header, /\.ws-access\[aria-current='page'\] \{ background: var\(--ws-blue\); \}/, 'Access is the C3 button; current is blue')
   assert.match(overview, /\.ws-structure-cell:hover \.ws-structure-name \{ color: var\(--ws-blue\); \}/)
   assert.match(overview, /\.ws-structure-name a:focus-visible::after \{ outline: 2px solid var\(--ws-focus\);/, 'the whole cell shows focus')
   assert.match(actions, /\.ws-button:hover \{ background: var\(--ws-blue\); \}/)
