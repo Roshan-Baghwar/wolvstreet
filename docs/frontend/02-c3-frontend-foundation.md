@@ -19,7 +19,7 @@ This note records what was recovered, what was deliberately changed and why, and
   - The opening is the wordmark, then the definition starting at the S, then the button.
   - The organisation overview has five columns under the letter pairs WO·LV·ST·RE·ET. Desk is the ink plane.
   - Environment planes set the name wide beside its line and a facts table.
-- **Header.** One quiet tier: mark · Academy Lab Floor Mind · Desk About · [Access]. Access is the C3 button at the header's 44px height: ink, ultramarine on hover and on the Access page. Under 900px the navigation folds behind Menu.
+- **Header.** One quiet tier: mark · Academy Lab Floor Mind · Desk About · [Access]. Access is the C3 button at the header's 44px height: ink, ultramarine on hover and on the Access page. Under 900px the navigation folds behind Menu; opened, it is a second row beneath the mark, Access and Menu, which do not move.
 - **Buttons and links.**
   - Buttons are solid ink rectangles that turn ultramarine on hover. On ink they are ultramarine and invert on hover.
   - Text links are condensed caps over a 2px ultramarine rule.
