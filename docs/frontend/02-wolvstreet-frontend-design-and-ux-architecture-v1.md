@@ -1,10 +1,26 @@
 # WOLVSTREET — Frontend Design & UX Architecture v1
 
+> **Precedence (2026-09-30). The [C3 frontend foundation](02-c3-frontend-foundation.md)
+> is canonical and overrides this document.** Superseded here, and not to be
+> implemented: the visual language (§3.2, §8 — the dark theme, Inter / DM Sans /
+> monospace typography and colour philosophy), design-system foundations and
+> light/dark (§17.1, §17.4), and any description of the pre-C3 site as current
+> (§2). Header specifics defer to C3 (mark · Academy Lab Floor Mind · Desk
+> About · Access). Still valid as design direction, subordinate to C3 and
+> [Product Architecture v2.1](../WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md):
+> design principles, information architecture, navigation structure,
+> authentication UX, product entry patterns, the authenticated-experience model,
+> and the motion, performance, responsive and accessibility principles. "v1"
+> in this title is this document's version, not the retired legacy
+> architecture. The [v0.1 draft](../archive/frontend/01-public-frontend-architecture-v0.1.md)
+> this document refers to throughout is **retired** (archived); references to
+> it, to the legacy site and to legacy public copy (§2) are historical.
+
 **Status:** Design / UX research and architecture document, v1. **Authoritative for frontend design direction** once reviewed. It is **not** an implementation plan, not a product specification, and not approved for build.
 **Date:** 29 September 2026
-**Derives from:** [WOLVSTREET_Product_Architecture_v2.md](../WOLVSTREET_Product_Architecture_v2.md) (product source of truth, especially §2, §30, §38–§41, §48–§50, §53), [WOLVS_Academy_Product_Specification.md](../WOLVS_Academy_Product_Specification.md), [WOLVS_Lab_Product_Specification.md](../WOLVS_Lab_Product_Specification.md), [identity-and-authentication.md](../identity-and-authentication.md), [identity-product-participant-boundary.md](../identity-product-participant-boundary.md), [authorization-boundaries.md](../authorization-boundaries.md)
-**Context only (non-normative):** [WOLVSTREET_Long_Term_Ecosystem_Vision.md](../WOLVSTREET_Long_Term_Ecosystem_Vision.md)
-**Relationship to v0.1:** see §3.3. In short, this document **supersedes** [01-public-frontend-architecture-v0.1.md](01-public-frontend-architecture-v0.1.md) on visual direction, information architecture, navigation and authentication UX. v0.1 **remains** the working reference for technical frontend architecture (rendering strategy, bundle splitting, token implementation, motion technique ladder, performance measurement framework) wherever this document does not contradict it.
+**Derives from:** [WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md](../WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md) (product source of truth, especially §2, §30, §38–§41, §48–§50, §53), [WOLVS_Academy_Product_Specification.md](../WOLVS_Academy_Product_Specification.md), [WOLVS_Lab_Product_Specification.md](../WOLVS_Lab_Product_Specification.md), [identity-and-authentication.md](../identity-and-authentication.md), [identity-product-participant-boundary.md](../identity-product-participant-boundary.md), [authorization-boundaries.md](../authorization-boundaries.md)
+**Context only (non-normative):** [WOLVSTREET_Long_Term_Ecosystem_Vision.md](../archive/WOLVSTREET_Long_Term_Ecosystem_Vision.md)
+**Relationship to v0.1:** see §3.3. In short, this document **supersedes** [01-public-frontend-architecture-v0.1.md](../archive/frontend/01-public-frontend-architecture-v0.1.md) on visual direction, information architecture, navigation and authentication UX. v0.1 **remains** the working reference for technical frontend architecture (rendering strategy, bundle splitting, token implementation, motion technique ladder, performance measurement framework) wherever this document does not contradict it.
 **Baseline inspected:** `dev` at `19c5edc` (after Phase 3 Task 09, public account acquisition)
 
 > Nothing in this document changes application behaviour, routes, APIs,
@@ -58,7 +74,7 @@ Identifiers are stable: design principles `DP-nn`, decisions `DD-nn`, open quest
 
 **In scope:** the public WOLVSTREET website; the transitions from public pages into product flows (event registration, Lab application, Floor access, Mind booking); the authentication experience; the conceptual shape of authenticated environments and the WOLVSTREET-level account layer; the design language shared by all of them.
 
-**Out of scope:** implementation; component code; route or API design; the admin console's internal design (governed by [admin-ui-design-system.md](../admin-ui-design-system.md)); public copy approval (requires product and legal review, Lab LOQ-28, Academy §17); the Portal's domain or URL (v2 §48.1 `[open]`); Layer 3/4 capabilities.
+**Out of scope:** implementation; component code; route or API design; the admin console's internal design (governed by [admin-ui-design-system.md](../archive/admin-ui-design-system.md)); public copy approval (requires product and legal review, Lab LOQ-28, Academy §17); the Portal's domain or URL (v2 §48.1 `[open]`); Layer 3/4 capabilities.
 
 **Current state of the frontend** `[confirmed]` (verified at `19c5edc`):
 

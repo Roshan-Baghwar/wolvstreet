@@ -1,7 +1,7 @@
 # Authorization Boundaries
 
 Technical note for Phase 2 Task 04. Product intent lives in
-[WOLVSTREET_Product_Architecture_v2.md](WOLVSTREET_Product_Architecture_v2.md).
+[WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md](WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md).
 Identity and sign-in are described in
 [identity-and-authentication.md](identity-and-authentication.md), and the
 identity ↔ product participant rule in
@@ -148,6 +148,10 @@ way round. Tests
 `test_identity_layer_does_not_reference_product_participation`) enforce this.
 
 ## Route audit (Task 04, historical)
+
+> Historical snapshot of the retired legacy backend. The admin-console and
+> public legacy routes below were removed in the Task 10 clean-slate reset and
+> are not part of the v2 backend.
 
 All 124 mounted routes were enumerated from the application at the time:
 

@@ -1,6 +1,6 @@
 # WOLVSTREET
 
-WOLVSTREET is a trader-development ecosystem. Its public products are WOLVS Academy, a structured three-month programme, and WOLVS Floor, a planned guided-trading environment.
+WOLVSTREET is a founder-led project building toward a financial technology, research and proprietary trading institution. Its public products are WOLVS Academy (free education), WOLVS Lab (a premium development, practice and research environment), WOLVS Floor (a planned in-person environment) and WOLVS Mind (planned trader psychology and wellbeing). WOLVSTREET Desk (proprietary quantitative research and trading) and WOLVS Intelligence are internal and not implemented. See the [Vision](docs/WOLVSTREET_VISION.md).
 
 The `frontend/` application is the WOLVSTREET website, rebuilt on the C3 visual foundation. Start it normally and open **http://localhost:5174/**. No separate static website or second frontend server is needed.
 
@@ -15,9 +15,21 @@ infra/          Local PostgreSQL compose configuration
 docs/           Architecture, operations, and verification reports
 ```
 
-The architecture remains a modular monolith: one shared backend and identity system. See [architecture](docs/architecture/README.md) and [target architecture](docs/architecture/target-architecture.md). Future application boundaries do not change the current two-server development workflow.
+The architecture remains a modular monolith: one shared backend and identity system. Future application boundaries do not change the current two-server development workflow.
 
-Current product and engineering truth lives in [Product Architecture v2](docs/WOLVSTREET_Product_Architecture_v2.md) and the [Phase 2 engineering state](docs/WOLVSTREET_Phase2_Engineering_State.md). Longer-term strategic and R&D thinking is kept separately in the non-normative [long-term ecosystem vision](docs/WOLVSTREET_Long_Term_Ecosystem_Vision.md).
+## Documentation
+
+The foundational source of truth, from highest to lowest:
+
+- [Vision](docs/WOLVSTREET_VISION.md) — why WOLVSTREET exists
+- [Architecture](docs/WOLVSTREET_ARCHITECTURE.md) — what WOLVSTREET is: layers, divisions, flows, boundaries
+- [Product Architecture v2](docs/WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md) — the products, journeys and current implementation state
+- [Global Strategy](docs/strategy/WOLVSTREET_GLOBAL_STRATEGY.md) and [Long-Term Roadmap](docs/strategy/WOLVSTREET_LONG_TERM_ROADMAP.md)
+- [Desk Vision](docs/desk/WOLVSTREET_DESK_VISION.md) and [Intelligence Vision](docs/intelligence/WOLVS_INTELLIGENCE_VISION.md)
+
+**Canonical implementation:** WOLVSTREET's current implementation is based on the v2 backend and the C3 frontend foundation. Legacy v1 architecture is historical and superseded. New engineering work must not derive requirements from retired v1 architecture unless a specific historical reference is required. Retired documents are in [docs/archive/](docs/archive/README.md) and are not a source of truth.
+
+Foundational direction creates no implementation scope by itself. Engineering follows Product Architecture v2, the [Academy](docs/WOLVS_Academy_Product_Specification.md) and [Lab](docs/WOLVS_Lab_Product_Specification.md) specifications, and the [Phase 2 engineering state](docs/WOLVSTREET_Phase2_Engineering_State.md).
 
 ## Development
 
@@ -73,6 +85,6 @@ npm run build
 
 Production builds require the real HTTPS `VITE_API_BASE_URL`. CI uses an explicitly non-live HTTPS fixture for compilation; it is not a release configuration. See [frontend instructions](frontend/README.md) for details.
 
-No frontend hosting platform is configured in this repository. A future host must serve `frontend/dist`, serve existing assets normally, and fall back to `index.html` for unmatched frontend navigation paths, such as `/academy` or `/desk`. Keep API routing and API error responses outside this fallback. Confirm backend CORS for the actual website origin. See [production readiness](docs/academy-v1-production-readiness.md).
+No frontend hosting platform is configured in this repository. A future host must serve `frontend/dist`, serve existing assets normally, and fall back to `index.html` for unmatched frontend navigation paths, such as `/academy` or `/desk`. Keep API routing and API error responses outside this fallback. Confirm backend CORS for the actual website origin.
 
-The superseded static HTML site has been removed. [The unification and motion report](docs/public-frontend-refinement.md) records the audit, preserved context, and verification.
+The superseded static HTML site and the legacy frontend have been removed.

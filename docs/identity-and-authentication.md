@@ -1,7 +1,7 @@
 # Identity and Authentication
 
 Technical note for Phase 2 Task 02. Product intent lives in
-[WOLVSTREET_Product_Architecture_v2.md](WOLVSTREET_Product_Architecture_v2.md);
+[WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md](WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md);
 this document only describes how identity is implemented.
 
 ## Rule

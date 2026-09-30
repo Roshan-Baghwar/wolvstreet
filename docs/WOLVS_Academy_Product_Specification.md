@@ -1,11 +1,11 @@
 # WOLVS Academy — Product Specification (V1)
 
 **Status:** Product/domain specification — Phase 2, Task 05
-**Derives from:** [WOLVSTREET_Product_Architecture_v2.md](WOLVSTREET_Product_Architecture_v2.md) (source of truth, v2.0)
+**Derives from:** [WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md](WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md) (source of truth, v2.1)
 **Related:** [identity-and-authentication.md](identity-and-authentication.md),
 [identity-product-participant-boundary.md](identity-product-participant-boundary.md),
 [authorization-boundaries.md](authorization-boundaries.md),
-[product-write-path-policy.md](product-write-path-policy.md)
+[product-write-path-policy.md](archive/product-write-path-policy.md)
 **Baseline inspected:** `dev` at `54117bf` (after Phase 2 Tasks 01–04)
 
 > This is a specification, not an implementation. It defines what WOLVS Academy
@@ -13,6 +13,15 @@
 > and how the existing codebase maps onto it. Database design, API contracts and
 > the legacy migration strategy are separate follow-up tasks (§27–§28). Nothing
 > in this document changes production behaviour.
+
+> **Canonical boundary (2026-09-30).** This specification derives from Product
+> Architecture **v2.1**. The current implementation is the v2 backend and the
+> C3 frontend foundation. "V1" here means the first release scope of this v2
+> product, not the retired legacy architecture. Sections that map legacy code
+> or legacy frontend files (KEEP / REPLACE / RETIRE tables, conflict lists)
+> are historical: that code and frontend have been removed, and links to
+> legacy documents point into [docs/archive/](archive/README.md), which is not
+> a source of truth.
 
 > **Clean-slate amendment (Phase 2, Task 09).** WOLVSTREET is pre-production and
 > V2 is authoritative. Per
@@ -977,7 +986,7 @@ cross-event reporting is not yet implemented. **[repo, Phase 3 Task 08]**
 ### 18.8 Admin UI reuse
 
 The existing admin shell, layout, sidebar, design system
-([admin-ui-design-system.md](admin-ui-design-system.md)), auth context and
+([admin-ui-design-system.md](archive/admin-ui-design-system.md)), auth context and
 API client are reused. The existing Cohorts / Sessions / Attendance /
 Enrollments / Students pages serve the legacy model and are classified in §23.
 
@@ -1223,7 +1232,7 @@ This task does not edit those documents (scope); updates are listed as follow-up
 > for the legacy Academy model. Components previously marked DEPRECATE are now
 > **RETIRE**: they are removed completely in the clean-slate implementation.
 > Git history is the only historical record. The component-level retirement map
-> is [WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md).
+> is [WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](archive/WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md).
 
 Definitions:
 
