@@ -1,0 +1,17 @@
+/* A linked row: the whole row is the title link's target, as in the
+   organisation overview. The title stays the link's name. */
+.ws-event-linked { position: relative; }
+.ws-event-title { font-weight: 700; font-size: clamp(1.15rem, 1rem + .45vw, 1.45rem); line-height: 1.15; letter-spacing: -.025em; font-stretch: var(--ws-width-heading); overflow-wrap: anywhere; }
+.ws-event-title a { text-decoration: none; }
+.ws-event-title a::after { content: ''; position: absolute; inset: 0; }
+.ws-event-title a:focus-visible { outline: none; }
+.ws-event-title a:focus-visible::after { outline: 2px solid var(--ws-focus); outline-offset: 2px; }
+.ws-event-linked:hover .ws-event-title { color: var(--ws-blue); }
+.ws-event-linked:hover .ws-event-title a { text-decoration: underline; text-decoration-color: var(--ws-blue); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+
+/* Between the split's two columns and its single column the listing is
+   narrow; the time block moves under the title so titles keep their measure. */
+@media (min-width: 1001px) and (max-width: 1200px) {
+  .ws-event-linked { grid-template-columns: 5.5rem minmax(0, 1fr); }
+  .ws-event-linked .ws-event-when { grid-column: 2; }
+}

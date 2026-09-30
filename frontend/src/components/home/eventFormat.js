@@ -16,7 +16,7 @@ const DELIVERY = { online: 'Online', physical: 'In person', hybrid: 'Online and 
 export const eventTypeLabel = type => EVENT_TYPES[type] || 'Academy event'
 export const deliveryLabel = mode => DELIVERY[mode] || ''
 
-function zoneOf(timezone) {
+export function zoneOf(timezone) {
   try {
     new Intl.DateTimeFormat('en-GB', { timeZone: timezone })
     return timezone
@@ -25,7 +25,7 @@ function zoneOf(timezone) {
   }
 }
 
-function parts(date, timeZone) {
+export function parts(date, timeZone) {
   const values = {}
   const format = new Intl.DateTimeFormat('en-GB', {
     timeZone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',

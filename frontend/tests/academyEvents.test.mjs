@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { listPublicEvents, parseInstant, upcomingEvents } from '../src/api/academy.js'
+import { getPublicEvent, listPublicEvents, parseInstant, upcomingEvents } from '../src/api/academy.js'
+import { instantLabel, paragraphs, registrationState, timezoneLabel } from '../src/components/academy/eventDetail.js'
 import { availabilityLabel, deliveryLabel, eventTypeLabel, eventWhen } from '../src/components/home/eventFormat.js'
 
 // Shaped like the backend's PublicEventSummary (app/schemas/academy.py).
@@ -74,4 +75,48 @@ test('event types and delivery use the Academy vocabulary', () => {
   assert.deepEqual(['open_session', 'workshop', 'weekend_bootcamp', 'intensive_bootcamp', 'other_programme', 'unknown'].map(eventTypeLabel),
     ['Open session', 'Workshop', 'Weekend bootcamp', 'Intensive bootcamp', 'Academy event', 'Academy event'])
   assert.deepEqual(['online', 'physical', 'hybrid'].map(deliveryLabel), ['Online', 'In person', 'Online and in person'])
+})
+
+test('one event is read by slug from the public Academy API', async () => {
+  let seen
+  globalThis.fetch = async url => { seen = url; return Response.json({ id: 'e1' }) }
+  assert.deepEqual(await getPublicEvent('risk fundamentals/2'), { id: 'e1' })
+  assert.equal(seen, 'http://localhost:8000/api/v1/academy/events/risk%20fundamentals%2F2')
+  globalThis.fetch = async () => Response.json({ detail: { code: 'academy_event_not_found', message: 'Academy event not found.' } }, { status: 404 })
+  await assert.rejects(getPublicEvent('missing'), { name: 'ApiError', status: 404, message: 'Academy event not found.' })
+})
+
+test('the event page names the zone and its offset at the event, never the visitor’s clock', () => {
+  assert.equal(timezoneLabel('Asia/Kolkata', new Date('2026-10-10T13:00:00Z')), 'Asia/Kolkata · GMT+5:30')
+  assert.equal(timezoneLabel('Europe/London', new Date('2026-07-01T12:00:00Z')), 'Europe/London · BST')
+  assert.equal(timezoneLabel('Europe/London', new Date('2026-12-01T12:00:00Z')), 'Europe/London · GMT')
+  assert.equal(timezoneLabel('America/New_York', new Date('2026-12-01T12:00:00Z')), 'America/New York · GMT-5')
+  assert.equal(timezoneLabel('UTC'), 'UTC')
+  assert.equal(timezoneLabel('Not/AZone'), 'UTC', 'an unknown zone falls back to UTC, still named')
+  assert.equal(instantLabel('2026-10-05T04:00:00', 'Asia/Kolkata'), 'Mon 5 Oct 2026, 09:30 GMT+5:30')
+  assert.equal(instantLabel(null, 'Asia/Kolkata'), '')
+})
+
+test('registration state comes only from status, registration_open and capacity_state', () => {
+  const now = new Date('2026-10-01T00:00:00Z')
+  const state = overrides => registrationState(event(overrides), { now })
+  assert.deepEqual(state(), { kind: 'open', label: 'Places available', note: 'Registration is free.', action: 'Register' })
+  assert.equal(state({ capacity_state: 'unlimited' }).action, 'Register')
+  assert.deepEqual([state({ capacity_state: 'waitlist' }).label, state({ capacity_state: 'waitlist' }).action], ['Full — waitlist open', 'Join waitlist'])
+  assert.deepEqual([state({ capacity_state: 'full' }).label, state({ capacity_state: 'full' }).action], ['Full', undefined])
+  const early = state({ registration_open: false, registration_opens_at: '2026-10-05T04:00:00' })
+  assert.deepEqual([early.kind, early.note, early.action], ['upcoming', 'Registration opens Mon 5 Oct 2026, 09:30 GMT+5:30.', undefined])
+  assert.deepEqual([state({ registration_open: false }).kind, state({ registration_open: false }).action], ['closed', undefined])
+  assert.deepEqual(state({ status: 'cancelled', cancellation_reason: 'Speaker unavailable.' }), { kind: 'cancelled', label: 'Cancelled', note: 'Speaker unavailable.' })
+  assert.equal(state({ status: 'cancelled' }).note, 'This event has been cancelled.')
+  assert.equal(state({ status: 'completed' }).kind, 'past')
+  assert.equal(state({ starts_at: '2026-09-20T10:00:00', ends_at: '2026-09-20T11:00:00' }).kind, 'past', 'an ended event cannot be registered for')
+  for (const overrides of [{}, { capacity_state: 'waitlist' }]) {
+    assert.doesNotMatch(JSON.stringify(state(overrides)), /\d+ (places|seats|left)|hurry|only/i, 'never a count or pressure')
+  }
+})
+
+test('descriptions keep their paragraphs', () => {
+  assert.deepEqual(paragraphs('One.\n\nTwo,\nstill two.\n \n\nThree.'), ['One.', 'Two,\nstill two.', 'Three.'])
+  assert.deepEqual(paragraphs(null), [])
 })

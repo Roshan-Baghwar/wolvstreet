@@ -11,25 +11,29 @@ src/
   main.jsx               entry: foundation styles, then the app
   app/App.jsx            route table
   layouts/SiteLayout     skip link, header, main, footer; wordmark grid variables; reveals
-  pages/                 Home, EnvironmentPage (one per environment), About, Access, NotFound
+  pages/                 Home, Academy, AcademyEvent, EnvironmentPage (Lab, Floor, Mind, Desk), About, Access, NotFound
   components/
     brand/               Wordmark and its measured letter geometry
     navigation/          SiteHeader, SiteFooter
     actions/             ButtonLink, TextLink
     home/                homepage sections: opening, structure (WO·LV·ST·RE·ET), Academy open door, principles, Desk
+    academy/             the linked Academy calendar and the event page's date and registration-state rules
     page/                PageIntro, Facts (the C3 environment plane)
   content/site.js        navigation, environments and working copy
   content/home.js        homepage working copy
-  hooks/                 useReveal, useDocumentTitle, useUpcomingEvents
+  content/academy.js     Academy working copy
+  hooks/                 useReveal, useDocumentTitle, useUpcomingEvents, usePublicEvent
   styles/                fonts, tokens, base, motion
   api/client.js          the single backend seam (VITE_API_BASE_URL)
-  api/academy.js         public Academy events (GET /academy/events)
-tests/                   node:test: SSR rendering, foundation rules, API client, Academy events
+  api/academy.js         public Academy events (GET /academy/events, GET /academy/events/{slug})
+tests/                   node:test: SSR rendering, foundation rules, API client, Academy events and pages
 ```
 
 ## Routes
 
-`/`, `/academy`, `/lab`, `/floor`, `/mind`, `/desk`, `/about`, `/access`; any other path renders Not found. Environment pages are generated from `content/site.js`.
+`/`, `/academy`, `/academy/events/:slug`, `/lab`, `/floor`, `/mind`, `/desk`, `/about`, `/access`; any other path renders Not found. Lab, Floor, Mind and Desk are environment planes generated from `content/site.js`; Academy has its own pages.
+
+The Academy pages read only the public Academy API and show only fields of its public schemas. Event times are stated in the event's (or session's) own timezone, always named. Registering needs participant sign-in, which does not exist yet: the event page's Register / Join waitlist action leads to `/access` and says so.
 
 ## Local development
 
