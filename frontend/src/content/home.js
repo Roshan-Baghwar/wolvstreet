@@ -50,7 +50,7 @@ export const DESK = {
   title: 'How WOLVSTREET operates.',
   principle: 'Capital is sacred. Rules come before emotions.',
   body: [
-    'WOLVSTREET Desk is WOLVSTREET’s internal proprietary research and systematic trading operation. It is intended to use only WOLVSTREET’s own capital.',
+    'WOLVSTREET Desk is intended as WOLVSTREET’s internal proprietary research and systematic trading operation. It is intended to use only WOLVSTREET’s own capital.',
     'Desk is not a product. It has no customers, accepts no external capital, and offers no accounts, signals or allocations. Its strategies, positions and views are never shared with anyone who takes part in Academy, Lab, Floor or Mind.',
   ],
   facts: [['Nature', 'Internal proprietary operation'], ['Capital', 'WOLVSTREET’s own only'], ['Offered to the public', 'No'], ['Status', 'Planned · research standards and risk controls come before any capital']],
