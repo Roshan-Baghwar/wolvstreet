@@ -1,0 +1,20 @@
+/* A programme listing: dated rows between rules, not cards. */
+.ws-events-title { margin-bottom: 14px; font-size: 12px; font-weight: 700; line-height: 1.3; letter-spacing: .04em; text-transform: uppercase; font-stretch: var(--ws-width-information); }
+.ws-events { min-height: 7rem; border-top: 2px solid var(--ws-ink); } /* reserves the row while loading */
+.ws-events-message { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; padding: 22px 0; border-bottom: 1px solid var(--ws-rule); font-size: 16px; line-height: 1.5; }
+.ws-events-message > p { max-width: 40ch; }
+
+.ws-event { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) minmax(0, 14rem); gap: 8px 24px; padding: 20px 0 22px; border-bottom: 1px solid var(--ws-rule); }
+.ws-event-day { display: flex; flex-direction: column; gap: 8px; }
+.ws-event-num { font-size: 2.6rem; font-weight: 800; line-height: .8; letter-spacing: -.02em; font-stretch: var(--ws-width-institution); font-variant-numeric: tabular-nums; }
+.ws-event-main { display: flex; flex-direction: column; gap: 6px; }
+.ws-event-main h4 { font-weight: 700; font-size: clamp(1.15rem, 1rem + .45vw, 1.45rem); line-height: 1.15; letter-spacing: -.025em; font-stretch: var(--ws-width-heading); }
+.ws-event-summary { max-width: 52ch; font-size: 15px; line-height: 1.5; color: var(--ws-ink-2); }
+.ws-event-when { display: flex; flex-direction: column; gap: 4px; font-size: 15px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.ws-event-when dd.ws-info { margin-top: 6px; color: var(--ws-ink); }
+
+@media (max-width: 720px) {
+  .ws-event { grid-template-columns: 4.25rem minmax(0, 1fr); }
+  .ws-event-num { font-size: 2.1rem; }
+  .ws-event-when { grid-column: 2; }
+}

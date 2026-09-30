@@ -15,6 +15,13 @@ export const PRIMARY_NAVIGATION = [
 // Quiet single entry point. There is no global Sign Up or Log In.
 export const ACCESS = { to: '/access', label: 'Access' }
 
+// The footer repeats the same structure; there are no legal pages yet, so none are linked.
+export const FOOTER_NAVIGATION = [
+  { id: 'participation', label: 'Participation', links: PRIMARY_NAVIGATION[0].links },
+  { id: 'organisation', label: 'Organisation', links: PRIMARY_NAVIGATION[1].links },
+  { id: 'participants', label: 'Participants', links: [[ACCESS.to, ACCESS.label]] },
+]
+
 // One institution, five environments. `pair` is the letter pair of the
 // wordmark each environment sits under: WO · LV · ST · RE · ET.
 export const ENVIRONMENTS = Object.freeze([
@@ -24,7 +31,7 @@ export const ENVIRONMENTS = Object.freeze([
     facts: [['Format', 'Open sessions, workshops, bootcamps'], ['Access', 'Free · browse without an account'], ['Delivery', 'Digital-first']],
   },
   {
-    id: 'lab', pair: 'LV', name: 'Lab', verb: 'Develop', status: 'Enquiries',
+    id: 'lab', pair: 'LV', name: 'Lab', verb: 'Develop', status: 'In development',
     line: 'Structured, measured development of professional capability.',
     facts: [['Method', 'Learn · Practise · Apply · Review · Demonstrate'], ['Measures', 'Development, not consumption'], ['Admission', 'By enquiry']],
   },
