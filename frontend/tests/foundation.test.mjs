@@ -74,6 +74,16 @@ test('Archivo is self-hosted and width carries hierarchy', async () => {
   assert.deepEqual(Object.keys(dependencies).sort(), ['@fontsource-variable/archivo', 'react', 'react-dom', 'react-router-dom'])
 })
 
+test('under 900px the open menu is a second header row, so the top row never reflows', async () => {
+  const header = await readFile(new URL('components/navigation/SiteHeader.css', src), 'utf8')
+  const mobile = header.match(/@media \(max-width: 900px\) \{([\s\S]*?)\n\}/)[1]
+  assert.match(mobile, /\.ws-header \{ display: grid; grid-template-columns: minmax\(0, 1fr\) auto 3rem; grid-template-rows: 64px;/)
+  for (const [item, area] of [['mark', '1 / 1'], ['access', '1 / 2'], ['menu-button', '1 / 3'], ['nav', '2 / 1 / 3 / -1']]) {
+    assert.match(mobile, new RegExp(`\\.ws-${item} \\{[^}]*grid-area: ${area};`), item)
+  }
+  assert.doesNotMatch(header, /flex-wrap|order: 3|flex-basis: 100%/, 'the navigation never joins the top row')
+})
+
 test('motion is one-time and yields to reduced motion', async () => {
   const [motion, hook] = await Promise.all([
     readFile(new URL('styles/motion.css', src), 'utf8'),
