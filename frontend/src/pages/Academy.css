@@ -1,0 +1,11 @@
+/* The Academy overview reuses the homepage rhythm (Home.css) and the
+   numbered ledger (PrinciplesSection.css); these are only its differences. */
+.ws-academy-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; margin-top: 28px; }
+
+.ws-academy-subtitle { margin-bottom: 14px; font-size: 12px; font-weight: 700; line-height: 1.3; letter-spacing: .04em; text-transform: uppercase; font-stretch: var(--ws-width-information); }
+.ws-principles h4 { font-weight: 700; font-size: clamp(1.1rem, .95rem + .45vw, 1.4rem); line-height: 1.15; letter-spacing: -.025em; font-stretch: var(--ws-width-heading); }
+.ws-academy-boundary { max-width: 52ch; margin-top: 24px; font-size: 15px; line-height: 1.55; color: var(--ws-ink-2); }
+
+.ws-home-section .ws-academy-onward-label { font-size: 12px; font-weight: 600; line-height: 1.3; letter-spacing: .04em; font-stretch: var(--ws-width-information); }
+.ws-academy-onward { max-width: 34ch; font-weight: 500; font-size: clamp(1.1rem, .95rem + .5vw, 1.35rem); line-height: 1.35; letter-spacing: -.015em; }
+.ws-academy-onward + .ws-text-link { margin-top: 15px; }

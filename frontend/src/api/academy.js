@@ -6,6 +6,13 @@ export function listPublicEvents({ status = 'published', signal } = {}) {
   return apiRequest(`/academy/events?status=${encodeURIComponent(status)}`, { signal })
 }
 
+// One public event with its description and sessions. Draft and unknown
+// events are a 404 (academy_event_not_found); the response carries no join
+// details, attendee data or counts.
+export function getPublicEvent(slug, { signal } = {}) {
+  return apiRequest(`/academy/events/${encodeURIComponent(slug)}`, { signal })
+}
+
 // The backend serialises instants as naive UTC ("2026-10-10T13:00:00"), so an
 // instant without an offset is read as UTC, never as the visitor's local time.
 export function parseInstant(value) {
