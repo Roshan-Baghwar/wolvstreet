@@ -4,18 +4,19 @@
 
 .ws-nav ul { display: flex; gap: 26px; }
 .ws-nav .ws-nav-group-start { margin-left: 24px; }
-.ws-nav a, .ws-menu-button, .ws-access {
+.ws-nav a, .ws-menu-button {
   display: inline-flex; align-items: center; min-height: 44px;
   font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-stretch: var(--ws-width-information); text-decoration: none;
 }
 .ws-nav a, .ws-menu-button { color: var(--ws-ink-2); }
 .ws-nav a:hover, .ws-nav a[aria-current='page'] { color: var(--ws-blue); }
 
-.ws-access { font-weight: 700; }
-.ws-access > span { border-bottom: 2px solid var(--ws-blue); padding-bottom: 2px; }
-.ws-access:hover, .ws-access[aria-current='page'] { color: var(--ws-blue); }
+/* Access is the C3 button, sized to the header's 44px targets; its padding
+   narrows with the viewport so mark · Access · Menu fit down to 320px. */
+.ws-access { flex-shrink: 0; min-height: 44px; padding: 0 clamp(14px, 4vw, 20px); white-space: nowrap; }
+.ws-access[aria-current='page'] { background: var(--ws-blue); }
 
-.ws-menu-button { display: none; }
+.ws-menu-button { display: none; min-width: 44px; justify-content: flex-end; }
 
 @media (max-width: 900px) {
   .ws-header { flex-wrap: wrap; column-gap: 16px; }
@@ -28,5 +29,6 @@
   .ws-menu-button { display: inline-flex; }
 }
 @media (max-width: 720px) {
+  .ws-header { column-gap: clamp(14px, 5vw, 24px); }
   .ws-access { margin-left: auto; }
 }

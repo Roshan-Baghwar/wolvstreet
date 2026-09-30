@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { ACCESS, PRIMARY_NAVIGATION } from '../../content/site'
+import '../actions/actions.css'
 import './SiteHeader.css'
 
-// WOLVSTREET | Academy Lab Floor Mind | Desk About | Access — one quiet tier;
+// WOLVSTREET | Academy Lab Floor Mind | Desk About | [Access] — one quiet tier;
 // the name lives below. Under 900px the navigation folds behind Menu.
 export default function SiteHeader() {
   const [open, setOpen] = useState(false)
@@ -34,9 +35,7 @@ export default function SiteHeader() {
           )))}
         </ul>
       </nav>
-      <NavLink className="ws-access" to={ACCESS.to} onClick={close}>
-        <span>{ACCESS.label} <span aria-hidden="true">→</span></span>
-      </NavLink>
+      <NavLink className="ws-button ws-access" to={ACCESS.to} onClick={close}>{ACCESS.label}</NavLink>
       <button ref={button} type="button" className="ws-menu-button" aria-expanded={open} aria-controls="ws-navigation" onClick={() => setOpen(value => !value)}>
         {open ? 'Close' : 'Menu'}
       </button>

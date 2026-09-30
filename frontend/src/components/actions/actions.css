@@ -16,5 +16,5 @@
 .ws-text-link > span { border-bottom: 2px solid var(--ws-blue); padding-bottom: 2px; }
 .ws-text-link:hover { color: var(--ws-blue); }
 .ws-on-ink .ws-text-link > span { border-bottom-color: var(--ws-bone); }
-.ws-on-ink .ws-text-link:hover { color: var(--ws-blue-on-ink); }
-.ws-on-ink .ws-text-link:hover > span { border-bottom-color: var(--ws-blue-on-ink); }
+.ws-on-ink .ws-text-link:hover { color: var(--ws-bone); }
+.ws-on-ink .ws-text-link:hover > span { border-bottom-color: var(--ws-blue); }
