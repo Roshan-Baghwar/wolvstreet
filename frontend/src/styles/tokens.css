@@ -1,0 +1,44 @@
+/* C3 — WOLVSTREET Experimental. Values recovered from the approved C3 preview
+   (task/visual-dna-lab, f166d1a: prototype/visual-dna/c3.css).
+
+   Colour: bone and ink are the surfaces; ultramarine is the one hue and
+   marks interaction and state. No product colours.
+   Width is hierarchy: 125 institution · 118 headings · 100 voice ·
+   72 actions · 62 information. */
+:root {
+  --ws-bone: #eae8e2;
+  --ws-ink: #0c0c0e;
+  --ws-ink-2: #3d3e42;
+  --ws-muted: #65666a; /* C3 used #7a7b7f; darkened to 4.5:1 on bone for 12px labels */
+  --ws-rule: #bebbb3;
+  --ws-blue: #1e2bd6;
+  --ws-blue-deep: #0e1566;
+  --ws-on-blue: #f1f0eb;
+  --ws-blue-on-ink: #9aa2ff;
+
+  /* The ink plane (Desk, footer) */
+  --ws-ink-rule: #2e2e32;
+  --ws-ink-text: #b3b2ad;
+  --ws-ink-muted: #9d9c98;
+  --ws-ink-quiet: #8d8c88;
+
+  --ws-focus: var(--ws-blue);
+
+  --ws-font: 'Archivo Variable', 'Segoe UI', system-ui, sans-serif;
+  --ws-width-institution: 125%;
+  --ws-width-heading: 118%;
+  --ws-width-voice: 100%;
+  --ws-width-action: 72%;
+  --ws-width-information: 62%;
+
+  /* Content margins: fluid gutter, capped at a 1440px measure. */
+  --ws-pad: max(clamp(18px, 3.5vw, 56px), calc((100% - 1440px) / 2));
+
+  --ws-reveal-ease: cubic-bezier(.22, 1, .36, 1);
+}
+
+.ws-on-ink {
+  --ws-focus: var(--ws-blue-on-ink);
+  background: var(--ws-ink);
+  color: var(--ws-bone);
+}

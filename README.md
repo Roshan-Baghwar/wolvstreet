@@ -2,12 +2,12 @@
 
 WOLVSTREET is a trader-development ecosystem. Its public products are WOLVS Academy, a structured three-month programme, and WOLVS Floor, a planned guided-trading environment.
 
-The main `frontend/` application is the single public and admin entry point. Start it normally and open **http://localhost:5174/** to reach the WOLVSTREET homepage. No separate static website or second frontend server is needed.
+The `frontend/` application is the WOLVSTREET website, rebuilt on the C3 visual foundation. Start it normally and open **http://localhost:5174/**. No separate static website or second frontend server is needed.
 
 ## Current structure
 
 ```text
-frontend/       React + Vite: public website, login, admin console shell
+frontend/       React + Vite: the WOLVSTREET website (C3 foundation)
 backend/        Shared FastAPI service, models, migrations, tests
 apps/           Future application boundaries; not separate runnable frontends
 packages/       Future shared package boundaries
@@ -40,15 +40,11 @@ npm run dev
 
 **Browser — http://localhost:5174/**
 
-- `/` — WOLVSTREET homepage
-- `/academy` — Academy programme and enquiry
-- `/floor` — Floor preview and interest registration
-- `/about`, `/contact`, `/faq` — brand information, enquiries, and answers
-- `/terms-and-conditions`, `/privacy-policy`, `/refund-policy`, `/risk-disclosure` — legal drafts
-- `/login` — existing admin sign-in
-- `/admin` — protected admin console (a neutral shell until V2 Academy/Lab admin screens exist)
+- `/` — the C3 opening and the five environments
+- `/academy`, `/lab`, `/floor`, `/mind`, `/desk` — one foundation page per environment
+- `/about`, `/access` — foundation pages
 
-Public pages do not require authentication. Direct links and refreshes work through Vite's SPA fallback. The backend root at port 8000 is an API status response, not the website. Port 5174 is strict: Vite reports a port conflict rather than silently moving the app.
+The frontend was reset in September 2026: the previous public pages, login and admin console were removed and are rebuilt on the C3 foundation in later tasks (see [frontend/README.md](frontend/README.md)). Pages do not require authentication. Direct links and refreshes work through Vite's SPA fallback. The backend root at port 8000 is an API status response, not the website. Port 5174 is strict: Vite reports a port conflict rather than silently moving the app.
 
 ### First-time setup only
 
@@ -77,6 +73,6 @@ npm run build
 
 Production builds require the real HTTPS `VITE_API_BASE_URL`. CI uses an explicitly non-live HTTPS fixture for compilation; it is not a release configuration. See [frontend instructions](frontend/README.md) for details.
 
-No frontend hosting platform is configured in this repository. A future host must serve `frontend/dist`, serve existing assets normally, and fall back to `index.html` for unmatched frontend navigation paths, including `/academy`, `/floor`, `/login`, and `/admin/*`. Keep API routing and API error responses outside this fallback. Confirm backend CORS for the actual website origin. See [production readiness](docs/academy-v1-production-readiness.md).
+No frontend hosting platform is configured in this repository. A future host must serve `frontend/dist`, serve existing assets normally, and fall back to `index.html` for unmatched frontend navigation paths, such as `/academy` or `/desk`. Keep API routing and API error responses outside this fallback. Confirm backend CORS for the actual website origin. See [production readiness](docs/academy-v1-production-readiness.md).
 
 The superseded static HTML site has been removed. [The unification and motion report](docs/public-frontend-refinement.md) records the audit, preserved context, and verification.

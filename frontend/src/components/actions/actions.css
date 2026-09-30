@@ -1,0 +1,20 @@
+.ws-button {
+  display: inline-flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 24px;
+  background: var(--ws-ink); color: var(--ws-bone);
+  font-size: 14px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-stretch: var(--ws-width-action); text-decoration: none;
+}
+.ws-button:hover { background: var(--ws-blue); }
+.ws-button:active { background: var(--ws-blue-deep); }
+.ws-on-ink .ws-button { background: var(--ws-blue); color: var(--ws-on-blue); }
+.ws-on-ink .ws-button:hover { background: var(--ws-on-blue); color: var(--ws-blue); }
+
+/* The rule sits under the label; the link box keeps a 44px target. */
+.ws-text-link {
+  display: inline-flex; align-items: center; min-height: 44px;
+  font-size: 14px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-stretch: var(--ws-width-action); text-decoration: none;
+}
+.ws-text-link > span { border-bottom: 2px solid var(--ws-blue); padding-bottom: 2px; }
+.ws-text-link:hover { color: var(--ws-blue); }
+.ws-on-ink .ws-text-link > span { border-bottom-color: var(--ws-bone); }
+.ws-on-ink .ws-text-link:hover { color: var(--ws-blue-on-ink); }
+.ws-on-ink .ws-text-link:hover > span { border-bottom-color: var(--ws-blue-on-ink); }

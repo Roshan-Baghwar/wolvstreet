@@ -1,0 +1,11 @@
+/* One-time structural reveals: planes slide one column into place; the
+   wordmark rises through its rule. Content is visible without JavaScript and
+   under reduced motion; motion only enhances it (hooks/useReveal.js). */
+[data-reveal] { transition: opacity 700ms ease, transform 900ms var(--ws-reveal-ease); transition-delay: var(--d, 0ms); }
+.ws-motion [data-reveal]:not(.is-in) { opacity: 0; transform: translateX(4%); }
+.ws-motion .ws-band-type[data-reveal]:not(.is-in) { transform: translateY(18%); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  [data-reveal] { opacity: 1 !important; transform: none !important; }
+}
