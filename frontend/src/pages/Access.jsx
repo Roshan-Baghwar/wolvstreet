@@ -1,14 +1,22 @@
-import { ButtonLink } from '../components/actions/Actions'
+import { CurrentSection, EnvironmentAccessSection, InternalSection, ParticipantSection, PublicSection } from '../components/access/AccessSections'
 import PageIntro from '../components/page/PageIntro'
+import { INTRO } from '../content/access'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import './Home.css' // the shared section rhythm and split
 
-// The single quiet entry point for participants. Sign-in is a later task;
-// until then this states what exists rather than showing a form.
+// The Access boundary (UX specification §12, product architecture §48.1): how
+// access works today. It explains public, participant and internal access and
+// shows no form; participant sign-in is a later task.
 export default function Access() {
   useDocumentTitle('Access')
   return (
-    <PageIntro label="Participants" title="Access" status="Not yet open" line="Participant access opens with the environments. The Academy can be explored without an account.">
-      <ButtonLink to="/academy">Explore the Academy</ButtonLink>
-    </PageIntro>
+    <>
+      <PageIntro label={INTRO.label} title={INTRO.title} status={INTRO.status} line={INTRO.line} />
+      <PublicSection />
+      <ParticipantSection />
+      <EnvironmentAccessSection />
+      <InternalSection />
+      <CurrentSection />
+    </>
   )
 }
