@@ -2,12 +2,13 @@ import { TextLink } from '../actions/Actions'
 import { Facts } from '../page/PageIntro'
 import { ACADEMY_DOOR as COPY } from '../../content/home'
 import { useUpcomingEvents } from '../../hooks/useUpcomingEvents'
-import { availabilityLabel, deliveryLabel, eventTypeLabel, eventWhen } from './eventFormat'
+import { EventRow } from '../academy/EventList'
 import './AcademyOpenDoor.css'
 
 // Academy as the low-commitment way in, with real upcoming events from the
 // public Academy API. The static half renders at once; the listing is an
-// island that settles into events, a calm empty state or an error.
+// island that settles into events, a calm empty state or an error. Each event
+// is the Academy calendar's linked row, leading to its event page.
 export default function AcademyOpenDoor() {
   const state = useUpcomingEvents(3)
   return (
@@ -45,32 +46,9 @@ export function EventListing({ status, events = [], retry }) {
       )}
       {status === 'ready' && events.length > 0 && (
         <ol className="ws-events-list" aria-labelledby="academy-events-title">
-          {events.map(event => <EventRow key={event.id} event={event} />)}
+          {events.map(event => <EventRow key={event.id} event={event} heading="h4" />)}
         </ol>
       )}
     </div>
-  )
-}
-
-function EventRow({ event }) {
-  const when = eventWhen(event)
-  const kind = [eventTypeLabel(event.event_type), deliveryLabel(event.delivery_mode)].filter(Boolean).join(' · ')
-  return (
-    <li className="ws-event">
-      <p className="ws-event-day" aria-hidden="true">
-        <span className="ws-event-num">{when.day}</span>
-        <span className="ws-info">{when.month} · {when.weekday}</span>
-      </p>
-      <div className="ws-event-main">
-        <p className="ws-info">{kind}</p>
-        <h4>{event.title}</h4>
-        {event.summary && <p className="ws-event-summary">{event.summary}</p>}
-      </div>
-      <dl className="ws-event-when">
-        <div><dt className="ws-visually-hidden">Date</dt><dd><time dateTime={when.iso}>{when.date}</time></dd></div>
-        <div><dt className="ws-visually-hidden">Time</dt><dd>{when.time}</dd></div>
-        <div><dt className="ws-visually-hidden">Registration</dt><dd className="ws-info">{availabilityLabel(event)}</dd></div>
-      </dl>
-    </li>
   )
 }

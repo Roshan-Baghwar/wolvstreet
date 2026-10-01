@@ -30,7 +30,7 @@
   .ws-nav.is-open { display: block; }
   .ws-nav ul { flex-direction: column; gap: 0; }
   .ws-nav li { border-bottom: 1px solid var(--ws-rule); }
-  .ws-nav .ws-nav-group-start { margin: 0; }
+  .ws-nav .ws-nav-group-start { margin: 12px 0 0; border-top: 2px solid var(--ws-ink); } /* Desk starts the organisation group */
   .ws-nav li a { display: flex; padding: 14px 0; }
   .ws-menu-button { display: inline-flex; }
 }

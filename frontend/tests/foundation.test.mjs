@@ -82,6 +82,7 @@ test('under 900px the open menu is a second header row, so the top row never ref
     assert.match(mobile, new RegExp(`\\.ws-${item} \\{[^}]*grid-area: ${area};`), item)
   }
   assert.doesNotMatch(header, /flex-wrap|order: 3|flex-basis: 100%/, 'the navigation never joins the top row')
+  assert.match(mobile, /\.ws-nav \.ws-nav-group-start \{[^}]*border-top: 2px solid var\(--ws-ink\);/, 'the organisation group stays apart in the menu')
 })
 
 test('motion is one-time and yields to reduced motion', async () => {

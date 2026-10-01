@@ -112,18 +112,33 @@ test('every foundation route renders one page heading inside the shell', () => {
   assert.doesNotMatch(render('/academy'), /ws-intro ws-on-ink/)
 })
 
+test('only the public environments are numbered; Desk is the organisation', () => {
+  const label = path => render(path).match(/<div class="ws-intro-head"><p class="ws-info">([^<]+)<\/p>/)[1]
+  assert.deepEqual(['/academy', '/lab', '/floor', '/mind', '/desk'].map(label), ['01 · Learn', '02 · Develop', '03 · Practice', '04 · Sustain', 'Organisation · Operate'])
+})
+
+test('environment facts state only what the architecture establishes', () => {
+  const page = path => text(render(path))
+  assert.match(page('/lab'), /Method Learn · Understand · Practice · Apply · Review · Demonstrate/)
+  assert.doesNotMatch(page('/lab'), /Admission|By enquiry/)
+  assert.match(page('/floor'), /Environment Professional practice environment/)
+  assert.doesNotMatch(page('/floor'), /Physical and virtual/)
+  assert.match(page('/mind'), /Scope Human performance, resilience and well-being/)
+  assert.doesNotMatch(page('/mind'), /Supports every environment/)
+})
+
 test('the Academy listing settles into events, a calm empty state, or an error with a retry', async () => {
   const { EventListing } = await server.ssrLoadModule('/src/components/home/AcademyOpenDoor.jsx')
   const listing = props => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(EventListing, props)))
   const event = {
-    id: 'e1', title: 'Risk Management Fundamentals', summary: 'Position sizing and drawdown.', event_type: 'open_session', delivery_mode: 'online',
+    id: 'e1', slug: 'risk-fundamentals', title: 'Risk Management Fundamentals', summary: 'Position sizing and drawdown.', event_type: 'open_session', delivery_mode: 'online',
     timezone: 'Asia/Kolkata', starts_at: '2026-10-10T13:00:00', ends_at: '2026-10-10T14:30:00', registration_open: true, capacity_state: 'waitlist',
   }
 
   const ready = listing({ status: 'ready', events: [event] })
   assert.match(ready, /aria-busy="false"/)
-  assert.match(ready, /<ol class="ws-events-list" aria-labelledby="academy-events-title"><li class="ws-event">/)
-  assert.match(ready, /<h4>Risk Management Fundamentals<\/h4>/)
+  assert.match(ready, /<ol class="ws-events-list" aria-labelledby="academy-events-title"><li class="ws-event ws-event-linked">/)
+  assert.match(ready, /<h4 class="ws-event-title"><a href="\/academy\/events\/risk-fundamentals"[^>]*>Risk Management Fundamentals<\/a><\/h4>/, 'each event leads to its event page')
   assert.match(ready, /Open session · Online/)
   assert.match(ready, /<time dateTime="2026-10-10T13:00:00.000Z">Sat 10 Oct 2026<\/time>/)
   assert.match(ready, /18:30–20:00 GMT\+5:30/)
