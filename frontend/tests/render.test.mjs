@@ -153,3 +153,34 @@ test('the Academy listing settles into events, a calm empty state, or an error w
   assert.match(error, /The Academy calendar could not be loaded just now\./)
   assert.match(error, /<button type="button" class="ws-text-link"><span>Try again<\/span><\/button>/)
 })
+
+test('about builds the organisation page: statement, structure, capability, operation, current state', () => {
+  const html = render('/about')
+  const sections = [...html.matchAll(/<section[^>]*aria-labelledby="([^"]+)"/g)].map(([, id]) => id)
+  assert.deepEqual(sections, ['page-title', 'statement-title', 'about-structure-title', 'capability-title', 'operates-title', 'current-title'])
+  assert.equal(html.match(/<h1/g).length, 1)
+  assert.deepEqual([...html.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map(([, title]) => title), [
+    'Markets, technology and people, developed with discipline.', 'Participation and organisation.', 'Build capability, not dependency.', 'How WOLVSTREET operates.', 'Being built deliberately.',
+  ])
+  const page = text(html)
+  assert.match(page, /WOLVSTREET is building a modern organization around global financial markets, technology and human performance\./)
+  assert.deepEqual([...html.matchAll(/<li[^>]*><span class="ws-info" aria-hidden="true">\d\d<\/span><h3>(\w+)<\/h3>/g)].map(([, step]) => step), ['Learn', 'Understand', 'Practice', 'Apply', 'Review', 'Demonstrate'])
+  assert.match(page, /Capital is sacred\. Rules come before emotions\./)
+  assert.doesNotMatch(page, /sign ?up|log ?in|testimonial|trusted by|world-class|guarantee|financial freedom|unlock|%|₹|\$|\d{2,}\+|Intelligence|AUM|partner/i, 'no promises, statistics or invented capabilities')
+  assert.doesNotMatch(html, /<img|<svg class="ws-wordmark"/, 'no hero image or wordmark band')
+})
+
+test('about keeps Desk apart from the four public environments and states the current state as the architecture does', () => {
+  const html = render('/about')
+  const group = id => html.split(`<div class="ws-about-group ws-about-${id}`)[1].split('</ol></div>')[0]
+  const names = markup => [...markup.matchAll(/<h3><a href="([^"]+)"[^>]*>(\w+)<\/a><\/h3>/g)].map(([, href, name]) => [href, name])
+  assert.deepEqual(names(group('participation')), [['/academy', 'Academy'], ['/lab', 'Lab'], ['/floor', 'Floor'], ['/mind', 'Mind']])
+  assert.deepEqual(names(group('organisation')), [['/desk', 'Desk']])
+  assert.match(html, /<div class="ws-about-group ws-about-organisation ws-on-ink">/, 'Desk is the ink plane')
+  assert.match(text(group('organisation')), /Organisation · Internal .* not a fifth environment/)
+  const state = html.match(/<dl class="ws-facts ws-about-state">([\s\S]*?)<\/dl>/)[1]
+  assert.deepEqual([...state.matchAll(/<dt[^>]*>([^<]+)<\/dt><dd>([^<]+)<\/dd>/g)].map(([, name, status]) => [name, status]), [
+    ['Academy', 'Publicly active'], ['Lab', 'In development'], ['Floor', 'Planned · concept stage'], ['Mind', 'Planned · concept defined'], ['Desk', 'Planned · internal'],
+  ])
+  assert.match(text(html), /WOLVSTREET is being built deliberately\. Its public participation layer and its internal capabilities are developing over time/)
+})
