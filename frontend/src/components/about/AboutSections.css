@@ -1,0 +1,78 @@
+/* The About page extends the homepage rhythm (Home.css) with the same rules,
+   type and ledger; nothing here introduces a colour, surface or radius. */
+.ws-about-prose p { max-width: 56ch; font-size: 17px; line-height: 1.6; }
+.ws-about-prose p + p { margin-top: 16px; }
+.ws-about-prose p:last-child { padding-top: 14px; border-top: 1px solid var(--ws-rule); font-size: 15px; color: var(--ws-ink-2); }
+.ws-about-lead { margin-top: 0; max-width: 40ch; }
+
+/* Structure: two separate groups. Participation is a ruled ledger; the
+   Organisation group is the ink plane, apart. */
+.ws-about-group { display: grid; grid-template-columns: var(--ws-s-offset) minmax(0, 1fr); border-top: 2px solid var(--ws-ink); }
+.ws-about-group-head { padding: 12px clamp(24px, 3vw, 48px) 20px 0; }
+.ws-about-group-lead { max-width: 30ch; margin-top: 10px; font-size: 15px; line-height: 1.5; color: var(--ws-ink-2); }
+.ws-about-envs > li { display: grid; grid-template-columns: 5.4rem minmax(0, 2fr) minmax(0, 3fr); grid-template-areas: 'pair name line' 'pair verb line'; gap: 4px 20px; align-items: baseline; padding: 16px 0 18px; border-bottom: 1px solid var(--ws-rule); }
+.ws-about-envs > li:first-child { padding-top: 12px; }
+.ws-about-envs .ws-pair { grid-area: pair; font-size: 2.4rem; }
+.ws-about-envs h3 { grid-area: name; font-weight: 700; font-size: clamp(1.3rem, 1rem + .9vw, 1.9rem); line-height: 1.1; letter-spacing: -.03em; font-stretch: var(--ws-width-heading); }
+.ws-about-envs h3 a { text-decoration: none; }
+.ws-about-envs h3 a:hover { color: var(--ws-blue); }
+.ws-about-verb { grid-area: verb; font-size: 15px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-stretch: var(--ws-width-action); }
+.ws-about-env-line { grid-area: line; max-width: 40ch; font-size: 15px; line-height: 1.5; color: var(--ws-ink-2); }
+
+.ws-about-organisation { margin-top: clamp(28px, 4vw, 48px); padding-inline: clamp(16px, 2vw, 28px); border-top: 0; }
+.ws-about-organisation .ws-about-group-head { padding: 24px clamp(24px, 3vw, 48px) 20px 0; }
+.ws-about-organisation .ws-about-group-lead { color: var(--ws-ink-text); }
+.ws-about-organisation .ws-about-envs > li { padding-block: 24px; border-bottom: 0; }
+.ws-about-organisation .ws-pair { color: var(--ws-ink-rule); }
+.ws-about-organisation .ws-about-env-line { color: var(--ws-ink-text); }
+.ws-about-organisation h3 a:hover { color: var(--ws-bone); }
+.ws-about-organisation .ws-about-verb { color: var(--ws-bone); }
+
+/* Capability: the six steps are one sequence, ruled, in six columns. */
+.ws-about-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-top: clamp(32px, 5vw, 56px); border-top: 2px solid var(--ws-ink); }
+.ws-about-steps > li { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 22px 12px; border-left: 1px solid var(--ws-ink); }
+.ws-about-steps > li:first-child { padding-left: 0; border-left: 0; }
+.ws-about-steps h3 { margin-top: 18px; font-weight: 700; font-size: clamp(1.1rem, .9rem + .55vw, 1.4rem); line-height: 1.1; letter-spacing: -.03em; font-stretch: var(--ws-width-heading); overflow-wrap: anywhere; }
+.ws-about-steps p { font-size: 14px; line-height: 1.5; color: var(--ws-ink-2); }
+.ws-about-principles { margin-top: clamp(40px, 6vw, 72px); }
+.ws-about-principle-list > li { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+
+/* Operation */
+.ws-about-principle { max-width: 18ch; margin-top: clamp(28px, 4vw, 48px); padding-top: 14px; border-top: 2px solid var(--ws-ink); font-weight: 500; font-size: clamp(1.3rem, 1rem + 1vw, 1.9rem); line-height: 1.15; letter-spacing: -.02em; }
+.ws-about-operates { border-top: 2px solid var(--ws-ink); }
+.ws-about-operates > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px 24px; align-items: baseline; padding: 20px 0 22px; border-bottom: 1px solid var(--ws-rule); }
+.ws-about-operates h3 { font-weight: 700; font-size: clamp(1.1rem, .95rem + .45vw, 1.4rem); line-height: 1.15; letter-spacing: -.025em; font-stretch: var(--ws-width-heading); }
+.ws-about-operates dd { max-width: 46ch; font-size: 15px; line-height: 1.55; color: var(--ws-ink-2); }
+
+/* Current state: Desk is set apart in the status ledger too. */
+.ws-about-state { max-width: 40rem; margin-bottom: 28px; }
+.ws-about-state dd { font-weight: 500; }
+.ws-about-state .ws-about-state-desk { margin-top: 14px; border-top: 1px solid var(--ws-ink); }
+
+@media (max-width: 1200px) {
+  .ws-about-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ws-about-steps > li:nth-child(3n + 1) { padding-left: 0; border-left: 0; }
+  .ws-about-steps > li:nth-child(n + 4) { border-top: 1px solid var(--ws-rule); }
+}
+
+@media (max-width: 1000px) {
+  .ws-about-group { display: block; }
+  .ws-about-group-head { padding-right: 0; }
+  .ws-about-group-lead { max-width: 46ch; }
+  .ws-about-principles .ws-split-head { margin-bottom: 12px; }
+}
+
+@media (max-width: 720px) {
+  .ws-about-envs > li { grid-template-columns: 4.2rem minmax(0, 1fr); grid-template-areas: 'pair name' 'pair verb' '. line'; }
+  .ws-about-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ws-about-steps > li:nth-child(n) { padding-left: 12px; border-left: 1px solid var(--ws-ink); border-top: 0; }
+  .ws-about-steps > li:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .ws-about-steps > li:nth-child(n + 3) { border-top: 1px solid var(--ws-rule); }
+  .ws-about-principle-list > li, .ws-about-operates > div { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 420px) {
+  .ws-about-steps { grid-template-columns: minmax(0, 1fr); }
+  .ws-about-steps > li:nth-child(n) { padding-left: 0; border-left: 0; }
+  .ws-about-steps > li:nth-child(n + 2) { border-top: 1px solid var(--ws-rule); }
+}
