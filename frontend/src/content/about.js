@@ -1,6 +1,4 @@
-// About page working copy, not approved public copy. Every statement is taken
-// from the product architecture (v2.1), the vision and the Desk vision; none
-// of it is activity, data or a claim about results.
+// Public About page copy derived from the current product architecture.
 import { FOOTER_NOTE, STATEMENT } from './site'
 
 export const INTRO = { label: 'WOLVSTREET', title: 'About', line: STATEMENT }
@@ -30,7 +28,7 @@ export const STRUCTURE = {
     lead: 'WOLVSTREET’s own operation. It is not offered to anyone and is not a fifth environment.',
     ids: ['desk'],
   },
-  note: 'Academy, Lab and Floor are a progression. Mind supports every stage. Desk is separate from all four.',
+  note: 'Academy, Lab and Floor form the current participation progression. Mind is a planned environment focused on human performance, resilience and well-being. Desk is separate from all four.',
 }
 
 export const CAPABILITY = {
@@ -62,7 +60,7 @@ export const OPERATES = {
   items: [
     ['Markets', 'Global financial markets are the subject: how they work, how risk behaves and how decisions are made inside them. WOLVSTREET studies and teaches them. It does not publish signals or predictions.'],
     ['Technology', 'WOLVSTREET builds its own platform so that development can be recorded and reviewed. It is built in stages, and only the Academy is public today.'],
-    ['Human performance', 'Judgement suffers under pressure and fatigue. Mind exists to sustain the people doing the work, across every stage. It is planned and not yet offered.'],
+    ['Human performance', 'Judgement suffers under pressure and fatigue. Mind is concerned with human performance, resilience and well-being. It is planned and not yet offered.'],
     ['Conduct and discipline', 'Rules are written before they are needed. WOLVSTREET does not promise outcomes, income or returns to anyone.'],
   ],
 }
