@@ -9,9 +9,11 @@ export default function EnvironmentPage({ id }) {
   const index = ENVIRONMENTS.findIndex(item => item.id === id)
   const item = ENVIRONMENTS[index]
   useDocumentTitle(item.name)
+  // Only the public environments are numbered; Desk is the organisation, not a fifth.
+  const place = item.internal ? 'Organisation' : String(index + 1).padStart(2, '0')
   return (
     <PageIntro
-      label={`${String(index + 1).padStart(2, '0')} · ${item.verb}`}
+      label={`${place} · ${item.verb}`}
       title={item.name}
       status={item.status}
       line={item.line}

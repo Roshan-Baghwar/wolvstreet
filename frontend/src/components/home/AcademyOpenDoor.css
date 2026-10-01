@@ -8,7 +8,6 @@
 .ws-event-day { display: flex; flex-direction: column; gap: 8px; }
 .ws-event-num { font-size: 2.6rem; font-weight: 800; line-height: .8; letter-spacing: -.02em; font-stretch: var(--ws-width-institution); font-variant-numeric: tabular-nums; }
 .ws-event-main { display: flex; flex-direction: column; gap: 6px; }
-.ws-event-main h4 { font-weight: 700; font-size: clamp(1.15rem, 1rem + .45vw, 1.45rem); line-height: 1.15; letter-spacing: -.025em; font-stretch: var(--ws-width-heading); }
 .ws-event-summary { max-width: 52ch; font-size: 15px; line-height: 1.5; color: var(--ws-ink-2); }
 .ws-event-when { display: flex; flex-direction: column; gap: 4px; font-size: 15px; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .ws-event-when dd.ws-info { margin-top: 6px; color: var(--ws-ink); }

@@ -33,17 +33,17 @@ export const ENVIRONMENTS = Object.freeze([
   {
     id: 'lab', pair: 'LV', name: 'Lab', verb: 'Develop', status: 'In development',
     line: 'Structured, measured development of professional capability.',
-    facts: [['Method', 'Learn · Practise · Apply · Review · Demonstrate'], ['Measures', 'Development, not consumption'], ['Admission', 'By enquiry']],
+    facts: [['Method', 'Learn · Understand · Practice · Apply · Review · Demonstrate'], ['Measures', 'Development, not consumption']],
   },
   {
     id: 'floor', pair: 'ST', name: 'Floor', verb: 'Practice', status: 'Planned',
     line: 'A professional environment for serious, sustained practice.',
-    facts: [['Environment', 'Physical and virtual'], ['Purpose', 'Immersion, not instruction'], ['Status', 'In planning']],
+    facts: [['Environment', 'Professional practice environment'], ['Purpose', 'Immersion, not instruction'], ['Status', 'In planning']],
   },
   {
     id: 'mind', pair: 'RE', name: 'Mind', verb: 'Sustain', status: 'Planned',
     line: 'Human performance and well-being, across every stage.',
-    facts: [['Scope', 'Performance, resilience, well-being'], ['Relationship', 'Supports every environment'], ['Status', 'In planning']],
+    facts: [['Scope', 'Human performance, resilience and well-being'], ['Status', 'In planning']],
   },
   {
     id: 'desk', pair: 'ET', name: 'Desk', verb: 'Operate', status: 'Internal', internal: true,

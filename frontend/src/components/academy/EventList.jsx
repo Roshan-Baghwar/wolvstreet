@@ -26,7 +26,9 @@ export default function EventList({ status, events = [], retry, labelledBy }) {
   )
 }
 
-function EventRow({ event }) {
+// Shared with the homepage listing, where the row sits under an h3 and so
+// takes an h4.
+export function EventRow({ event, heading: Heading = 'h3' }) {
   const when = eventWhen(event)
   const kind = [eventTypeLabel(event.event_type), deliveryLabel(event.delivery_mode)].filter(Boolean).join(' · ')
   return (
@@ -37,7 +39,7 @@ function EventRow({ event }) {
       </p>
       <div className="ws-event-main">
         <p className="ws-info">{kind}</p>
-        <h3 className="ws-event-title"><Link to={`/academy/events/${encodeURIComponent(event.slug)}`}>{event.title}</Link></h3>
+        <Heading className="ws-event-title"><Link to={`/academy/events/${encodeURIComponent(event.slug)}`}>{event.title}</Link></Heading>
         {event.summary && <p className="ws-event-summary">{event.summary}</p>}
       </div>
       <dl className="ws-event-when">
