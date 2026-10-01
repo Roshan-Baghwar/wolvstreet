@@ -184,3 +184,57 @@ test('about keeps Desk apart from the four public environments and states the cu
   ])
   assert.match(text(html), /WOLVSTREET is being built deliberately\. Its public participation layer and its internal capabilities are developing over time/)
 })
+
+test('access sets out the boundary: public, participant, environments, internal, current state', () => {
+  const html = render('/access')
+  assert.equal(html.match(/<h1/g).length, 1)
+  assert.match(html, /<h1 id="page-title">Access<\/h1>/)
+  const sections = [...html.matchAll(/<section[^>]*aria-labelledby="([^"]+)"/g)].map(([, id]) => id)
+  assert.deepEqual(sections, ['page-title', 'access-public-title', 'access-participant-title', 'access-environments-title', 'access-internal-title', 'access-current-title'])
+  assert.deepEqual([...html.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map(([, title]) => title), [
+    'The public site is open.', 'Participation is authenticated.', 'Each environment decides its own access.', 'Desk is internal.', 'Introduced in stages.',
+  ])
+  const page = text(html)
+  assert.match(page, /Access to WOLVSTREET is contextual to the environment you are participating in\./)
+  assert.match(page, /No account is needed to read about WOLVSTREET or to browse the Academy\./)
+  assert.match(page, /Access follows capability\. We do not expose systems before they are ready\./)
+})
+
+test('access makes the Academy the participant example and states that sign-in is not yet open', () => {
+  const html = render('/access')
+  const path = html.match(/<ol class="ws-access-path" aria-label="Academy participation">([\s\S]*?)<\/ol>/)[1]
+  assert.deepEqual([...path.matchAll(/<h3>([^<]+)<\/h3>[\s\S]*?<span class="ws-visually-hidden">Status: <\/span>([^<]+)<\/p>/g)].map(([, step, state]) => [step, state]), [
+    ['Public Academy', 'Open'], ['Choose an event', 'Open'], ['Register', 'Not yet open'], ['Participate', 'Not yet open'],
+  ])
+  const page = text(html)
+  assert.match(page, /Participant sign-in not yet open/)
+  assert.match(page, /Participant sign-in is not yet open on this site, so event registration cannot be completed here today\./)
+  assert.match(page, /one WOLVSTREET identity/, 'identity is distinct from participation')
+})
+
+test('access states each environment as the architecture does and keeps Desk internal', () => {
+  const html = render('/access')
+  const ledger = html.match(/<ul class="ws-access-envs"[^>]*>([\s\S]*?)<\/ul>/)[1]
+  assert.deepEqual([...ledger.matchAll(/<li[^>]*><h3><a href="([^"]+)"[^>]*>(\w+)<\/a><\/h3><p class="ws-access-env-model">([^<]+)<\/p><p class="ws-access-env-entry ws-info">([^<]+)<\/p><\/li>/g)].map(([, href, name, model, entry]) => [href, name, model, entry]), [
+    ['/academy', 'Academy', 'Public discovery; participant access when operational.', 'Register for an event'],
+    ['/lab', 'Lab', 'In development.', 'Not yet open'],
+    ['/floor', 'Floor', 'Planned.', 'Not yet open'],
+    ['/mind', 'Mind', 'Planned.', 'Not yet open'],
+    ['/desk', 'Desk', 'Internal · restricted.', 'No public access'],
+  ])
+  assert.match(ledger, /<li class="ws-access-env-desk">/, 'Desk is set apart in the ledger')
+  assert.match(html, /<section class="ws-section ws-home-section ws-split ws-on-ink" aria-labelledby="access-internal-title">/, 'Desk is the ink plane')
+  assert.match(text(html), /It is not a product and not a place to take part: it has no participants, no clients and no public sign-in\./)
+})
+
+test('access shows no authentication interface, funnel, claim or future layer', () => {
+  const html = render('/access')
+  const main = html.match(/<main[\s\S]*?<\/main>/)[0]
+  assert.doesNotMatch(main, /<form|<input|<button|<textarea|<select|type="password"|autocomplete=/i, 'no form or credential field')
+  assert.doesNotMatch(main, /href="\/(login|signup|sign-in|register|portal|account|dashboard)/i, 'no auth or account destinations')
+  const page = text(main)
+  assert.doesNotMatch(page, /sign ?up|log ?in|create (an |your )?account|join|get started|unlock|exclusive|world-class|password|verify|verification|forgot/i, 'no signup or login funnel')
+  assert.doesNotMatch(page, /guarantee|financial freedom|income|returns|profit|testimonial|trusted by|%|₹|\$|\d{2,}\+/i, 'no marketing or outcome claims')
+  assert.doesNotMatch(page, /Intelligence|Network|WINR|blockchain|token|DeFi|Layer [34]/i, 'future layers stay off Access')
+  assert.doesNotMatch(main, /<img|<svg class="ws-wordmark"/, 'no hero image or wordmark band')
+})

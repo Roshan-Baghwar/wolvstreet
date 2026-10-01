@@ -1,0 +1,58 @@
+/* The Access page extends the homepage rhythm (Home.css) with the same rules,
+   type and ledgers; nothing here introduces a colour, surface or radius. */
+.ws-access-lead { margin-top: 0; max-width: 40ch; }
+.ws-access-prose { max-width: 56ch; margin-top: 20px; font-size: 16px; line-height: 1.6; color: var(--ws-ink-2); }
+.ws-access-prose:first-child { margin-top: 0; }
+.ws-split-body > .ws-text-link { margin-top: 20px; }
+
+/* Public: what is open to read, as a ruled ledger. */
+.ws-access-open { margin-top: 28px; border-top: 2px solid var(--ws-ink); }
+.ws-access-open > li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 4px 24px; align-items: baseline; padding: 16px 0 18px; border-bottom: 1px solid var(--ws-rule); }
+.ws-access-open h3, .ws-access-envs h3 { font-weight: 700; font-size: clamp(1.1rem, .95rem + .45vw, 1.4rem); line-height: 1.15; letter-spacing: -.025em; font-stretch: var(--ws-width-heading); }
+/* The heading links keep a 44px target without moving the ledger. */
+.ws-access-open h3 a, .ws-access-envs h3 a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -12px; text-decoration: none; }
+.ws-access-open h3 a:hover, .ws-access-envs h3 a:hover { color: var(--ws-blue); }
+.ws-access-open p { max-width: 40ch; font-size: 15px; line-height: 1.5; color: var(--ws-ink-2); }
+
+/* Participant: the path is one sequence, ruled, in four columns. Steps that
+   are not open yet are stated, not hidden. */
+.ws-access-path { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: clamp(32px, 5vw, 56px); border-top: 2px solid var(--ws-ink); }
+.ws-access-path > li { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 22px 12px; border-left: 1px solid var(--ws-ink); }
+.ws-access-path > li:first-child { padding-left: 0; border-left: 0; }
+.ws-access-path h3 { margin-top: 18px; font-weight: 700; font-size: clamp(1.1rem, .9rem + .55vw, 1.4rem); line-height: 1.1; letter-spacing: -.03em; font-stretch: var(--ws-width-heading); }
+.ws-access-path p { max-width: 34ch; font-size: 14px; line-height: 1.5; color: var(--ws-ink-2); }
+.ws-access-path .ws-access-step-state { margin-top: auto; padding-top: 10px; color: var(--ws-ink); }
+.ws-access-path .ws-access-step-closed .ws-access-step-state { color: var(--ws-ink-2); }
+.ws-access-note { max-width: 64ch; margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--ws-rule); font-size: 15px; line-height: 1.55; color: var(--ws-ink-2); }
+
+/* Environments: the current access model, one row each; Desk set apart. */
+.ws-access-envs { margin-top: 28px; border-top: 2px solid var(--ws-ink); }
+.ws-access-envs > li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) minmax(0, 2fr); gap: 4px 24px; align-items: baseline; padding: 16px 0 18px; border-bottom: 1px solid var(--ws-rule); }
+.ws-access-env-model { max-width: 34ch; font-size: 15px; line-height: 1.5; }
+.ws-access-env-entry { color: var(--ws-ink-2); }
+.ws-access-envs .ws-access-env-desk { margin-top: 14px; border-top: 1px solid var(--ws-ink); }
+
+/* Internal: Desk on the ink plane. */
+.ws-access-ink-body { max-width: 56ch; font-size: 16px; line-height: 1.6; color: var(--ws-ink-text); }
+.ws-access-ink-body + .ws-access-ink-body { margin-top: 14px; }
+.ws-on-ink .ws-facts { max-width: 40rem; }
+
+/* Current state */
+.ws-access-principle { max-width: 18ch; margin-top: clamp(28px, 4vw, 48px); padding-top: 14px; border-top: 2px solid var(--ws-ink); font-weight: 500; font-size: clamp(1.3rem, 1rem + 1vw, 1.9rem); line-height: 1.15; letter-spacing: -.02em; }
+
+@media (max-width: 1000px) {
+  .ws-access-path { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ws-access-path > li:nth-child(3) { padding-left: 0; border-left: 0; }
+  .ws-access-path > li:nth-child(n + 3) { border-top: 1px solid var(--ws-rule); }
+}
+
+@media (max-width: 720px) {
+  .ws-access-open > li { grid-template-columns: minmax(0, 1fr); }
+  .ws-access-envs > li { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 420px) {
+  .ws-access-path { grid-template-columns: minmax(0, 1fr); }
+  .ws-access-path > li:nth-child(n) { padding-left: 0; border-left: 0; }
+  .ws-access-path > li:nth-child(n + 2) { border-top: 1px solid var(--ws-rule); }
+}
