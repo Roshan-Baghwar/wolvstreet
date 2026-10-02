@@ -6,6 +6,7 @@ import logging
 import bcrypt
 import pytest
 from argon2 import PasswordHasher, Type, extract_parameters
+from argon2.exceptions import VerifyMismatchError
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 from sqlalchemy.pool import StaticPool
@@ -581,7 +582,9 @@ def test_unknown_account_verification_handles_unicode_input_safely(db):
 # Every failed sign-in performs exactly one Argon2id and one bcrypt
 # verification (real for the stored format, dummy for the others), so timing
 # reveals neither whether the account exists nor its hash format. The spies
-# wrap the real primitives, so the work is still done.
+# wrap the real primitives (so the work is still done) and record only
+# computations that completed -- a stored value rejected before hashing is
+# not work.
 
 @pytest.fixture
 def primitives(monkeypatch):
@@ -593,12 +596,19 @@ def primitives(monkeypatch):
             return getattr(real_hasher, name)
 
         def verify(self, stored, password):
-            calls.append(("argon2id", "dummy" if stored == passwords._DUMMY_ARGON2 else "real"))
-            return real_hasher.verify(stored, password)
+            label = ("argon2id", "dummy" if stored == passwords._DUMMY_ARGON2 else "real")
+            try:
+                result = real_hasher.verify(stored, password)
+            except VerifyMismatchError:
+                calls.append(label)  # computed, did not match
+                raise
+            calls.append(label)
+            return result
 
     def bcrypt_spy(password, stored):
+        result = real_bcrypt(password, stored)  # raises, unrecorded, for a value rejected without hashing
         calls.append(("bcrypt", "dummy" if stored.decode() == passwords._DUMMY_BCRYPT else "real"))
-        return real_bcrypt(password, stored)
+        return result
 
     monkeypatch.setattr(passwords, "_hasher", HasherSpy())
     monkeypatch.setattr(passwords.bcrypt, "checkpw", bcrypt_spy)
@@ -636,19 +646,65 @@ def test_placeholder_or_unknown_format_runs_both_dummies(db, primitives, stored)
     (WRONG, ["argon2id", "bcrypt"]),
     ("café orbit lantern", ["argon2id", "bcrypt"]),
     ("ｗｒｏｎｇ ｐａｓｓｗｏｒｄ", ["argon2id", "bcrypt"]),
-    # Over bcrypt's 72 bytes: refused before bcrypt runs, real or dummy alike.
-    ("y" * 100, ["argon2id"]),
-    # Unencodable: refused before either primitive runs, on every path.
-    ("tulip \ud800 orbit", []),
+    ("wr\x00ong password", ["argon2id", "bcrypt"]),
+    ("y" * 72, ["argon2id", "bcrypt"]),
+    ("y" * 73, ["argon2id", "bcrypt"]),       # bcrypt must refuse it: a dummy bcrypt runs instead
+    ("y" * 100, ["argon2id", "bcrypt"]),
+    ("tulip \ud800 orbit", ["argon2id", "bcrypt"]),   # unencodable: both dummies, on every path
 ])
 def test_failure_work_is_identical_whatever_is_stored(db, primitives, candidate, expected):
     add_account(db, hashed_password=hash_password(GOOD), email="argon@example.com")
     add_account(db, hashed_password=bcrypt_hash(GOOD), email="legacy@example.com")
     add_account(db, hashed_password="x", email="placeholder@example.com")
-    for email in ("nobody@example.com", "argon@example.com", "legacy@example.com", "placeholder@example.com"):
+    add_account(db, hashed_password="$2b$" + "!" * 56, email="badbcrypt@example.com")
+    for email in ("nobody@example.com", "argon@example.com", "legacy@example.com", "placeholder@example.com",
+                  "badbcrypt@example.com"):
         primitives.clear()
         assert authenticate(db, email, candidate) is None
         assert sorted(kind for kind, _ in primitives) == expected, email
+
+
+def test_bcrypt_account_password_at_72_bytes_runs_real_bcrypt(db, primitives):
+    add_account(db, hashed_password=bcrypt_hash(GOOD))
+    assert authenticate(db, EMAIL, "y" * 72) is None
+    assert sorted(primitives) == [("argon2id", "dummy"), ("bcrypt", "real")]
+
+
+@pytest.mark.parametrize("candidate", ["y" * 73, "y" * 100, "é" * 37])   # 73, 100 and 74 bytes
+def test_bcrypt_account_over_72_bytes_runs_dummy_bcrypt_and_dummy_argon2id(db, primitives, candidate):
+    add_account(db, hashed_password=bcrypt_hash(GOOD))
+    assert authenticate(db, EMAIL, candidate) is None
+    assert sorted(primitives) == [("argon2id", "dummy"), ("bcrypt", "dummy")]
+
+
+@pytest.mark.parametrize("candidate", ["y" * 73, "y" * 100, "é" * 37])
+def test_unknown_account_over_72_bytes_runs_the_same_two_dummies(db, primitives, candidate):
+    assert authenticate(db, "nobody@example.com", candidate) is None
+    assert sorted(primitives) == [("argon2id", "dummy"), ("bcrypt", "dummy")]
+
+
+def test_over_72_bytes_never_authenticates_or_migrates_through_bcrypt_truncation(db, primitives):
+    original = "t" * 72
+    legacy = bcrypt_hash(original)
+    add_account(db, hashed_password=legacy)
+    assert authenticate(db, EMAIL, original + " and more") is None      # would match if truncated
+    db.commit()
+    assert stored_hash(EMAIL) == legacy
+    assert sorted(primitives) == [("argon2id", "dummy"), ("bcrypt", "dummy")]
+    assert authenticate(db, EMAIL, original) is not None                # the real 72-byte password still works
+
+
+@pytest.mark.parametrize("stored", [
+    "$2b$" + "!" * 56,                                   # bcrypt-looking, invalid salt
+    lambda: "$2b$99$" + bcrypt_hash(GOOD)[7:],           # bcrypt-looking, invalid cost
+    "$argon2id$v=19$m=19456,t=2,p=1$garbage",            # Argon2id-looking, undecodable
+])
+def test_malformed_credentials_that_fail_fast_get_both_dummies(db, primitives, stored):
+    stored = stored() if callable(stored) else stored
+    add_account(db, hashed_password=stored)
+    assert authenticate(db, EMAIL, WRONG) is None
+    # Its primitive rejects the value without hashing, so both dummies run.
+    assert sorted(primitives) == [("argon2id", "dummy"), ("bcrypt", "dummy")]
 
 
 def test_successful_bcrypt_login_still_upgrades_without_dummy_work(db, primitives):
@@ -675,9 +731,9 @@ def test_dummy_hashes_match_the_cost_of_real_hashes():
 
 
 def test_equalisation_never_raises_for_hostile_input():
-    for candidate in (None, "", "tulip \ud800 orbit", "x" * 10_000):
-        for stored in (None, "x", hash_password(GOOD), bcrypt_hash(GOOD)):
-            passwords.equalise_failed_verification(candidate, stored)
+    for candidate in (None, "", "tulip \ud800 orbit", "x" * 10_000, "nul\x00byte"):
+        for stored in (None, "x", "$2b$" + "!" * 56, hash_password(GOOD), bcrypt_hash(GOOD)):
+            assert passwords.verify_for_authentication(candidate, stored).valid is False
 
 
 def test_failed_logins_are_indistinguishable_in_response():

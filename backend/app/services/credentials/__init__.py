@@ -27,7 +27,7 @@ from sqlalchemy import update
 from sqlmodel import Session
 
 from app.core.config import get_settings
-from app.core.passwords import canonical_password, equalise_failed_verification, hash_password, verify_and_update
+from app.core.passwords import canonical_password, hash_password, verify_for_authentication
 from app.models import UserAccount
 from app.services.credentials.breach import BreachedPasswordChecker, BreachStatus, NoBreachCheck, hibp_checker
 from app.services.credentials.policy import (
@@ -97,9 +97,8 @@ def verify_user_password(session: Session, user: UserAccount, password: str) -> 
     the same as for any other stored format or an unknown account.
     """
     stored = user.hashed_password
-    result = verify_and_update(password, stored)
+    result = verify_for_authentication(password, stored)
     if not result.valid:
-        equalise_failed_verification(password, stored)
         return False
     if result.replacement_hash is not None:
         session.execute(
@@ -113,5 +112,5 @@ def verify_user_password(session: Session, user: UserAccount, password: str) -> 
 def reject_unknown_account(password: str) -> bool:
     """Spend a failed verification's work for an email with no account, so
     that response time does not reveal whether the account exists. Always False."""
-    equalise_failed_verification(password)
+    verify_for_authentication(password, None)
     return False

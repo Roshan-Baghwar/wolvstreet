@@ -182,10 +182,12 @@ GET  /api/v1/auth/me     → {id, email, full_name, status, roles}
 - Any **active, email-verified** identity can sign in; login does not look at roles.
 - Unknown email, wrong password, disabled account and unverified account all
   return the same `401 Incorrect email or password`. Every failed
-  verification performs one Argon2id and one bcrypt verification — the real
-  one for the stored format and a dummy for each other format (both dummies
-  for an unknown email or a placeholder hash) — so timing reveals neither
-  account existence nor hash format (`equalise_failed_verification`).
+  verification performs one Argon2id and one bcrypt computation: the real one
+  for the stored format if its primitive actually ran, and a dummy for every
+  format whose primitive did not (both dummies for an unknown email, a
+  placeholder or malformed hash, or a candidate bcrypt must refuse such as one
+  over 72 bytes) — so timing reveals neither account existence nor hash
+  format (`verify_for_authentication`).
 - Emails are matched case-insensitively (normalised to lower case).
 - The token carries only `sub` and `exp`. Status and roles are read from the
   database on every request, so disabling an account or revoking a role takes
