@@ -24,7 +24,7 @@ src/
   content/academy.js     Academy working copy
   hooks/                 useReveal, useDocumentTitle, useUpcomingEvents, usePublicEvent
   styles/                fonts, tokens, base, motion
-  api/client.js          the single backend seam (VITE_API_BASE_URL)
+  api/client.js          the single backend seam (same-origin /api/v1)
   api/academy.js         public Academy events (GET /academy/events, GET /academy/events/{slug})
 tests/                   node:test: SSR rendering, foundation rules, API client, Academy events and pages
 ```
@@ -42,7 +42,7 @@ npm install # only if dependencies are missing
 npm run dev
 ```
 
-Open **http://localhost:5174/**. The port is strict. `/api` is proxied to the backend on port 8000. `VITE_API_BASE_URL` includes `/api/v1`; see `.env.example`.
+Open **http://localhost:5174/**. The port is strict. `/api` is proxied to the backend on port 8000 with the browser's `Host` header kept, so the backend's default `APP_ORIGIN` (`http://localhost:5174`) matches. The API base is the relative `/api/v1`; there is no API URL to configure and no CORS.
 
 ## Verification
 
@@ -52,4 +52,4 @@ node --test
 npm run build
 ```
 
-Production builds require an explicit HTTPS `VITE_API_BASE_URL`. CI compiles with the non-live `https://api.example.invalid/api/v1`, which is not a release configuration. Hosting must fall back to `index.html` for deep links.
+Builds need no API configuration. Hosting must route `/api/*` on the same host to the backend (passing `Host` through) and fall back to `index.html` for deep links.

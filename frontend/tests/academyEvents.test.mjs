@@ -22,7 +22,7 @@ test('events come from the public Academy API through the one client', async () 
   globalThis.fetch = async (url, init) => { seen = { url, init }; return Response.json([]) }
   const controller = new AbortController()
   assert.deepEqual(await listPublicEvents({ signal: controller.signal }), [])
-  assert.equal(seen.url, 'http://localhost:8000/api/v1/academy/events?status=published')
+  assert.equal(seen.url, '/api/v1/academy/events?status=published')
   assert.equal(seen.init.signal, controller.signal)
 })
 
@@ -81,7 +81,7 @@ test('one event is read by slug from the public Academy API', async () => {
   let seen
   globalThis.fetch = async url => { seen = url; return Response.json({ id: 'e1' }) }
   assert.deepEqual(await getPublicEvent('risk fundamentals/2'), { id: 'e1' })
-  assert.equal(seen, 'http://localhost:8000/api/v1/academy/events/risk%20fundamentals%2F2')
+  assert.equal(seen, '/api/v1/academy/events/risk%20fundamentals%2F2')
   globalThis.fetch = async () => Response.json({ detail: { code: 'academy_event_not_found', message: 'Academy event not found.' } }, { status: 404 })
   await assert.rejects(getPublicEvent('missing'), { name: 'ApiError', status: 404, message: 'Academy event not found.' })
 })
