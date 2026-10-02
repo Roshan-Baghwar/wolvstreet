@@ -88,7 +88,7 @@ def test_identity_is_created_without_roles_or_product_membership():
         assert user.status == AccountStatus.ACTIVE
         assert user.roles == set()
         assert user.created_at is not None and user.updated_at is not None
-        assert user.hashed_password != PASSWORD and user.hashed_password.startswith("$2")
+        assert user.hashed_password != PASSWORD and user.hashed_password.startswith("$argon2id$")
     columns = set(UserAccount.__table__.columns.keys())
     assert columns == {"id", "email", "hashed_password", "full_name", "status", "email_verified_at", "created_at", "updated_at"}
 

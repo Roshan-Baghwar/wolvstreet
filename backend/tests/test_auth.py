@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.core.deps import get_session
-from app.core.security import hash_password
+from app.core.passwords import hash_password
 from app.main import app
 from app.models import AccountStatus, UserAccount
 from tests.identity_helpers import admin_account

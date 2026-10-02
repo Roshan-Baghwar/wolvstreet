@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: Literal["HS256"] = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=60 * 12, gt=0, le=1440)
 
+    # Breached-password screening of new passwords (architecture D-21): the
+    # keyless Pwned Passwords k-anonymity range API, fail-open. "disabled"
+    # leaves only the local policy (tests, offline development).
+    BREACHED_PASSWORD_CHECK: Literal["hibp", "disabled"] = "hibp"
+
     @model_validator(mode="after")
     def validate_deployment(self):
         if not self.JWT_SECRET_KEY.strip():

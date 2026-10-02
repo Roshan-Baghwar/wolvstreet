@@ -1,7 +1,7 @@
 import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlmodel import Session
 
 from app.core.deps import get_current_user, get_session
@@ -66,6 +66,12 @@ def _login(email: str, password: str, session: Session) -> TokenResponse:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
         )
+    try:
+        # Persists a credential upgrade (bcrypt -> Argon2id) staged by authenticate.
+        session.commit()
+    except SQLAlchemyError:
+        session.rollback()  # the upgrade is retried on the next sign-in
+        logging.getLogger("wolvstreet.auth").warning("Credential upgrade not persisted")
     return TokenResponse(access_token=create_access_token(subject=str(user.id)))
 
 

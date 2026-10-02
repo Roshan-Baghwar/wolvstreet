@@ -14,7 +14,8 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, func, select
 
 from app.core.deps import get_session
-from app.core.security import create_access_token, verify_password
+from app.core.passwords import verify_password
+from app.core.security import create_access_token
 from app.core.time import utc_now_naive
 from app.main import app
 from app.models import AcademyParticipant, AccountStatus, EmailVerificationToken, IdentityRole, UserAccount, UserRole
@@ -151,9 +152,9 @@ def test_duplicate_email_is_unique_even_when_a_concurrent_registration_wins(clie
 
 @pytest.mark.parametrize("password, message", [
     ("short-pass1", "Password must be at least 12 characters."),
-    ("é" * 37, "Password must be at most 72 bytes."),              # 37 characters, 74 bytes
-    (" " * 12, "Password must not be blank."),
-    ("New.Person@Example.com", "Password must not be your email address."),
+    ("é" * 64 + "x" * 65, "Password must be at most 128 characters."),  # 129 characters
+    (" " * 12, "This password is too common or easy to guess. Choose a different one."),
+    ("New.Person@Example.com", "Password must not be based on WOLVSTREET, your email address or your name."),
 ])
 def test_passwords_outside_the_policy_are_rejected(client, password, message):
     response = register(client, password=password)
@@ -163,8 +164,9 @@ def test_passwords_outside_the_policy_are_rejected(client, password, message):
 
 
 def test_minimum_policy_passwords_are_accepted(client):
-    assert register(client, password="x" * 12).status_code == 202
-    assert register(client, email="bytes@example.com", password="a" * 72).status_code == 202
+    assert register(client, password="tulip-orbit7").status_code == 202  # 12 characters
+    # 128 characters and well over bcrypt's old 72-byte limit: accepted, not truncated.
+    assert register(client, email="long@example.com", password="é" * 64 + "tulip-orbit7" * 5 + "q" * 4).status_code == 202
 
 
 @pytest.mark.parametrize("body", [
