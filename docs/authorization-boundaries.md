@@ -35,8 +35,10 @@ repeats their checks.
 ```text
 request
   │
-  ▼  1. Authentication            app/core/deps.py · get_current_user
-  │     valid bearer token, known identity, ACTIVE, email verified    else 401
+  ▼  0. Request origin            app/core/request_security.py · RequestOriginGuard (ASGI, before routing)
+  │     Origin / Fetch Metadata of the application origin (D-44)        else 403
+  ▼  1. Authentication            app/core/deps.py · current_session / get_current_user
+  │     valid session cookie, ACTIVE, email verified                  else 401
   ▼  2. Platform role             app/core/deps.py · require_role / require_any_role / get_current_admin
   │     holds the role(s) the endpoint lists                          else 403
   ▼  3. Domain participation      owned by each V2 domain's access module (none built yet)
@@ -58,15 +60,21 @@ An endpoint uses layer 2, layer 3, or both, depending on the resource:
 
 ## Layer 1 — Authentication
 
-`get_current_user` (alias `require_authenticated_user`) decodes the JWT
-(`sub`, `exp`, both required), loads the `UserAccount` and requires
-`status == ACTIVE` and a verified email address (`can_authenticate`). Missing,
-malformed, expired or unknown-subject tokens and DISABLED or unverified
-accounts all return the same `401 Invalid or expired credentials`
-with `WWW-Authenticate: Bearer`. Status and roles are re-read from the
-database on every request, so disabling an account or revoking a role takes
-effect immediately. Route handlers must not re-check status: every other
-authorisation dependency is built on `get_current_user`.
+`current_session` reads the `__Host-wolvstreet_session` cookie (only on the
+application host, D-40) and resolves it with `resolve_session`: the session
+must be unrevoked and within its absolute and idle lifetimes, and its identity
+ACTIVE with a verified email address, all read from the database in one
+statement. Missing, malformed, unknown, revoked or expired sessions and
+inactive or unverified identities all return the same
+`401 Authentication required.`; a 401 never clears the cookie. A resolved
+session is authenticated activity (D-35) and is renewed at most every five
+minutes before the handler runs. `get_current_user` (alias
+`require_authenticated_user`) returns its identity. The role dependencies
+authorise with `ResolvedSession.roles` -- the roles read in that same
+statement (D-36) -- never with a later reload of `UserAccount.roles`. Route
+handlers must not re-check status: every other authorisation dependency is
+built on `current_session`. There is no bearer or JWT authentication
+(Phase 03B, [cutover record](WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md)).
 
 Authentication alone grants only `GET /auth/me`.
 
@@ -183,8 +191,8 @@ After the clean-slate reset the application mounts only the foundation:
 | Class | Routes | Guard |
 |---|---|---|
 | Admin | `/academy/admin/…` (Phase 3 Task 05) | `get_current_admin` |
-| Identity | `GET /auth/me`; `/academy/me/…` (Phase 3 Task 05) | `get_current_user` |
-| Public | `/`, `/health`, `/ready`, `POST /auth/login`, `POST /auth/token`; `GET /academy/events…` (Phase 3 Task 05) | none |
+| Identity | `GET /auth/me` (`current_session`); `/academy/me/…` (Phase 3 Task 05, `get_current_user`) | session cookie |
+| Public | `/`, `/health`, `/ready`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/register`, `POST /auth/verify-email`; `GET /academy/events…` (Phase 3 Task 05) | none (state-changing requests still need the application origin, D-44) |
 
 Structural tests replace the Task 04 counts (Clean-Slate D11):
 

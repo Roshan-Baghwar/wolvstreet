@@ -21,11 +21,12 @@ retired in the Phase 2 Task 10 clean-slate reset.
 
 | Table | Purpose | Columns |
 |---|---|---|
-| `useraccount` (`UserAccount`) | The single WOLVSTREET identity and its v1 profile | Identity: `id` UUID PK, `email` (unique, stored lower-case, `ck_useraccount_email_lowercase`), `hashed_password` (Argon2id PHC string; legacy bcrypt until upgraded — see *Password credentials*), `status` (`accountstatus`: PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED), `email_verified_at` (nullable; NULL = unverified; `ck_useraccount_status_email_verification`), `created_at`, `updated_at`. Profile: `full_name` |
+| `useraccount` (`UserAccount`) | The single WOLVSTREET identity and its v1 profile | Identity: `id` UUID PK, `email` (unique, stored lower-case, `ck_useraccount_email_lowercase`), `hashed_password` (Argon2id PHC string, the only scheme — see *Password credentials*), `status` (`accountstatus`: PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED), `email_verified_at` (nullable; NULL = unverified; `ck_useraccount_status_email_verification`), `created_at`, `updated_at`. Profile: `full_name` |
 | `userrole` (`UserRole`) | Global operator roles held by a user | PK (`user_id` → `useraccount.id`, `role` `identityrole`: STAFF, MENTOR, ADMIN), `created_at` |
 | `legal_consent` (`LegalConsent`) | Append-only record of accepted legal document versions | `id` UUID PK, `user_id` → `useraccount.id` (no `ON DELETE`), `document_type` (`legaldocumenttype`: TERMS_OF_SERVICE, PRIVACY_POLICY), `document_version` (≤ 64, not blank), `accepted_at`; index (`user_id`, `document_type`, `accepted_at`) |
 | `email_verification_token` (`EmailVerificationToken`) | Single-use email-ownership secrets | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`, indexed), `token_hash` (hex SHA-256, unique), `created_at`, `expires_at` (`ck_email_verification_token_expiry`: after `created_at`), `consumed_at` (nullable) |
-| `auth_session` (`AuthSession`) | Server-managed browser sessions (Phase 03A; **inert**, see *Server-side sessions*) | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`), `token_hash` (lowercase hex SHA-256, unique, `ck_auth_session_token_hash_sha256_hex`), `created_at`, `last_seen_at`, `absolute_expires_at`, `revoked_at` + `revoked_reason` (both NULL or both set; reason is a constrained VARCHAR); partial index on `user_id` where unrevoked; index on `absolute_expires_at` |
+| `auth_session` (`AuthSession`) | Server-managed browser sessions (Phase 03A, active since 03B; see *Server-side sessions*) | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`), `token_hash` (lowercase hex SHA-256, unique, `ck_auth_session_token_hash_sha256_hex`), `created_at`, `last_seen_at`, `absolute_expires_at`, `revoked_at` + `revoked_reason` (both NULL or both set; reason is a constrained VARCHAR); partial index on `user_id` where unrevoked; index on `absolute_expires_at` |
+| `login_throttle` (`LoginThrottle`) | Login abuse-control counters (Phase 03B, D-41) | `key_hash` PK (64 lowercase hex: HMAC-SHA256 of the throttle key, `ck_login_throttle_key_hash_hmac_hex`), `window_started_at` (indexed), `attempts` (≥ 1). No email address or IP is stored |
 
 ### Status
 
@@ -35,7 +36,7 @@ retired in the Phase 2 Task 10 clean-slate reset.
 created with an explicit status (the ORM default is PENDING_VERIFICATION: fail
 closed). Only ACTIVE may authenticate: `UserAccount.is_active` is
 `status == ACTIVE`, so any other value is treated as inactive. SUSPENDED and
-DEACTIVATED identities are kept; their existing tokens stop working
+DEACTIVATED identities are kept; their existing sessions stop working
 immediately. DEACTIVATED replaces the former DISABLED (revision
 `38eeed05f0b0`). `app/services/identity.py` provides the transitions as
 service operations only (no route): `suspend_identity` (ACTIVE → SUSPENDED)
@@ -50,7 +51,7 @@ revoke every session in the same transaction; `restore_identity`
 state follows it: `ck_useraccount_status_email_verification` keeps a
 PENDING_VERIFICATION identity unverified and an ACTIVE one verified (SUSPENDED
 and DEACTIVATED are not constrained, so an identity disabled before it ever
-verified migrated intact). Signing in and using a token both require
+verified migrated intact). Signing in and using a session both require
 `UserAccount.can_authenticate` (`is_active` **and** `email_verified`), so a
 SUSPENDED or DEACTIVATED identity stays locked out however its address was
 verified.
@@ -182,40 +183,56 @@ POST /api/v1/auth/verify-email  {token}                      → 200 {email_veri
   (`app/services/academy_participants.py`). Unverified registrants are now
   PENDING_VERIFICATION, not ACTIVE, so they are refused (architecture C-12).
 
-## Authentication
+## Authentication (Phase 03B)
+
+Browser authentication is a server-side session referenced by the host-only
+cookie `__Host-wolvstreet_session` (`Secure`, `HttpOnly`, `SameSite=Strict`,
+`Path=/`, no `Domain`), established and consumed only on the application host
+(`APP_ORIGIN`, D-40). There is no JWT, bearer token, `/auth/token` or CORS.
+The full protocol, its deployment prerequisites and its tests are in the
+[Phase 03B cutover record](WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md).
 
 ```
-POST /api/v1/auth/login  {email, password}   ─┐
-POST /api/v1/auth/token  (OAuth2 form)        ├─► JWT (HS256, sub=user id, exp) ─► Authorization: Bearer
-GET  /api/v1/auth/me     → {id, email, full_name, status, roles}
+POST /api/v1/auth/login   {email, password} → 204 + Set-Cookie
+                          401 generic · 403 email_verification_required · 403 request_origin_rejected · 429 login_throttled
+POST /api/v1/auth/logout  → 204, cookie cleared (idempotent; revokes the presented session, valid or not)
+GET  /api/v1/auth/me      → {id, email, full_name, status, roles}   (roles = ResolvedSession.roles) · 401
 ```
 
-- Any **active, email-verified** identity can sign in; login does not look at roles.
-- Unknown email, wrong password, disabled account and unverified account all
-  return the same `401 Incorrect email or password`. Every failed
-  verification performs one Argon2id and one bcrypt computation: the real one
-  for the stored format if its primitive actually ran, and a dummy for every
-  format whose primitive did not (both dummies for an unknown email, a
-  placeholder or malformed hash, or a candidate bcrypt must refuse such as one
-  over 72 bytes) — so timing reveals neither account existence nor hash
-  format (`verify_for_authentication`).
+- **Request origin (D-44):** `app/core/request_security.py` refuses, before
+  routing, any API request with `Sec-Fetch-Site: same-site/cross-site`, and
+  any unsafe request whose `Origin` is not exactly `APP_ORIGIN` (missing and
+  `null` included) or whose `Sec-Fetch-Site` is `none`. Login is covered
+  (login CSRF). No CSRF token.
+- **Login:** the attempt is counted and committed first
+  (`app/services/login_throttle.py`, D-41: per client IP + normalised email
+  and per client IP, keyed HMAC digests, fixed windows, never a permanent
+  lockout; the client IP believes `X-Forwarded-For` only from
+  `TRUSTED_PROXIES`). Then `verify_login` reads the identity, ends the read
+  transaction and runs Argon2id with nothing open; `establish_session`
+  re-checks the identity `FOR SHARE` and creates the session in one short
+  transaction; the cookie is set only after that commit.
+- **Failures:** unknown email, wrong password, unusable stored hash,
+  SUSPENDED and DEACTIVATED all return the same `401 Incorrect email or
+  password`, after the same single Argon2id computation. A correct password on
+  a PENDING_VERIFICATION identity returns `403 email_verification_required`
+  (D-45). No session is created in any of these cases.
+- **Session use:** `current_session` (`app/core/deps.py`) resolves the cookie
+  on the application host, renews at most every five minutes (committed
+  before the handler, keeping the resolved snapshot) and returns
+  `ResolvedSession`. Missing, malformed, unknown, revoked or expired sessions
+  and inactive identities are `401 Authentication required.`; no 401 clears
+  the cookie.
 - Emails are matched case-insensitively (normalised to lower case).
-- The token carries only `sub` and `exp`. Status and roles are read from the
-  database on every request, so disabling an account or revoking a role takes
-  effect immediately.
-- Logout is client-side (discard the token); tokens expire after
-  `ACCESS_TOKEN_EXPIRE_MINUTES`.
+- Every response under `/auth/`, and every response to a request carrying the
+  session cookie, is `Cache-Control: no-store`.
 
-This JWT bearer is still the only browser authentication. The server-side
-sessions below exist but nothing uses them until Phase 03B.
-
-## Server-side sessions (Phase 03A — inert)
+## Server-side sessions (Phase 03A, activated in 03B)
 
 `app/services/auth_sessions.py` and `app/core/session_cookie.py` implement the
 session layer of [the Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md)
-§7.5. **No route, dependency or the application imports them**: there is no
-session login, logout, `/auth/me`, cookie, CSRF/origin check or JWT/CORS
-change in 03A (a test enforces this). Phase 03B is the activation and cutover.
+§7.5–§7.6. They are the only browser authentication: login creates sessions,
+`current_session` resolves and renews them, logout revokes them.
 
 - **Token:** `secrets.token_urlsafe(32)` (256 bits, 43 base64url characters).
   `is_well_formed_session_token` accepts only that canonical form; anything
@@ -239,24 +256,27 @@ change in 03A (a test enforces this). Phase 03B is the activation and cutover.
 - **Renewal** (`renew_session`, D-35/D-37): one conditional UPDATE, at most
   once per 5 minutes, never touching the revocation columns or the absolute
   expiry; a committed revocation makes it match nothing.
-- **Revocation:** `revoke_session` (one) and `revoke_all_sessions` (bulk
-  UPDATE) are terminal and keep the first time and reason. Reasons: LOGOUT,
-  SIGN_OUT_ALL, PASSWORD_RESET, PASSWORD_CHANGE, SUSPENDED, DEACTIVATED,
-  PRIVILEGE_CHANGE.
+- **Revocation:** `revoke_session` (one, by id), `revoke_session_by_token`
+  (logout: the session the cookie names, valid or expired) and
+  `revoke_all_sessions` (bulk UPDATE) are terminal and keep the first time and
+  reason. Reasons: LOGOUT, SIGN_OUT_ALL, PASSWORD_RESET, PASSWORD_CHANGE,
+  SUSPENDED, DEACTIVATED, PRIVILEGE_CHANGE.
 - **Serialization anchor** (`lock_identity`, D-36): password change/reset,
   suspend, deactivate and ADMIN grant/removal lock the `UserAccount` row
   `FOR UPDATE` and revoke sessions in the same transaction.
 - **Cleanup** (`delete_stale_sessions`, D-38): bounded batches (`SKIP LOCKED`)
   of sessions revoked, absolutely expired or idle-expired more than 30 days
   ago; the caller commits each batch. No scheduler yet; validity never
-  depends on it.
+  depends on it. `delete_stale_login_throttles` does the same for ended
+  throttle windows.
 - **Cookie** (`set_session_cookie` / `clear_session_cookie`):
   `__Host-wolvstreet_session`, `Secure`, `HttpOnly`, `SameSite=Strict`,
-  `Path=/`, no `Domain`, `Max-Age` up to the absolute expiry; never refreshed
-  on renewal.
+  `Path=/`, no `Domain`, `Max-Age` up to the absolute expiry; set only by
+  login, cleared only by logout, never refreshed on renewal.
 
 Race behaviour is tested against PostgreSQL in
-`tests/test_postgres_auth_sessions.py` (run in CI's PostgreSQL job).
+`tests/test_postgres_auth_sessions.py` and `tests/test_postgres_auth_cutover.py`
+(run in CI's PostgreSQL job).
 
 ## Password credentials (architecture D-08, D-21)
 
@@ -268,13 +288,13 @@ password ─► canonical (NFKC) ─► local policy ─► breached-password ch
 - **Canonical representation:** a new password is converted once to Unicode
   NFKC (`canonical_password`). Length, contextual and blocklist checks, the
   breach lookup and Argon2id hashing/verification all use that exact form, so
-  the password judged is the credential stored. Only legacy bcrypt
-  verification uses the password exactly as typed (see below).
+  the password judged is the credential stored, and sign-in verifies the
+  same form.
 
 All password handling goes through `app/services/credentials/`
-(`assess_new_password`, `set_password`, `verify_user_password`). Future
-registration, login, reset and password-change flows use these and never
-touch hashes directly.
+(`assess_new_password`, `set_password`, `verify_credential`,
+`stage_credential_upgrade`). Registration and login use these, and future
+reset and password-change flows will; none touches hashes directly.
 
 - **Policy** (`credentials/policy.py`, authoritative, local): 12–128
   characters of the canonical form (code points; never trimmed or truncated —
@@ -295,28 +315,23 @@ touch hashes directly.
 - **Hashing** (`app/core/passwords.py`): Argon2id via `argon2-cffi`;
   baseline 19 MiB, 2 iterations, 1 lane, 16-byte salt, 32-byte hash, defined
   once in `ARGON2_PARAMETERS`. Hashing and verification use the canonical form.
-  Parameters are recorded in each hash; raising them upgrades hashes on the
-  next successful sign-in. No pepper in v1.
-- **bcrypt upgrade:** hashes created before Argon2id (`$2a$`/`$2b$`/`$2y$`)
-  still verify (as typed, and only for candidates of at most 72 bytes, so
-  bcrypt truncation can never match) — never canonicalised, since the hash
-  was made from the raw input. A *successful* sign-in replaces the hash with
-  the Argon2id hash of the canonical form (canonicalisation happens only at
-  this upgrade boundary; the new password policy is not applied, so no
-  existing user is locked out). Afterwards Argon2id semantics apply; the replacement is conditional on the stored hash being
-  unchanged, so it never overwrites a concurrent credential change. Failed
-  sign-ins and other accounts are untouched; there is no bulk migration and
-  no forced reset. Any other stored value (e.g. placeholder `x`) fails to
-  verify without error.
+  Parameters are recorded in each hash; raising them upgrades a hash on its
+  next successful sign-in (`stage_credential_upgrade`, inside the session
+  transaction and only while the stored hash is still the one verified). No
+  pepper in v1. **Argon2id is the only scheme (D-42):** bcrypt support was
+  removed without a migration path, since no real credentials existed; any
+  other stored value (a bcrypt hash, the placeholder `x`) fails to verify
+  without error.
 
 ## Authorisation primitives (`app/core/deps.py`)
 
 | Dependency | Meaning | Failure |
 |---|---|---|
-| `get_current_user` / `require_authenticated_user` | Valid token, active identity | 401 |
-| `require_role(role)` | Authenticated and holds `role` | 401 / 403 |
-| `require_any_role(*roles)` | Authenticated and holds at least one of `roles` | 401 / 403 |
-| `get_current_admin` | Authenticated and holds ADMIN (used by every admin route) | 401 / 403 |
+| `current_session` | Valid session cookie on the application host, ACTIVE and verified identity; renews (D-35) | 401 |
+| `get_current_user` / `require_authenticated_user` | The identity of `current_session` | 401 |
+| `require_role(role)` | Authenticated and `ResolvedSession.roles` holds `role` | 401 / 403 |
+| `require_any_role(*roles)` | Authenticated and `ResolvedSession.roles` holds at least one of `roles` | 401 / 403 |
+| `get_current_admin` | Authenticated and `ResolvedSession.roles` holds ADMIN (every admin route) | 401 / 403 |
 
 ```python
 @router.get("/mentoring")
@@ -327,9 +342,6 @@ Product checks ("is this user a Lab member?") belong in the product's own
 access module, layered after these dependencies (none is built yet; the
 V2 Academy and Lab domains add their own). Do not add `require_lab_user`-style
 primitives to `deps.py`. See [authorization-boundaries.md](authorization-boundaries.md).
-
-The admin console (`frontend/src/auth/adminSession.js`) only keeps a session
-whose `/auth/me` profile is active and includes `admin`.
 
 ## Schema
 
@@ -345,6 +357,8 @@ rows; see the revision docstring), adds
 `ck_useraccount_status_email_verification`, and creates `legal_consent` with
 the `legaldocumenttype` enum. No trigger or function. Revision
 `643cc0a017ba` adds `auth_session` (additive; no enum, trigger or function).
+Revision `d27a193d68ca` adds `login_throttle` (Phase 03B; additive; no enum,
+trigger or function).
 
 The earlier migration `a3f1c9e7b2d4` (which renamed the legacy `adminuser`
 table to `useraccount` and introduced `userrole`) belonged to the retired

@@ -71,7 +71,7 @@ python -m pip install -r requirements.txt
 
 Copy `backend/.env.example` to `backend/.env` only if no environment file exists; configure the intended database and secrets. Follow [database provisioning](docs/database-provisioning.md) for migrations and setup. Do not overwrite an existing `.env` or provision over user data. On macOS/Linux, activate with `source .venv/bin/activate`.
 
-Run `npm install` inside `frontend/` only if dependencies are missing. The frontend uses `VITE_API_BASE_URL` including `/api/v1`; `frontend/.env.example` documents the local value. The existing development fallback targets `http://localhost:8000/api/v1`. Backend example CORS configuration includes `http://localhost:5174`.
+Run `npm install` inside `frontend/` only if dependencies are missing. The browser API is same-origin: the frontend calls the relative `/api/v1`, which the Vite dev server proxies to the backend on port 8000 (keeping the `Host` header). There is no CORS. The backend's `APP_ORIGIN` (default `http://localhost:5174`) is the only origin allowed to send state-changing requests and the host sessions belong to; `LOGIN_THROTTLE_SECRET` is required (see `backend/.env.example`).
 
 ## Verification and production configuration
 
@@ -83,8 +83,8 @@ node --test tests/*.test.mjs
 npm run build
 ```
 
-Production builds require the real HTTPS `VITE_API_BASE_URL`. CI uses an explicitly non-live HTTPS fixture for compilation; it is not a release configuration. See [frontend instructions](frontend/README.md) for details.
+Builds need no API URL: the API is same-origin `/api/v1`. See [frontend instructions](frontend/README.md) for details.
 
-No frontend hosting platform is configured in this repository. A future host must serve `frontend/dist`, serve existing assets normally, and fall back to `index.html` for unmatched frontend navigation paths, such as `/academy` or `/desk`. Keep API routing and API error responses outside this fallback. Confirm backend CORS for the actual website origin.
+No frontend hosting platform is configured in this repository. A future host must serve `frontend/dist`, serve existing assets normally, and fall back to `index.html` for unmatched frontend navigation paths, such as `/academy` or `/desk`. It must route `/api/*` on the same host to the backend, keep API routing and API error responses outside this fallback, and pass the original `Host` header through. The authentication deployment prerequisites are in the [Phase 03B cutover record](docs/WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md#11-deployment-prerequisites).
 
 The superseded static HTML site and the legacy frontend have been removed.
