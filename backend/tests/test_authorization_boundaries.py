@@ -140,14 +140,16 @@ def test_forbidden_does_not_describe_the_missing_role(probe):
 # --- Layer separation ---------------------------------------------------------------
 
 IDENTITY_LAYER = ("app/core/deps.py", "app/core/security.py", "app/services/identity.py", "app/models/identity.py",
-                  "app/api/routes/auth.py")
+                  "app/api/routes/auth.py", "app/core/passwords.py", "app/services/credentials/__init__.py",
+                  "app/services/credentials/policy.py", "app/services/credentials/breach.py")
 
 # The only application modules the identity/platform-authorisation layer may
 # depend on. Product domains are layered on top of it, never underneath.
 IDENTITY_LAYER_DEPENDENCIES = {
-    "app.core.config", "app.core.deps", "app.core.security", "app.core.time",
+    "app.core.config", "app.core.deps", "app.core.passwords", "app.core.security", "app.core.time",
     "app.models", "app.models.enums", "app.models.identity",
     "app.schemas.auth", "app.services.identity",
+    "app.services.credentials", "app.services.credentials.breach", "app.services.credentials.policy",
 }
 
 

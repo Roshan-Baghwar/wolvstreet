@@ -16,4 +16,5 @@ os.environ.update({
     'JWT_SECRET_KEY': 'testsecret',
     'TRUSTED_HOSTS': '',
     'CORS_ORIGINS': 'http://localhost:5173,http://localhost:5174',
+    'BREACHED_PASSWORD_CHECK': 'disabled',
 })

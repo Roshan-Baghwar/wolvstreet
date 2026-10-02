@@ -18,7 +18,7 @@ from sqlmodel import SQLModel, Session, select
 
 from app import models
 from app.core.config import get_settings
-from app.core.security import verify_password
+from app.core.passwords import verify_password
 from app.scripts.bootstrap_database import bootstrap_database, migration_head, BACKEND
 
 

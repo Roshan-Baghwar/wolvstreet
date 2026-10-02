@@ -21,7 +21,7 @@ retired in the Phase 2 Task 10 clean-slate reset.
 
 | Table | Purpose | Columns |
 |---|---|---|
-| `useraccount` (`UserAccount`) | The single WOLVSTREET identity and its v1 profile | Identity: `id` UUID PK, `email` (unique, stored lower-case, `ck_useraccount_email_lowercase`), `hashed_password` (bcrypt), `status` (`accountstatus`: PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED), `email_verified_at` (nullable; NULL = unverified; `ck_useraccount_status_email_verification`), `created_at`, `updated_at`. Profile: `full_name` |
+| `useraccount` (`UserAccount`) | The single WOLVSTREET identity and its v1 profile | Identity: `id` UUID PK, `email` (unique, stored lower-case, `ck_useraccount_email_lowercase`), `hashed_password` (Argon2id PHC string; legacy bcrypt until upgraded — see *Password credentials*), `status` (`accountstatus`: PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED), `email_verified_at` (nullable; NULL = unverified; `ck_useraccount_status_email_verification`), `created_at`, `updated_at`. Profile: `full_name` |
 | `userrole` (`UserRole`) | Global operator roles held by a user | PK (`user_id` → `useraccount.id`, `role` `identityrole`: STAFF, MENTOR, ADMIN), `created_at` |
 | `legal_consent` (`LegalConsent`) | Append-only record of accepted legal document versions | `id` UUID PK, `user_id` → `useraccount.id` (no `ON DELETE`), `document_type` (`legaldocumenttype`: TERMS_OF_SERVICE, PRIVACY_POLICY), `document_version` (≤ 64, not blank), `accepted_at`; index (`user_id`, `document_type`, `accepted_at`) |
 | `email_verification_token` (`EmailVerificationToken`) | Single-use email-ownership secrets | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`, indexed), `token_hash` (hex SHA-256, unique), `created_at`, `expires_at` (`ck_email_verification_token_expiry`: after `created_at`), `consumed_at` (nullable) |
@@ -139,16 +139,14 @@ POST /api/v1/auth/verify-email  {token}                      → 200 {email_veri
   exists, but capturing consent at registration is a later phase. Unknown request fields (`roles`, `status`, …) are
   rejected with 422, not ignored.
 - **No account enumeration:** an address that already has an account gets the
-  same 202 body after the same bcrypt cost. The existing account is not
+  same 202 body after the same password-hashing cost. The existing account is not
   modified and no token is issued. A registration that loses a race to the
   unique email index gets the same answer.
 - The response carries no token, identifier or role, and does not suggest the
   account can sign in. Input errors are 422 and describe only the input.
-- **Password policy (self-registration):** 12+ characters, at most 72 UTF-8
-  bytes (bcrypt's limit: refused rather than silently truncated), not blank,
-  not the email address. No composition rules (NIST SP 800-63B style).
-  `full_name` is 1–200 characters after trimming. The existing `create_admin`
-  script keeps its own rules.
+- **Password policy:** see *Password credentials* below. It applies to
+  self-registration and to `create_admin` alike. `full_name` is 1–200
+  characters after trimming.
 - **Email delivery is deferred.** `register_account` returns the plaintext
   token in `Registration.verification_token` as the hand-off point for a
   future notification task. The route discards it. It is never returned,
@@ -166,7 +164,6 @@ POST /api/v1/auth/verify-email  {token}                      → 200 {email_veri
   squatted by an unverified registration cannot be reclaimed through the API.
   Resend and password reset are the intended remedy.
 - **Password reset**, **MFA**, **OAuth/social login**: not implemented.
-- **Breached-password screening** (e.g. a k-anonymity lookup) is not part of the policy.
 - **Token purge job** for consumed/expired `email_verification_token` rows.
 - **Email change** does not exist. If added, it must withdraw outstanding
   tokens and re-verify the new address.
@@ -185,13 +182,54 @@ GET  /api/v1/auth/me     → {id, email, full_name, status, roles}
 - Any **active, email-verified** identity can sign in; login does not look at roles.
 - Unknown email, wrong password, disabled account and unverified account all
   return the same `401 Incorrect email or password`; unknown emails still run
-  a bcrypt verify.
+  an Argon2id verify.
 - Emails are matched case-insensitively (normalised to lower case).
 - The token carries only `sub` and `exp`. Status and roles are read from the
   database on every request, so disabling an account or revoking a role takes
   effect immediately.
 - Logout is client-side (discard the token); tokens expire after
   `ACCESS_TOKEN_EXPIRE_MINUTES`.
+
+## Password credentials (architecture D-08, D-21)
+
+```
+password ─► local policy ─► breached-password check ─► Argon2id hash ─► UserAccount.hashed_password
+            (policy.py)     (breach.py, fail-open)     (app/core/passwords.py)
+```
+
+All password handling goes through `app/services/credentials/`
+(`assess_new_password`, `set_password`, `verify_user_password`). Future
+registration, login, reset and password-change flows use these and never
+touch hashes directly.
+
+- **Policy** (`credentials/policy.py`, authoritative, local): 12–128
+  characters counted as submitted (code points; never trimmed or truncated).
+  No composition rules; spaces, passphrases and any Unicode are allowed.
+  Rejected: passwords built on WOLVSTREET/WOLVS, the email address or the
+  person's name (allowing for case, spacing, symbols, digits and common
+  substitutions such as `0`→`o`); entries of the bundled blocklist
+  `credentials/common_passwords.txt` (also matched with surrounding
+  digits/symbols removed); repeated characters or short repeated units; and
+  keyboard/alphabet sequences. No periodic expiry.
+- **Breached passwords** (`credentials/breach.py`): Pwned Passwords range API
+  (k-anonymity, keyless). Only the first five hex characters of the SHA-1
+  digest are sent, with `Add-Padding`; matching is local. Nothing about the
+  password is logged. Any provider failure yields `UNAVAILABLE` and the
+  password is judged on the local policy alone (fail-open).
+  `BREACHED_PASSWORD_CHECK` = `hibp` (default) or `disabled` (tests).
+- **Hashing** (`app/core/passwords.py`): Argon2id via `argon2-cffi`;
+  baseline 19 MiB, 2 iterations, 1 lane, 16-byte salt, 32-byte hash, defined
+  once in `ARGON2_PARAMETERS`. Passwords are NFKC-normalised before hashing.
+  Parameters are recorded in each hash; raising them upgrades hashes on the
+  next successful sign-in. No pepper in v1.
+- **bcrypt upgrade:** hashes created before Argon2id (`$2a$`/`$2b$`/`$2y$`)
+  still verify (as typed, and only for candidates of at most 72 bytes, so
+  bcrypt truncation can never match). A *successful* sign-in replaces the
+  hash with Argon2id; the replacement is conditional on the stored hash being
+  unchanged, so it never overwrites a concurrent credential change. Failed
+  sign-ins and other accounts are untouched; there is no bulk migration and
+  no forced reset. Any other stored value (e.g. placeholder `x`) fails to
+  verify without error.
 
 ## Authorisation primitives (`app/core/deps.py`)
 

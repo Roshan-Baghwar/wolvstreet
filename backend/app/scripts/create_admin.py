@@ -16,6 +16,7 @@ from sqlmodel import Session, create_engine
 
 from app.core.config import get_settings
 from app.models import IdentityRole
+from app.services.credentials import PasswordRejected, assess_new_password
 from app.services.identity import create_user, find_user_by_email
 
 settings = get_settings()
@@ -39,12 +40,11 @@ def main() -> None:
 
     if password != confirm:
         raise SystemExit("Passwords don't match. Aborting.")
-    if len(password) < 8:
-        raise SystemExit("Password should be at least 8 characters. Aborting.")
-    if len(password.encode("utf-8")) > 72:
-        raise SystemExit("Password exceeds bcrypt's 72-byte limit. Aborting.")
-    if settings.ENVIRONMENT in {"production", "staging"} and len(password) < 12:
-        raise SystemExit("Production admin passwords require at least 12 characters.")
+    # Administrators follow the same password policy as everyone else.
+    try:
+        assess_new_password(password, email=email, full_name=full_name)
+    except PasswordRejected as exc:
+        raise SystemExit(f"{exc} Aborting.")
 
     with Session(engine) as session:
         # An existing identity is never silently promoted to administrator.

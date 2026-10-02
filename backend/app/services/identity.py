@@ -13,9 +13,10 @@ from typing import Iterable, Optional
 from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlmodel import Session, select
 
-from app.core.security import hash_password, verify_password
+from app.core.passwords import hash_password, verify_password
 from app.core.time import utc_now_naive
 from app.models import AccountStatus, EmailVerificationToken, IdentityRole, UserAccount, UserRole
+from app.services.credentials import PasswordRejected, assess_new_password, set_password, verify_user_password
 
 # Verified against when the email is unknown so that response time does not
 # reveal whether an account exists.
@@ -59,10 +60,14 @@ def create_user(
     provisioned by an operator are vouched for by that operator and start
     verified and ACTIVE; public registration passes ``email_verified=False``,
     which stages a PENDING_VERIFICATION identity.
+
+    ``password`` is hashed as given; callers accepting a user-chosen password
+    run ``assess_new_password`` first.
     """
-    user = UserAccount(email=validated_email(email), hashed_password=hash_password(password), full_name=full_name.strip(),
+    user = UserAccount(email=validated_email(email), full_name=full_name.strip(),
                        status=AccountStatus.ACTIVE if email_verified else AccountStatus.PENDING_VERIFICATION,
                        email_verified_at=utc_now_naive() if email_verified else None)
+    set_password(user, password)
     user.role_grants = [UserRole(role=role) for role in dict.fromkeys(roles)]
     session.add(user)
     return user
@@ -84,40 +89,27 @@ def authenticate(session: Session, email: str, password: str) -> Optional[UserAc
 
     Unknown, wrong-password and non-ACTIVE accounts are indistinguishable to the
     caller. Role checks are not performed here.
+
+    A correct password stored under a legacy (bcrypt) or outdated hash stages
+    an Argon2id replacement on ``session``; the caller commits it.
     """
     user = find_user_by_email(session, email)
     if user is None:
         verify_password(password, _UNKNOWN_ACCOUNT_HASH)
         return None
-    if not verify_password(password, user.hashed_password) or not user.can_authenticate:
+    if not verify_user_password(session, user, password) or not user.can_authenticate:
         return None
     return user
 
 
 # --- Public registration --------------------------------------------------------
 
-# Password policy for self-registered accounts (NIST SP 800-63B style: length,
-# no composition rules). bcrypt only reads the first 72 bytes, so longer
-# passwords are refused rather than silently truncated.
-PASSWORD_MIN_LENGTH = 12
-PASSWORD_MAX_BYTES = 72
 FULL_NAME_MAX_LENGTH = 200
 
 
 class RegistrationError(ValueError):
     """The submitted registration details are not acceptable. The message is
     safe to show: it describes the input, never the state of any account."""
-
-
-def validate_new_password(password: str, *, email: str) -> None:
-    if len(password) < PASSWORD_MIN_LENGTH:
-        raise RegistrationError(f"Password must be at least {PASSWORD_MIN_LENGTH} characters.")
-    if len(password.encode("utf-8")) > PASSWORD_MAX_BYTES:
-        raise RegistrationError(f"Password must be at most {PASSWORD_MAX_BYTES} bytes.")
-    if not password.strip():
-        raise RegistrationError("Password must not be blank.")
-    if password.strip().lower() == normalise_email(email):
-        raise RegistrationError("Password must not be your email address.")
 
 
 @dataclass(frozen=True)
@@ -150,7 +142,10 @@ def register_account(session: Session, *, email: str, password: str, full_name: 
     full_name = full_name.strip()
     if not full_name or len(full_name) > FULL_NAME_MAX_LENGTH:
         raise RegistrationError(f"Full name must be 1-{FULL_NAME_MAX_LENGTH} characters.")
-    validate_new_password(password, email=email)
+    try:
+        assess_new_password(password, email=email, full_name=full_name)
+    except PasswordRejected as exc:
+        raise RegistrationError(str(exc)) from None
     if find_user_by_email(session, email) is not None:
         hash_password(password)
         return Registration(user=None, verification_token=None)

@@ -1,0 +1,130 @@
+"""Password hashing and verification (architecture D-08, D-21).
+
+New credentials are stored as Argon2id PHC strings, which record their own
+parameters, so the cost can be raised later: a successful verification
+against a hash made with older parameters yields a replacement hash.
+
+Hashes made before Argon2id (bcrypt, ``$2a$``/``$2b$``/``$2y$``) are still
+verified, and a successful verification yields an Argon2id replacement. No
+other format is accepted: anything else -- including placeholder values such
+as ``"x"`` -- simply fails to verify.
+
+This module only hashes and verifies. Whether a password is acceptable is
+decided by ``app.services.credentials``.
+"""
+import unicodedata
+from dataclasses import dataclass
+from typing import Optional
+
+import bcrypt
+from argon2 import PasswordHasher, Type
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+
+
+@dataclass(frozen=True)
+class Argon2Parameters:
+    time_cost: int
+    memory_cost_kib: int
+    parallelism: int
+    hash_len: int = 32
+    salt_len: int = 16
+
+
+# Initial production baseline (OWASP Password Storage minimum for Argon2id:
+# 19 MiB, 2 iterations, 1 lane). Revisit after benchmarking the deployment
+# host, remembering that memory is multiplied by concurrent logins. Raising
+# these upgrades existing hashes on their next successful verification.
+ARGON2_PARAMETERS = Argon2Parameters(time_cost=2, memory_cost_kib=19 * 1024, parallelism=1)
+
+_ARGON2_PREFIX = "$argon2id$"
+_BCRYPT_PREFIXES = ("$2a$", "$2b$", "$2y$")
+_BCRYPT_MAX_BYTES = 72  # bcrypt ignores anything longer
+
+_hasher = PasswordHasher(
+    time_cost=ARGON2_PARAMETERS.time_cost,
+    memory_cost=ARGON2_PARAMETERS.memory_cost_kib,
+    parallelism=ARGON2_PARAMETERS.parallelism,
+    hash_len=ARGON2_PARAMETERS.hash_len,
+    salt_len=ARGON2_PARAMETERS.salt_len,
+    type=Type.ID,
+)
+
+
+def normalise_password(password: str) -> str:
+    """NFKC form (NIST SP 800-63B), so the same password typed on different
+    devices or keyboards hashes identically. Nothing is trimmed or truncated."""
+    return unicodedata.normalize("NFKC", password)
+
+
+def _encoded(password: str) -> Optional[bytes]:
+    try:
+        return password.encode("utf-8")
+    except UnicodeEncodeError:  # lone surrogates cannot be a stored password
+        return None
+
+
+def hash_password(password: str) -> str:
+    """Argon2id PHC string for ``password`` (salted; never reversible)."""
+    encoded = _encoded(normalise_password(password))
+    if encoded is None:
+        raise ValueError("Password is not valid Unicode text.")
+    return _hasher.hash(encoded)
+
+
+@dataclass(frozen=True)
+class PasswordCheck:
+    """Outcome of ``verify_and_update``.
+
+    ``replacement_hash`` is set only when ``valid`` and the stored hash should
+    be replaced: it is bcrypt, or Argon2id with outdated parameters.
+    """
+
+    valid: bool
+    replacement_hash: Optional[str] = None
+
+
+_INVALID = PasswordCheck(valid=False)
+
+
+def _verify_argon2(password: str, stored: str) -> PasswordCheck:
+    encoded = _encoded(normalise_password(password))
+    if encoded is None:
+        return _INVALID
+    try:
+        _hasher.verify(stored, encoded)
+    except (VerifyMismatchError, VerificationError, InvalidHashError):
+        return _INVALID
+    return PasswordCheck(valid=True, replacement_hash=_hasher.hash(encoded) if _hasher.check_needs_rehash(stored) else None)
+
+
+def _verify_bcrypt(password: str, stored: str) -> PasswordCheck:
+    # Legacy hashes were made from the password exactly as typed, before NFKC
+    # normalisation existed, and only for passwords of at most 72 bytes. A
+    # longer candidate could only match through bcrypt's truncation; accepting
+    # it would then re-hash a *different* password under Argon2id.
+    encoded = _encoded(password)
+    if encoded is None or len(encoded) > _BCRYPT_MAX_BYTES:
+        return _INVALID
+    try:
+        valid = bcrypt.checkpw(encoded, stored.encode("ascii"))
+    except (ValueError, TypeError, UnicodeEncodeError):
+        return _INVALID
+    return PasswordCheck(valid=True, replacement_hash=hash_password(password)) if valid else _INVALID
+
+
+def verify_and_update(password: str, stored_hash: str) -> PasswordCheck:
+    """Verify ``password`` against ``stored_hash`` of any supported format.
+
+    Never raises for a malformed or unknown stored value; it fails to verify.
+    """
+    if not isinstance(password, str) or not isinstance(stored_hash, str):
+        return _INVALID
+    if stored_hash.startswith(_ARGON2_PREFIX):
+        return _verify_argon2(password, stored_hash)
+    if stored_hash.startswith(_BCRYPT_PREFIXES) and len(stored_hash) == 60:
+        return _verify_bcrypt(password, stored_hash)
+    return _INVALID
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    return verify_and_update(password, stored_hash).valid
