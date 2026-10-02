@@ -15,7 +15,7 @@ from sqlmodel import Session, select
 
 from app.core.security import hash_password, verify_password
 from app.core.time import utc_now_naive
-from app.models import EmailVerificationToken, IdentityRole, UserAccount, UserRole
+from app.models import AccountStatus, EmailVerificationToken, IdentityRole, UserAccount, UserRole
 
 # Verified against when the email is unknown so that response time does not
 # reveal whether an account exists.
@@ -57,9 +57,11 @@ def create_user(
     No role is implied: an identity created without ``roles`` holds none, and
     ADMIN is only ever granted when explicitly requested. Identities
     provisioned by an operator are vouched for by that operator and start
-    verified; public registration passes ``email_verified=False``.
+    verified and ACTIVE; public registration passes ``email_verified=False``,
+    which stages a PENDING_VERIFICATION identity.
     """
     user = UserAccount(email=validated_email(email), hashed_password=hash_password(password), full_name=full_name.strip(),
+                       status=AccountStatus.ACTIVE if email_verified else AccountStatus.PENDING_VERIFICATION,
                        email_verified_at=utc_now_naive() if email_verified else None)
     user.role_grants = [UserRole(role=role) for role in dict.fromkeys(roles)]
     session.add(user)
@@ -80,7 +82,7 @@ def revoke_role(session: Session, user: UserAccount, role: IdentityRole) -> None
 def authenticate(session: Session, email: str, password: str) -> Optional[UserAccount]:
     """Return the active identity for these credentials, else None.
 
-    Unknown, wrong-password and disabled accounts are indistinguishable to the
+    Unknown, wrong-password and non-ACTIVE accounts are indistinguishable to the
     caller. Role checks are not performed here.
     """
     user = find_user_by_email(session, email)
@@ -135,9 +137,9 @@ class Registration:
 def register_account(session: Session, *, email: str, password: str, full_name: str) -> Registration:
     """Stage a self-registered identity on ``session``; the caller commits.
 
-    The account is ACTIVE but unverified, so it cannot sign in until its email
-    address is verified. It holds only the MEMBER role (an ordinary platform
-    identity) and no product participation. An address that already has an
+    The identity is PENDING_VERIFICATION, so it cannot sign in until its email
+    address is verified. It holds no role (the generic MEMBER role is retired)
+    and no product participation. An address that already has an
     account yields an empty ``Registration`` after the same password-hashing
     cost, so callers can answer identically either way.
     """
@@ -152,8 +154,7 @@ def register_account(session: Session, *, email: str, password: str, full_name: 
     if find_user_by_email(session, email) is not None:
         hash_password(password)
         return Registration(user=None, verification_token=None)
-    user = create_user(session, email=email, password=password, full_name=full_name,
-                       roles=[IdentityRole.MEMBER], email_verified=False)
+    user = create_user(session, email=email, password=password, full_name=full_name, email_verified=False)
     return Registration(user=user, verification_token=issue_email_verification_token(session, user))
 
 
@@ -194,8 +195,9 @@ def verify_email(session: Session, token: str, *, now: Optional[datetime] = None
     """Consume ``token`` and mark its account's email address verified; the caller commits.
 
     The token identifies the account: nothing the caller supplies can point it
-    at another one. Verification changes no status, role or product record, so
-    a DISABLED account stays unable to sign in. Raises
+    at another one. A PENDING_VERIFICATION identity becomes ACTIVE; any other
+    state is left unchanged, so a SUSPENDED or DEACTIVATED identity stays
+    unable to sign in. No role or product record changes. Raises
     ``EmailVerificationFailed`` for any unusable token, without writing.
     """
     now = now or utc_now_naive()
@@ -209,5 +211,7 @@ def verify_email(session: Session, token: str, *, now: Optional[datetime] = None
     user = session.get(UserAccount, record.user_id)
     if user.email_verified_at is None:
         user.email_verified_at = now
+        if user.status == AccountStatus.PENDING_VERIFICATION:
+            user.status = AccountStatus.ACTIVE
         session.add(user)
     return user

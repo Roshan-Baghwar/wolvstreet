@@ -29,7 +29,7 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlmodel import Session, SQLModel, select
 
 from app import models  # noqa: F401 -- registers every table in SQLModel.metadata
@@ -54,6 +54,8 @@ from app.models import (
     AccountStatus,
     EmailVerificationToken,
     IdentityRole,
+    LegalConsent,
+    LegalDocumentType,
     UserAccount,
     UserRole,
 )
@@ -75,6 +77,8 @@ V2_BASELINE = "67d220efa493"
 ACADEMY_FOUNDATION = "36509b07b02c"
 # The attendance audit revision, below the identity email-verification revision.
 ACADEMY_ATTENDANCE_AUDIT = "15cfe65f434a"
+# The identity email-verification revision, below the Layer 1 identity foundation.
+EMAIL_VERIFICATION = "3ae223a8368d"
 
 
 @contextmanager
@@ -236,8 +240,10 @@ def test_database_contains_no_objects_beyond_the_models(migrated_url):
 
 def test_identity_foundation_schema_is_intact(migrated_url):
     schema = catalog(migrated_url)
-    assert dict(schema["enums"])["accountstatus"] == "ACTIVE,DISABLED"
-    assert dict(schema["enums"])["identityrole"] == "MEMBER,STAFF,MENTOR,ADMIN"
+    enums = dict(schema["enums"])
+    assert enums["accountstatus"] == "PENDING_VERIFICATION,ACTIVE,SUSPENDED,DEACTIVATED"
+    assert enums["identityrole"] == "STAFF,MENTOR,ADMIN"
+    assert enums["legaldocumenttype"] == "TERMS_OF_SERVICE,PRIVACY_POLICY"
     constraints = {(table, name, kind) for table, name, kind, _ in schema["constraints"]}
     assert {
         ("useraccount", "useraccount_pkey", "p"),
@@ -248,18 +254,30 @@ def test_identity_foundation_schema_is_intact(migrated_url):
         ("email_verification_token", "uq_email_verification_token_token_hash", "u"),
         ("email_verification_token", "fk_email_verification_token_user_id_useraccount", "f"),
         ("email_verification_token", "ck_email_verification_token_expiry", "c"),
+        ("useraccount", "ck_useraccount_status_email_verification", "c"),
+        ("legal_consent", "legal_consent_pkey", "p"),
+        ("legal_consent", "fk_legal_consent_user_id_useraccount", "f"),
+        ("legal_consent", "ck_legal_consent_document_version_not_blank", "c"),
     } <= constraints
     indexes = {(table, name) for table, name, _ in schema["indexes"]}
     assert {("useraccount", "ix_useraccount_email"), ("userrole", "ix_userrole_role"),
-            ("email_verification_token", "ix_email_verification_token_user_id")} <= indexes
+            ("email_verification_token", "ix_email_verification_token_user_id"),
+            ("legal_consent", "ix_legal_consent_user_id_document_type_accepted_at")} <= indexes
     columns = {(table, column): (udt, nullable) for table, column, udt, nullable, *_ in schema["columns"]}
     assert columns[("useraccount", "email_verified_at")] == ("timestamp", "YES")
     assert columns[("email_verification_token", "token_hash")] == ("varchar", "NO")
+    assert columns[("useraccount", "status")] == ("accountstatus", "NO")
+    assert columns[("userrole", "role")] == ("identityrole", "NO")
+    assert {column: columns[("legal_consent", column)]
+            for column in ("user_id", "document_type", "document_version", "accepted_at")} == {
+        "user_id": ("uuid", "NO"), "document_type": ("legaldocumenttype", "NO"),
+        "document_version": ("varchar", "NO"), "accepted_at": ("timestamp", "NO")}
     definitions = {name: definition for _, name, _, definition in schema["constraints"]}
     assert "ON DELETE CASCADE" in definitions["fk_email_verification_token_user_id_useraccount"]
+    assert "ON DELETE" not in definitions["fk_legal_consent_user_id_useraccount"]
 
 
-IDENTITY_TABLES = {"useraccount", "userrole", "email_verification_token"}
+IDENTITY_TABLES = {"useraccount", "userrole", "email_verification_token", "legal_consent"}
 ACADEMY_TABLES = {"academy_participant", "academy_event", "academy_event_session", "academy_registration",
                   "academy_session_attendance", "academy_session_attendance_audit", "academy_resource"}
 
@@ -270,7 +288,7 @@ def test_academy_schema_is_the_v2_domain_foundation(migrated_url):
     schema = catalog(migrated_url)
     assert {table for (table,) in schema["tables"]} == ACADEMY_TABLES | IDENTITY_TABLES | {"alembic_version"}
     enums = dict(schema["enums"])
-    assert {name for name in enums if not name.startswith("academy")} == {"accountstatus", "identityrole"}
+    assert {name for name in enums if not name.startswith("academy")} == {"accountstatus", "identityrole", "legaldocumenttype"}
     assert enums["academyeventtype"] == "OPEN_SESSION,WORKSHOP,WEEKEND_BOOTCAMP,INTENSIVE_BOOTCAMP,OTHER_PROGRAMME"
     assert enums["academyregistrationstatus"] == "CONFIRMED,WAITLISTED,CANCELLED"
     assert enums["academyattendancestatus"] == "ATTENDED,PARTIAL,ABSENT"
@@ -398,6 +416,199 @@ def test_postgres_enforces_the_email_verification_invariants(migrated_url):
         engine.dispose()
 
 
+def test_downgrade_of_the_identity_foundation_restores_the_previous_identity_schema():
+    with temporary_database() as url:
+        upgrade_head(url)
+        built = catalog(url)
+        result = alembic(url, "downgrade", EMAIL_VERIFICATION)
+        assert result.returncode == 0, result.stderr[-4000:]
+        schema = catalog(url)
+        assert {table for (table,) in schema["tables"]} == \
+            ACADEMY_TABLES | IDENTITY_TABLES - {"legal_consent"} | {"alembic_version"}
+        enums = dict(schema["enums"])
+        assert enums["accountstatus"] == "ACTIVE,DISABLED"
+        assert enums["identityrole"] == "MEMBER,STAFF,MENTOR,ADMIN"
+        assert "legaldocumenttype" not in enums
+        assert "ck_useraccount_status_email_verification" not in {name for _, name, _, _ in schema["constraints"]}
+        assert schema["version"] == EMAIL_VERIFICATION
+        upgrade_head(url)
+        assert catalog(url) == built
+
+
+def test_identity_foundation_upgrade_maps_existing_identities_without_losing_them():
+    """Existing identities survive the enum replacement: states are mapped,
+    the retired MEMBER grants are removed, every other row and value is kept;
+    the downgrade maps the states back."""
+    with temporary_database() as url:
+        result = alembic(url, "upgrade", EMAIL_VERIFICATION)
+        assert result.returncode == 0, result.stderr[-4000:]
+        at = datetime(2026, 9, 1, 8, 0)
+        people = {  # email: (previous status, verified, previous roles)
+            "admin@example.com": ("ACTIVE", True, ("ADMIN", "MEMBER")),
+            "registrant@example.com": ("ACTIVE", False, ("MEMBER",)),
+            "closed@example.com": ("DISABLED", True, ("MEMBER",)),
+            "closed-unverified@example.com": ("DISABLED", False, ("STAFF",)),
+        }
+        for email, (status, verified, roles) in people.items():
+            user_id = uuid4()
+            run(url, "INSERT INTO useraccount (id, email, hashed_password, full_name, status, email_verified_at, "
+                     "created_at, updated_at) VALUES (:id, :email, :hash, :name, :status, :verified, :at, :at)",
+                {"id": user_id, "email": email, "hash": f"hash-{email}", "name": email.split("@")[0],
+                 "status": status, "verified": at if verified else None, "at": at})
+            for role in roles:
+                run(url, "INSERT INTO userrole (user_id, role, created_at) VALUES (:id, :role, :at)",
+                    {"id": user_id, "role": role, "at": at})
+
+        def identities():
+            rows = run(url, "SELECT email, status::text, id, email_verified_at, hashed_password, full_name, "
+                            "created_at, updated_at FROM useraccount")
+            return {email: (status, rest) for email, status, *rest in rows}
+
+        def grants():
+            return sorted(run(url, "SELECT u.email, r.role::text, r.created_at FROM userrole r "
+                                   "JOIN useraccount u ON u.id = r.user_id"))
+
+        before = identities()
+        kept_grants = [("admin@example.com", "ADMIN", at), ("closed-unverified@example.com", "STAFF", at)]
+        upgrade_head(url)
+        after = identities()
+        assert {email: status for email, (status, _) in after.items()} == {
+            "admin@example.com": "ACTIVE",
+            "registrant@example.com": "PENDING_VERIFICATION",
+            "closed@example.com": "DEACTIVATED",
+            "closed-unverified@example.com": "DEACTIVATED",
+        }
+        assert {email: rest for email, (_, rest) in after.items()} == {email: rest for email, (_, rest) in before.items()}
+        assert grants() == kept_grants
+
+        result = alembic(url, "downgrade", EMAIL_VERIFICATION)
+        assert result.returncode == 0, result.stderr[-4000:]
+        assert identities() == before
+        assert grants() == kept_grants  # retired MEMBER grants are not recreated
+
+
+def test_identity_foundation_downgrade_refuses_while_an_identity_is_suspended():
+    with temporary_database() as url:
+        upgrade_head(url)
+        run(url, "INSERT INTO useraccount (id, email, hashed_password, full_name, status, email_verified_at, "
+                 "created_at, updated_at) VALUES (:id, 'held@example.com', 'x', 'Held', 'SUSPENDED', :at, :at, :at)",
+            {"id": uuid4(), "at": datetime(2026, 9, 1)})
+        built = catalog(url)
+        result = alembic(url, "downgrade", EMAIL_VERIFICATION)
+        assert result.returncode != 0
+        assert "SUSPENDED" in result.stderr
+        assert catalog(url) == built  # nothing was changed
+
+
+def test_postgres_enforces_the_identity_lifecycle_and_role_model(migrated_url):
+    engine = create_engine(migrated_url)
+    now = utc_now_naive()
+
+    def identity(email, status, verified):
+        return UserAccount(email=email, hashed_password="x", full_name="Person", status=status,
+                           email_verified_at=now if verified else None)
+
+    try:
+        lifecycle = {  # every state, with the verification state it implies
+            "lifecycle-pending@example.com": (AccountStatus.PENDING_VERIFICATION, False),
+            "lifecycle-active@example.com": (AccountStatus.ACTIVE, True),
+            "lifecycle-suspended@example.com": (AccountStatus.SUSPENDED, True),
+            "lifecycle-deactivated@example.com": (AccountStatus.DEACTIVATED, True),
+            # A DISABLED identity that never verified migrates to this.
+            "lifecycle-legacy@example.com": (AccountStatus.DEACTIVATED, False),
+        }
+        with Session(engine) as session:
+            session.add_all([identity(email, *state) for email, state in lifecycle.items()])
+            session.commit()
+        with Session(engine) as session:
+            stored = session.exec(select(UserAccount).where(UserAccount.email.like("lifecycle-%"))).all()
+            assert {user.email: (user.status, user.email_verified) for user in stored} == lifecycle
+            assert {user.email for user in stored if user.can_authenticate} == {"lifecycle-active@example.com"}
+
+        for email, status, verified in (("verified-pending@example.com", AccountStatus.PENDING_VERIFICATION, True),
+                                        ("unverified-active@example.com", AccountStatus.ACTIVE, False)):
+            with Session(engine) as session:
+                session.add(identity(email, status, verified))
+                with pytest.raises(IntegrityError, match="ck_useraccount_status_email_verification"):
+                    session.commit()
+
+        for status in ("DISABLED", "ACADEMY_ACTIVE", "MEMBER_ACTIVE", "active"):
+            with pytest.raises(DataError, match="invalid input value for enum accountstatus"):
+                run(migrated_url, "INSERT INTO useraccount (id, email, hashed_password, full_name, status, "
+                                  "created_at, updated_at) VALUES (:id, 'bad-state@example.com', 'x', 'X', :status, "
+                                  ":at, :at)", {"id": uuid4(), "status": status, "at": now})
+
+        [(active_id,)] = run(migrated_url, "SELECT id FROM useraccount WHERE email = 'lifecycle-active@example.com'")
+        with Session(engine) as session:
+            session.add_all([UserRole(user_id=active_id, role=role) for role in IdentityRole])
+            session.commit()
+        assert sorted(run(migrated_url, "SELECT role::text FROM userrole WHERE user_id = :id", {"id": active_id})) == \
+            [("ADMIN",), ("MENTOR",), ("STAFF",)]
+        with pytest.raises(DataError, match="invalid input value for enum identityrole"):
+            run(migrated_url, "INSERT INTO userrole (user_id, role, created_at) VALUES (:id, 'MEMBER', :at)",
+                {"id": active_id, "at": now})
+    finally:
+        engine.dispose()
+
+
+def test_postgres_enforces_the_legal_consent_record(migrated_url):
+    engine = create_engine(migrated_url)
+    accepted = datetime(2026, 10, 2, 9, 15, 30, 123456)
+    terms, privacy = LegalDocumentType.TERMS_OF_SERVICE, LegalDocumentType.PRIVACY_POLICY
+    try:
+        with Session(engine) as session:
+            user = create_user(session, email="consenting@example.com", password="consenting-password",
+                               full_name="Consenting Person")
+            session.flush()
+            session.add_all([
+                LegalConsent(user_id=user.id, document_type=terms, document_version="2026-09-01", accepted_at=accepted),
+                LegalConsent(user_id=user.id, document_type=privacy, document_version="2026-09-01", accepted_at=accepted),
+                # A later version is a new row; the earlier acceptance stays on record.
+                LegalConsent(user_id=user.id, document_type=terms, document_version="2026-10-01",
+                             accepted_at=accepted + timedelta(days=30)),
+            ])
+            session.commit()
+            user_id = user.id
+
+        assert sorted(run(migrated_url, "SELECT document_type::text, document_version, accepted_at FROM legal_consent "
+                                        "WHERE user_id = :id", {"id": user_id})) == [
+            ("PRIVACY_POLICY", "2026-09-01", accepted), ("TERMS_OF_SERVICE", "2026-09-01", accepted),
+            ("TERMS_OF_SERVICE", "2026-10-01", accepted + timedelta(days=30))]
+        with Session(engine) as session:  # an identity's accepted version of a document is its latest row
+            def latest(document_type):
+                return session.exec(select(LegalConsent.document_version)
+                                    .where(LegalConsent.user_id == user_id, LegalConsent.document_type == document_type)
+                                    .order_by(LegalConsent.accepted_at.desc())).first()
+            assert (latest(terms), latest(privacy)) == ("2026-10-01", "2026-09-01")
+
+        def violates(row, constraint):
+            with Session(engine) as session:
+                session.add(row)
+                with pytest.raises(IntegrityError, match=constraint):
+                    session.commit()
+
+        violates(LegalConsent(user_id=uuid.uuid4(), document_type=terms, document_version="2026-09-01"),
+                 "fk_legal_consent_user_id_useraccount")
+        violates(LegalConsent(user_id=user_id, document_type=privacy, document_version="  "),
+                 "ck_legal_consent_document_version_not_blank")
+        insert = ("INSERT INTO legal_consent (id, user_id, document_type, document_version, accepted_at) "
+                  "VALUES (:id, :user_id, :document_type, :document_version, :accepted_at)")
+        for column in ("document_type", "document_version", "accepted_at"):
+            values = {"id": uuid4(), "user_id": user_id, "document_type": "PRIVACY_POLICY",
+                      "document_version": "v1", "accepted_at": accepted} | {column: None}
+            with pytest.raises(IntegrityError, match="not-null"):
+                run(migrated_url, insert, values)
+        with pytest.raises(DataError, match="invalid input value for enum legaldocumenttype"):
+            run(migrated_url, insert, {"id": uuid4(), "user_id": user_id, "document_type": "COOKIE_POLICY",
+                                       "document_version": "v1", "accepted_at": accepted})
+        # Consent is not deleted with its identity: removing such an identity is a retention decision.
+        with pytest.raises(IntegrityError, match="fk_legal_consent_user_id_useraccount"):
+            run(migrated_url, "DELETE FROM useraccount WHERE id = :id", {"id": user_id})
+        assert run(migrated_url, "SELECT count(*) FROM legal_consent WHERE user_id = :id", {"id": user_id}) == [(3,)]
+    finally:
+        engine.dispose()
+
+
 def test_postgres_enforces_the_academy_invariants(migrated_url):
     """The Academy constraints hold in PostgreSQL itself, not only in SQLite."""
     engine = create_engine(migrated_url)
@@ -414,7 +625,7 @@ def test_postgres_enforces_the_academy_invariants(migrated_url):
             operator = create_user(session, email="academy-admin@example.com", password="admin-password",
                                    full_name="Academy Admin", roles=[IdentityRole.ADMIN])
             member = create_user(session, email="academy-member@example.com", password="member-password",
-                                 full_name="Academy Member", roles=[IdentityRole.MEMBER])
+                                 full_name="Academy Member")
             session.flush()  # create_user only stages the identities
             events = [
                 AcademyEvent(slug=slug, title=slug, event_type=AcademyEventType.OPEN_SESSION,
@@ -552,10 +763,10 @@ def test_application_runs_against_the_migrated_database():
         try:
             with Session(engine) as session:
                 create_user(session, email="admin@example.com", password="admin-password", full_name="Admin", roles=[IdentityRole.ADMIN])
-                create_user(session, email="member@example.com", password="member-password", full_name="Member", roles=[IdentityRole.MEMBER])
+                create_user(session, email="member@example.com", password="member-password", full_name="Member")
                 disabled = create_user(session, email="disabled@example.com", password="disabled-password", full_name="Disabled",
                                        roles=[IdentityRole.ADMIN])
-                disabled.status = AccountStatus.DISABLED
+                disabled.status = AccountStatus.DEACTIVATED
                 session.commit()
 
             with TestClient(app) as client:
@@ -570,7 +781,7 @@ def test_application_runs_against_the_migrated_database():
                 admin = token("Admin@Example.com", "admin-password")
                 member = token("member@example.com", "member-password")
                 assert client.get("/api/v1/auth/me", headers=admin).json()["roles"] == ["admin"]
-                assert client.get("/api/v1/auth/me", headers=member).json()["roles"] == ["member"]
+                assert client.get("/api/v1/auth/me", headers=member).json()["roles"] == []
                 assert client.post("/api/v1/auth/login", json={"email": "member@example.com", "password": "wrong"}).status_code == 401
                 assert client.post("/api/v1/auth/login", json={"email": "disabled@example.com", "password": "disabled-password"}).status_code == 401
 
@@ -587,7 +798,7 @@ def test_application_runs_against_the_migrated_database():
                 assert client.post("/api/v1/auth/verify-email", json={"token": verification}).status_code == 200
                 assert client.post("/api/v1/auth/verify-email", json={"token": verification}).status_code == 400
                 registrant_token = token("registrant@example.com", "registrant-passphrase")
-                assert client.get("/api/v1/auth/me", headers=registrant_token).json()["roles"] == ["member"]
+                assert client.get("/api/v1/auth/me", headers=registrant_token).json()["roles"] == []
 
             probe = TestClient(admin_probe)
             assert probe.get("/admin-probe").status_code == 401

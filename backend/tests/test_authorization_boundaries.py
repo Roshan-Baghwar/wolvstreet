@@ -72,7 +72,7 @@ def auth(user_id: uuid.UUID) -> dict:
 
 # --- Authentication (401) -------------------------------------------------------
 
-PROBE_PATHS = ["/role/member", "/role/mentor", "/ops", "/admin"]
+PROBE_PATHS = ["/role/staff", "/role/mentor", "/ops", "/admin"]
 
 
 def expired_token(user_id: uuid.UUID) -> str:
@@ -84,7 +84,7 @@ def expired_token(user_id: uuid.UUID) -> str:
 @pytest.mark.parametrize("path", PROBE_PATHS)
 def test_missing_invalid_expired_or_disabled_credentials_are_401_on_every_layer(probe, path):
     active = make_user("active@example.com", *IdentityRole)
-    disabled = make_user("disabled@example.com", *IdentityRole, status=AccountStatus.DISABLED)
+    disabled = make_user("disabled@example.com", *IdentityRole, status=AccountStatus.DEACTIVATED)
     for headers in (
         {},
         {"Authorization": "Bearer not-a-jwt"},
@@ -101,7 +101,7 @@ def test_missing_invalid_expired_or_disabled_credentials_are_401_on_every_layer(
 
 @pytest.mark.parametrize("held", list(IdentityRole))
 def test_each_role_grants_only_itself(probe, held):
-    """Roles are not hierarchical: ADMIN does not imply STAFF/MENTOR/MEMBER and no role implies ADMIN."""
+    """Roles are not hierarchical: ADMIN does not imply STAFF/MENTOR and no role implies ADMIN."""
     headers = auth(make_user(f"{held.value}@example.com", held))
     for required in IdentityRole:
         expected = 200 if required == held else 403
@@ -117,9 +117,11 @@ def test_identity_without_roles_is_authenticated_but_authorised_for_nothing(prob
         assert probe.get(path, headers=headers).status_code == 403, path
 
 
-def test_platform_roles_are_exactly_the_four_foundation_roles():
-    """Product relationships are domain records, never platform roles."""
-    assert {role.name for role in IdentityRole} == {"MEMBER", "STAFF", "MENTOR", "ADMIN"}
+def test_platform_roles_are_exactly_the_global_operator_roles():
+    """Product relationships are domain records, never platform roles, and an
+    ordinary participant holds no role: the generic MEMBER role is retired."""
+    assert {role.name for role in IdentityRole} == {"STAFF", "MENTOR", "ADMIN"}
+    assert "MEMBER" not in IdentityRole.__members__ and "member" not in {role.value for role in IdentityRole}
 
 
 def test_role_primitives_reject_empty_role_sets():
@@ -130,7 +132,7 @@ def test_role_primitives_reject_empty_role_sets():
 
 
 def test_forbidden_does_not_describe_the_missing_role(probe):
-    response = probe.get("/admin", headers=auth(make_user("member@example.com", IdentityRole.MEMBER)))
+    response = probe.get("/admin", headers=auth(make_user("member@example.com", IdentityRole.STAFF)))
     assert response.status_code == 403
     assert response.json() == {"detail": "You do not have access to this resource."}
 

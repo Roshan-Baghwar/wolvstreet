@@ -77,11 +77,12 @@ Authentication alone grants only `GET /auth/me`.
 | `ADMIN` | Platform-wide administrative authority. | No route yet (the legacy admin routes were retired in Task 10); every future admin route uses `get_current_admin`. |
 | `STAFF` | Operational authority, only where an endpoint explicitly accepts it. | No route yet. |
 | `MENTOR` | Mentoring/instructor capability, only where an endpoint explicitly requires it. | No route yet. |
-| `MEMBER` | An ordinary authenticated platform identity. Grants access to **no** product. | No route yet. |
 
-- Roles are **not hierarchical**. ADMIN does not imply STAFF, MENTOR or
-  MEMBER, and no role implies ADMIN. An endpoint lists every role it accepts.
-- An identity may hold several roles, or none.
+- Roles are **not hierarchical**. ADMIN does not imply STAFF or MENTOR, and
+  no role implies ADMIN. An endpoint lists every role it accepts.
+- An identity may hold several roles, or none. An ordinary participant holds
+  none: the generic `MEMBER` role is retired (Layer 1 architecture D-19,
+  revision `38eeed05f0b0`).
 - Roles are platform-level. Product participation or product capability
   (`ACADEMY_STUDENT`, `LAB_MEMBER`, `FLOOR_TRADER`, `INSTRUCTOR`, `COUNSELOR`, …)
   is **not** a role. It belongs in the domain that owns that product.
@@ -173,7 +174,7 @@ Findings:
 - `test_route_inventory_every_non_public_route_keeps_its_admin_guard` pins
   the public/identity route set and the admin route count, and
   `test_every_admin_route_rejects_an_authenticated_member` checks each admin
-  route returns 403 to a MEMBER+STAFF+MENTOR identity.
+  route returns 403 to a STAFF+MENTOR identity.
 
 ## Current route inventory (Task 10)
 
@@ -192,7 +193,7 @@ Structural tests replace the Task 04 counts (Clean-Slate D11):
   `get_current_admin`. Adding a public route is a deliberate, reviewed change
   to that allowlist.
 - `test_every_admin_route_rejects_an_authenticated_member` checks every admin
-  route (as V2 domains add them) returns 403 to a MEMBER+STAFF+MENTOR identity.
+  route (as V2 domains add them) returns 403 to a STAFF+MENTOR identity.
 - `test_every_mounted_route_comes_from_the_audited_route_modules` ensures
   nothing is mounted around the audited route modules.
 

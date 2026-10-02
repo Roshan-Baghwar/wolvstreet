@@ -96,13 +96,14 @@ def token_rows() -> list[EmailVerificationToken]:
 # --- Registration -----------------------------------------------------------------
 
 
-def test_registration_creates_an_active_unverified_member_identity(client):
+def test_registration_creates_a_pending_identity_without_roles(client):
     response = register(client)
     assert response.status_code == 202
     assert response.json() == ACCEPTED
     user = account()
-    assert user.status == AccountStatus.ACTIVE and user.is_active
+    assert user.status == AccountStatus.PENDING_VERIFICATION and not user.is_active
     assert user.email_verified_at is None and not user.can_authenticate
+    assert user.roles == set()
     assert user.full_name == "New Person"
     assert verify_password(PASSWORD, user.hashed_password) and user.hashed_password != PASSWORD
     [token] = token_rows()
@@ -187,14 +188,14 @@ def test_registration_cannot_request_roles_status_or_verification(client, extra)
 
 def test_registration_and_verification_grant_no_privileged_role_or_product_membership(client):
     register(client)
-    assert account().roles == {IdentityRole.MEMBER}
+    assert account().roles == set()
     with Session(engine) as session:
         token = issue_email_verification_token(session, account())
         session.commit()
     assert client.post(VERIFY, json={"token": token}).status_code == 200
-    assert account().roles == {IdentityRole.MEMBER}
+    assert account().roles == set()
     with Session(engine) as session:
-        assert session.exec(select(UserRole.role)).all() == [IdentityRole.MEMBER]
+        assert session.exec(select(UserRole.role)).all() == []
     assert count(AcademyParticipant) == 0
     tables = {table for table in inspect(engine).get_table_names()
               if table not in {"useraccount", "userrole", "email_verification_token"}}
@@ -224,33 +225,34 @@ def test_verification_consumes_the_token_and_allows_sign_in(client):
     assert response.json() == {"email_verified": True}
     user = account()
     assert user.email_verified_at is not None and user.can_authenticate
+    assert user.status == AccountStatus.ACTIVE
     [row] = token_rows()
     assert row.consumed_at == user.email_verified_at
     signed_in = login(client)
     assert signed_in.status_code == 200
     me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {signed_in.json()['access_token']}"})
     assert me.json() == {"id": str(user.id), "email": "new.person@example.com", "full_name": "New Person",
-                         "status": "active", "roles": ["member"]}
+                         "status": "active", "roles": []}
 
 
-def test_a_disabled_account_cannot_authenticate_even_after_verification(client):
+def test_a_deactivated_account_cannot_authenticate_even_after_verification(client):
     token = register_with_token()
     assert client.post(VERIFY, json={"token": token}).status_code == 200
     signed_in = {"Authorization": f"Bearer {login(client).json()['access_token']}"}
     with Session(engine) as session:
-        session.get(UserAccount, account().id).status = AccountStatus.DISABLED
+        session.get(UserAccount, account().id).status = AccountStatus.DEACTIVATED
         session.commit()
     assert login(client).json() == REJECTED_LOGIN
     assert client.get("/api/v1/auth/me", headers=signed_in).status_code == 401
 
 
-def test_verifying_a_disabled_account_does_not_enable_it(client):
+def test_verifying_a_deactivated_account_does_not_enable_it(client):
     token = register_with_token()
     with Session(engine) as session:
-        session.get(UserAccount, account().id).status = AccountStatus.DISABLED
+        session.get(UserAccount, account().id).status = AccountStatus.DEACTIVATED
         session.commit()
     assert client.post(VERIFY, json={"token": token}).status_code == 200
-    assert account().status == AccountStatus.DISABLED and account().email_verified
+    assert account().status == AccountStatus.DEACTIVATED and account().email_verified
     assert login(client).json() == REJECTED_LOGIN
 
 

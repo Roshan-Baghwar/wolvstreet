@@ -20,8 +20,8 @@ from app.services.identity import EmailVerificationFailed, RegistrationError, au
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-# Public registration creates an unverified MEMBER identity only; it grants no
-# other role and no Academy/Lab/Floor/Mind participation. Administrators are
+# Public registration creates a PENDING_VERIFICATION identity only; it grants no
+# role and no Academy/Lab/Floor/Mind participation. Administrators are
 # still provisioned by app/scripts/create_admin.py, never through the API.
 #
 # Login is identity-only: any active, email-verified account may obtain a

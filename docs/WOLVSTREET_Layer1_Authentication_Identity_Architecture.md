@@ -741,10 +741,10 @@ and verified against `backend/app` and `frontend/src`.
 | Area | Current implementation | Target |
 |---|---|---|
 | Registration endpoint | `POST /api/v1/auth/register` | To be defined in implementation |
-| State after registration | `ACTIVE`, unverified (`email_verified_at` NULL), `MEMBER` granted | `PENDING_VERIFICATION`; no role (D-19) |
+| State after registration | `PENDING_VERIFICATION`, no role (Phase 01, revision `38eeed05f0b0`) | `PENDING_VERIFICATION`; no role (D-19) |
 | Repeat registration, existing address | Issues no token; changes nothing | Single pending identity, restartable through email ownership (D-17) |
-| Identity states | `ACTIVE` / `DISABLED`; verification a separate field | Four states (D-11) |
-| Terms / Privacy acceptance | Not captured; request rejects unknown fields | Required; append-only consent record (D-20) |
+| Identity states | Four states persisted (Phase 01); `DISABLED` migrated to `DEACTIVATED`; no suspend/restore/deactivate operation yet | Four states (D-11) |
+| Terms / Privacy acceptance | `legal_consent` table exists (Phase 01); not yet captured at registration | Required; append-only consent record (D-20) |
 | Verification token | `secrets.token_urlsafe(32)`; SHA-256 hash; ~24 h; single-use | Link with fragment token; no session (D-18) |
 | Verification delivery | **Not implemented** (token discarded by the route) | Transactional email (D-22) |
 | Resend verification | Not implemented | Rate-limited resend |
