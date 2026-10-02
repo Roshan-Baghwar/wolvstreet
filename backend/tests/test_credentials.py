@@ -439,3 +439,140 @@ def test_set_password_stores_only_a_hash():
     user = UserAccount(email=EMAIL, full_name=NAME, hashed_password="")
     set_password(user, GOOD)
     assert user.hashed_password.startswith("$argon2id$") and GOOD not in user.hashed_password
+
+
+# --- Canonical representation (NFKC) across the new-password pipeline ----------
+#
+# submitted -> canonical (NFKC) -> policy -> breach check -> Argon2id. Legacy
+# bcrypt hashes are verified against the password exactly as typed and only
+# canonicalised when re-hashed as Argon2id.
+
+FULLWIDTH_GOOD = "ｔｕｌｉｐ ｏｒｂｉｔ ｃａｎｙｏｎ ｌａｎｔｅｒｎ"   # NFKC -> GOOD
+CAFE_NFC, CAFE_NFD = "café orbit lantern", "café orbit lantern"
+
+
+def sha1_upper(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8")).hexdigest().upper()
+
+
+def test_canonical_form_is_nfkc_and_idempotent():
+    assert passwords.canonical_password(FULLWIDTH_GOOD) == GOOD
+    assert passwords.canonical_password(CAFE_NFD) == CAFE_NFC
+    assert passwords.canonical_password(passwords.canonical_password(FULLWIDTH_GOOD)) == GOOD
+
+
+@pytest.mark.parametrize("submitted, canonical", [(FULLWIDTH_GOOD, GOOD), (CAFE_NFD, CAFE_NFC)])
+def test_breach_check_sees_the_canonical_form(submitted, canonical):
+    fetcher = RecordingFetcher(breached=(canonical,))      # the corpus holds the canonical spelling
+    with pytest.raises(PasswordRejected, match="data breach"):
+        assess_new_password(submitted, breach_checker=RangeLookupChecker(fetcher))
+    assert fetcher.sent == [sha1_upper(canonical)[:5]]
+
+
+def test_breach_lookup_never_uses_the_raw_submitted_form():
+    seen = []
+
+    class Spy:
+        def check(self, password):
+            seen.append(password)
+            return BreachStatus.NOT_FOUND
+
+    assess_new_password(FULLWIDTH_GOOD, breach_checker=Spy())
+    assert seen == [GOOD]
+
+
+def test_canonical_breach_lookup_discloses_only_the_prefix(caplog):
+    caplog.set_level(logging.DEBUG)
+    fetcher = RecordingFetcher()
+    assess_new_password(FULLWIDTH_GOOD, breach_checker=RangeLookupChecker(fetcher))
+    digest = sha1_upper(GOOD)
+    assert fetcher.sent == [digest[:5]] and all(len(prefix) == 5 for prefix in fetcher.sent)
+    for secret in (GOOD, FULLWIDTH_GOOD, digest, digest[5:], sha1_upper(FULLWIDTH_GOOD)):
+        assert all(secret not in sent for sent in fetcher.sent) and secret not in caplog.text
+
+
+def test_canonical_breach_check_fails_open_and_local_policy_stays_authoritative():
+    down = RangeLookupChecker(RecordingFetcher(fail=True))
+    assess_new_password(FULLWIDTH_GOOD, breach_checker=down)
+    with pytest.raises(PasswordRejected, match="too common"):
+        assess_new_password("ｐａｓｓｗｏｒｄ１２３４", breach_checker=down)          # fullwidth "password1234"
+    with pytest.raises(PasswordRejected, match="WOLVSTREET"):
+        assess_new_password("ＷＯＬＶＳＴＲＥＥＴ２０２６", breach_checker=down)
+
+
+def test_policy_length_is_measured_on_the_canonical_form():
+    eleven = "café orbit!"                         # 12 code points submitted, 11 canonical
+    assert len(eleven) == 12 and len(passwords.canonical_password(eleven)) == 11
+    with pytest.raises(PasswordRejected, match="at least 12"):
+        assess_new_password(eleven)
+    fits = ("café " + "tulip orbit canyon lantern " * 5)[:129]  # 129 submitted, 128 canonical
+    assert len(fits) == 129 and len(passwords.canonical_password(fits)) == 128
+    assess_new_password(fits)
+    expands = "㎏" + "tulip orbit canyon lantern " * 5                # "㎏" -> "kg": canonical grows
+    expands = expands[:128]
+    assert len(expands) == 128 and len(passwords.canonical_password(expands)) == 129
+    with pytest.raises(PasswordRejected, match="at most 128"):          # refused, never truncated
+        assess_new_password(expands)
+
+
+def test_contextual_check_compares_canonical_forms():
+    with pytest.raises(PasswordRejected, match="your name"):
+        assess_new_password("ＡｓｈａＲａｏ２０２６！！", email=EMAIL, full_name=NAME)
+    with pytest.raises(PasswordRejected, match="your name"):
+        assess_new_password("AshaRao2026!!", email=EMAIL, full_name="Ａｓｈａ Ｒａｏ")
+
+
+def test_assessed_and_stored_credential_is_the_canonical_form():
+    assess_new_password(FULLWIDTH_GOOD)
+    user = UserAccount(email=EMAIL, full_name=NAME, hashed_password="")
+    set_password(user, FULLWIDTH_GOOD)
+    reference = PasswordHasher().verify(user.hashed_password, GOOD.encode())  # hash of the canonical bytes
+    assert reference is True
+    assert verify_password(FULLWIDTH_GOOD, user.hashed_password) and verify_password(GOOD, user.hashed_password)
+
+
+def test_legacy_bcrypt_is_verified_exactly_as_typed_not_canonicalised():
+    legacy = bcrypt_hash(CAFE_NFD)                       # made from the raw (decomposed) input
+    assert not verify_password(CAFE_NFC, legacy)         # canonical spelling is NOT the legacy password
+    assert verify_and_update(CAFE_NFC, legacy) == passwords.PasswordCheck(valid=False)
+    fullwidth_legacy = bcrypt_hash(FULLWIDTH_GOOD)
+    assert not verify_password(GOOD, fullwidth_legacy)
+    assert verify_password(FULLWIDTH_GOOD, fullwidth_legacy)
+
+
+def test_bcrypt_upgrade_canonicalises_only_at_the_upgrade_boundary(db):
+    add_account(db, hashed_password=bcrypt_hash(CAFE_NFD))
+    assert authenticate(db, EMAIL, CAFE_NFC) is None      # legacy semantics: no match, no upgrade
+    db.commit()
+    assert stored_hash(EMAIL).startswith("$2b$")
+    assert authenticate(db, EMAIL, CAFE_NFD) is not None  # exact legacy input: upgrade
+    db.commit()
+    upgraded = stored_hash(EMAIL)
+    assert PasswordHasher().verify(upgraded, CAFE_NFC.encode())          # Argon2id of the canonical form
+    # From now on Argon2id semantics apply: the same typed password, in any
+    # Unicode spelling, keeps authenticating.
+    assert authenticate(db, EMAIL, CAFE_NFD) is not None and authenticate(db, EMAIL, CAFE_NFC) is not None
+    db.commit()
+    assert stored_hash(EMAIL) == upgraded                 # no further rewrites
+
+
+def test_bcrypt_upgrade_does_not_apply_the_new_password_policy(db):
+    # A legacy password that the new policy would refuse must still sign in and
+    # upgrade; locking existing users out is not the migration's job.
+    add_account(db, hashed_password=bcrypt_hash("password1234"))
+    assert authenticate(db, EMAIL, "password1234") is not None
+    db.commit()
+    assert stored_hash(EMAIL).startswith("$argon2id$")
+
+
+@pytest.mark.parametrize("stored", ["x", "$argon2id$v=19$garbage", "$2b$" + "!" * 56])
+def test_malformed_hashes_fail_safely_for_unicode_input(stored):
+    for candidate in (FULLWIDTH_GOOD, CAFE_NFD, "tulip \ud800 orbit"):
+        assert verify_and_update(candidate, stored) == passwords.PasswordCheck(valid=False)
+
+
+def test_unknown_account_verification_uses_the_canonical_argon2id_path(db):
+    from app.services import identity
+    assert identity._UNKNOWN_ACCOUNT_HASH.startswith("$argon2id$")
+    for candidate in (FULLWIDTH_GOOD, CAFE_NFD, "tulip \ud800 orbit"):
+        assert authenticate(db, "nobody@example.com", candidate) is None

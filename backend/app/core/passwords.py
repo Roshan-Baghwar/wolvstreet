@@ -50,9 +50,12 @@ _hasher = PasswordHasher(
 )
 
 
-def normalise_password(password: str) -> str:
-    """NFKC form (NIST SP 800-63B), so the same password typed on different
-    devices or keyboards hashes identically. Nothing is trimmed or truncated."""
+def canonical_password(password: str) -> str:
+    """The one canonical representation of an Argon2id-era password: Unicode
+    NFKC (NIST SP 800-63B), so the same password typed on different devices
+    or keyboards is the same credential. Nothing is trimmed or truncated, and
+    the form is idempotent. Policy, breach screening, hashing and Argon2id
+    verification all operate on it; legacy bcrypt verification does not."""
     return unicodedata.normalize("NFKC", password)
 
 
@@ -65,7 +68,7 @@ def _encoded(password: str) -> Optional[bytes]:
 
 def hash_password(password: str) -> str:
     """Argon2id PHC string for ``password`` (salted; never reversible)."""
-    encoded = _encoded(normalise_password(password))
+    encoded = _encoded(canonical_password(password))
     if encoded is None:
         raise ValueError("Password is not valid Unicode text.")
     return _hasher.hash(encoded)
@@ -87,7 +90,7 @@ _INVALID = PasswordCheck(valid=False)
 
 
 def _verify_argon2(password: str, stored: str) -> PasswordCheck:
-    encoded = _encoded(normalise_password(password))
+    encoded = _encoded(canonical_password(password))
     if encoded is None:
         return _INVALID
     try:
@@ -98,8 +101,8 @@ def _verify_argon2(password: str, stored: str) -> PasswordCheck:
 
 
 def _verify_bcrypt(password: str, stored: str) -> PasswordCheck:
-    # Legacy hashes were made from the password exactly as typed, before NFKC
-    # normalisation existed, and only for passwords of at most 72 bytes. A
+    # Legacy hashes were made from the password exactly as typed, before
+    # canonicalisation existed, and only for passwords of at most 72 bytes. A
     # longer candidate could only match through bcrypt's truncation; accepting
     # it would then re-hash a *different* password under Argon2id.
     encoded = _encoded(password)
@@ -109,6 +112,9 @@ def _verify_bcrypt(password: str, stored: str) -> PasswordCheck:
         valid = bcrypt.checkpw(encoded, stored.encode("ascii"))
     except (ValueError, TypeError, UnicodeEncodeError):
         return _INVALID
+    # Canonicalisation happens only here, at the upgrade boundary: the
+    # replacement is the Argon2id hash of the canonical form, which is what
+    # every later Argon2id verification of the same typed password computes.
     return PasswordCheck(valid=True, replacement_hash=hash_password(password)) if valid else _INVALID
 
 

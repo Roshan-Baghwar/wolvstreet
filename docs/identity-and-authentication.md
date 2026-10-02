@@ -193,9 +193,15 @@ GET  /api/v1/auth/me     → {id, email, full_name, status, roles}
 ## Password credentials (architecture D-08, D-21)
 
 ```
-password ─► local policy ─► breached-password check ─► Argon2id hash ─► UserAccount.hashed_password
-            (policy.py)     (breach.py, fail-open)     (app/core/passwords.py)
+password ─► canonical (NFKC) ─► local policy ─► breached-password check ─► Argon2id hash ─► UserAccount.hashed_password
+                                (policy.py)     (breach.py, fail-open)     (app/core/passwords.py)
 ```
+
+- **Canonical representation:** a new password is converted once to Unicode
+  NFKC (`canonical_password`). Length, contextual and blocklist checks, the
+  breach lookup and Argon2id hashing/verification all use that exact form, so
+  the password judged is the credential stored. Only legacy bcrypt
+  verification uses the password exactly as typed (see below).
 
 All password handling goes through `app/services/credentials/`
 (`assess_new_password`, `set_password`, `verify_user_password`). Future
@@ -203,7 +209,8 @@ registration, login, reset and password-change flows use these and never
 touch hashes directly.
 
 - **Policy** (`credentials/policy.py`, authoritative, local): 12–128
-  characters counted as submitted (code points; never trimmed or truncated).
+  characters of the canonical form (code points; never trimmed or truncated —
+  a password whose canonical form exceeds 128 is refused).
   No composition rules; spaces, passphrases and any Unicode are allowed.
   Rejected: passwords built on WOLVSTREET/WOLVS, the email address or the
   person's name (allowing for case, spacing, symbols, digits and common
@@ -219,13 +226,16 @@ touch hashes directly.
   `BREACHED_PASSWORD_CHECK` = `hibp` (default) or `disabled` (tests).
 - **Hashing** (`app/core/passwords.py`): Argon2id via `argon2-cffi`;
   baseline 19 MiB, 2 iterations, 1 lane, 16-byte salt, 32-byte hash, defined
-  once in `ARGON2_PARAMETERS`. Passwords are NFKC-normalised before hashing.
+  once in `ARGON2_PARAMETERS`. Hashing and verification use the canonical form.
   Parameters are recorded in each hash; raising them upgrades hashes on the
   next successful sign-in. No pepper in v1.
 - **bcrypt upgrade:** hashes created before Argon2id (`$2a$`/`$2b$`/`$2y$`)
   still verify (as typed, and only for candidates of at most 72 bytes, so
-  bcrypt truncation can never match). A *successful* sign-in replaces the
-  hash with Argon2id; the replacement is conditional on the stored hash being
+  bcrypt truncation can never match) — never canonicalised, since the hash
+  was made from the raw input. A *successful* sign-in replaces the hash with
+  the Argon2id hash of the canonical form (canonicalisation happens only at
+  this upgrade boundary; the new password policy is not applied, so no
+  existing user is locked out). Afterwards Argon2id semantics apply; the replacement is conditional on the stored hash being
   unchanged, so it never overwrites a concurrent credential change. Failed
   sign-ins and other accounts are untouched; there is no bulk migration and
   no forced reset. Any other stored value (e.g. placeholder `x`) fails to

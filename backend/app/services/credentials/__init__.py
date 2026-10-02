@@ -3,6 +3,9 @@
     password input
           │
           ▼
+    canonical form ────────── app.core.passwords.canonical_password (NFKC)
+          │
+          ▼
     local policy ─────────── policy.py: length, context, common/weak (authoritative)
           │
           ▼
@@ -24,7 +27,7 @@ from sqlalchemy import update
 from sqlmodel import Session
 
 from app.core.config import get_settings
-from app.core.passwords import hash_password, verify_and_update
+from app.core.passwords import canonical_password, hash_password, verify_and_update
 from app.models import UserAccount
 from app.services.credentials.breach import BreachedPasswordChecker, BreachStatus, NoBreachCheck, hibp_checker
 from app.services.credentials.policy import (
@@ -61,16 +64,19 @@ def assess_new_password(
 ) -> None:
     """Raise ``PasswordRejected`` unless ``password`` may become a credential.
 
-    The local policy runs first and alone decides most cases, so it holds
-    even when the external lookup is unavailable (in which case the password
-    is accepted on the local policy alone).
+    Every check sees the canonical form, the exact representation that
+    ``set_password`` will hash, so the password judged is the credential
+    stored. The local policy runs first and alone decides most cases, so it
+    holds even when the external lookup is unavailable (in which case the
+    password is accepted on the local policy alone).
     """
+    candidate = canonical_password(password) if isinstance(password, str) else password
     try:
-        validate_password_policy(password, email=email, full_name=full_name)
+        validate_password_policy(candidate, email=email, full_name=full_name)
     except PasswordPolicyViolation as exc:
         raise PasswordRejected(str(exc)) from None
     checker = breach_checker if breach_checker is not None else default_breach_checker()
-    if checker.check(password) is BreachStatus.BREACHED:
+    if checker.check(candidate) is BreachStatus.BREACHED:
         raise PasswordRejected(_BREACHED_MESSAGE)
 
 

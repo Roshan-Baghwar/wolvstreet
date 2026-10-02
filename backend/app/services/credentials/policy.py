@@ -3,10 +3,13 @@ common/weak-password rules. Purely local and deterministic; no I/O beyond
 reading the bundled blocklist.
 
 No composition rules: any Unicode text of the right length is acceptable
-unless it is obviously guessable. Length is counted in characters (code
-points) exactly as submitted; nothing is trimmed or truncated.
+unless it is obviously guessable. Callers pass the canonical (NFKC) form
+(``app.services.credentials.assess_new_password`` does), so length is counted
+in characters (code points) of the credential actually stored; nothing is
+trimmed or truncated.
 """
 import re
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
@@ -73,6 +76,9 @@ def is_common_password(password: str) -> bool:
 
 
 def _context_terms(email: Optional[str], full_name: Optional[str]) -> list[str]:
+    # Same canonical (NFKC) form as the password, so the comparison is symmetric.
+    email = unicodedata.normalize("NFKC", email) if email else email
+    full_name = unicodedata.normalize("NFKC", full_name) if full_name else full_name
     terms = set(CONTEXT_TERMS)
     if email:
         local, _, domain = email.casefold().partition("@")

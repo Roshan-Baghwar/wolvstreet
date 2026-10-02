@@ -1,9 +1,11 @@
 """Breached-password screening by k-anonymity range lookup (architecture D-21).
 
-The password is hashed with SHA-1 locally; only the first five hexadecimal
-characters of that digest leave the process. The provider answers with every
-known suffix sharing the prefix, and the match is made here. The password,
-the full digest and the suffix are never sent or logged.
+Callers pass the canonical (NFKC) password -- the representation that is
+hashed and stored (``assess_new_password`` does). It is hashed with SHA-1
+locally; only the first five hexadecimal characters of that digest leave the
+process. The provider answers with every known suffix sharing the prefix,
+and the match is made here. The password, the full digest and the suffix are
+never sent or logged.
 
 Screening is fail-open with respect to the provider: if it cannot be reached
 or answers unexpectedly, the result is ``UNAVAILABLE`` and the caller carries
