@@ -3,12 +3,12 @@ import logging
 import traceback
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes import academy_admin, academy_participant, academy_public, auth, health
 from app.core.config import get_settings
+from app.core.request_security import RequestOriginGuard
 
 settings = get_settings()
 logging.basicConfig(level=settings.LOG_LEVEL)
@@ -35,13 +35,10 @@ async def safe_server_errors(request, call_next):
         logger.error("Unhandled request failure type=%s frames=%s", type(exc).__name__, frames)
         return JSONResponse({"detail": "An unexpected server error occurred. Please try again."}, status_code=500)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# The browser API is same-origin /api/v1 on each host (D-14, D-40): no CORS.
+# The Origin / Fetch Metadata guard runs before routing (D-44); the host check,
+# when configured, runs before it.
+app.add_middleware(RequestOriginGuard, app_origin=settings.APP_ORIGIN, api_prefix=settings.API_V1_PREFIX)
 if settings.trusted_hosts_list:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts_list)
 

@@ -7,8 +7,11 @@ from app.models.enums import AccountStatus, IdentityRole
 
 
 class LoginRequest(BaseModel):
+    """Sign-in. The password is not policy-checked here (it is verified), only
+    bounded, so an oversized value is refused before any hashing."""
+
     email: EmailStr
-    password: str
+    password: str = Field(max_length=1024)
 
 
 class RegistrationRequest(BaseModel):
@@ -40,14 +43,28 @@ class EmailVerificationResponse(BaseModel):
     email_verified: Literal[True] = True
 
 
-class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-
-
 class CurrentUserResponse(BaseModel):
+    """The authenticated identity and its authorization snapshot: ``roles``
+    are those the request was authorized with (``ResolvedSession.roles``).
+    Never carries a credential, session token or token digest."""
+
     id: UUID
     email: str  # stored identity is authoritative; not re-validated on output
     full_name: str
     status: AccountStatus
     roles: list[IdentityRole]
+
+
+class ErrorCode(BaseModel):
+    code: str
+    message: str
+
+
+class CodedError(BaseModel):
+    """Error body with a stable machine-readable ``code``."""
+
+    detail: ErrorCode
+
+
+class MessageError(BaseModel):
+    detail: str

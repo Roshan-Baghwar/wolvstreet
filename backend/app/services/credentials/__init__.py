@@ -12,7 +12,7 @@
     breached-password check ─ breach.py: k-anonymity lookup, fail-open
           │
           ▼
-    hashing / verification ── app.core.passwords: Argon2id (+ legacy bcrypt)
+    hashing / verification ── app.core.passwords: Argon2id (the only scheme, D-42)
           │
           ▼
     UserAccount.hashed_password
@@ -27,7 +27,7 @@ from sqlalchemy import update
 from sqlmodel import Session
 
 from app.core.config import get_settings
-from app.core.passwords import canonical_password, hash_password, verify_for_authentication
+from app.core.passwords import PasswordCheck, canonical_password, hash_password, verify_for_authentication
 from app.models import UserAccount
 from app.services.credentials.breach import BreachedPasswordChecker, BreachStatus, NoBreachCheck, hibp_checker
 from app.services.credentials.policy import (
@@ -39,7 +39,7 @@ from app.services.credentials.policy import (
 
 __all__ = [
     "PASSWORD_MAX_LENGTH", "PASSWORD_MIN_LENGTH", "PasswordRejected", "assess_new_password",
-    "default_breach_checker", "reject_unknown_account", "set_password", "verify_user_password",
+    "default_breach_checker", "set_password", "stage_credential_upgrade", "verify_credential",
 ]
 
 
@@ -86,31 +86,36 @@ def set_password(user: UserAccount, password: str) -> None:
     user.hashed_password = hash_password(password)
 
 
-def verify_user_password(session: Session, user: UserAccount, password: str) -> bool:
-    """True if ``password`` is ``user``'s current credential.
+def verify_credential(password: str, stored_hash: Optional[str]) -> PasswordCheck:
+    """Verify a sign-in password against an identity's stored credential
+    (``stored_hash=None`` for an email with no account).
 
-    On success, a legacy bcrypt hash (or an Argon2id hash with outdated
-    parameters) is replaced by a fresh Argon2id hash, staged on ``session``
-    for the caller to commit. The replacement only applies if the stored hash
-    is still the one that was verified, so it can never overwrite a credential
-    changed concurrently. A failed verification changes nothing, and costs
-    the same as for any other stored format or an unknown account.
+    Call with no transaction or lock open: this is the expensive Argon2id step
+    (D-39, D-41). A failure costs the same whatever was stored, so response
+    time reveals neither whether the account exists nor what it stores. On
+    success ``replacement_hash`` is set when the stored hash uses outdated
+    Argon2id parameters; ``stage_credential_upgrade`` applies it.
     """
-    stored = user.hashed_password
-    result = verify_for_authentication(password, stored)
-    if not result.valid:
-        return False
-    if result.replacement_hash is not None:
-        session.execute(
-            update(UserAccount)
-            .where(UserAccount.id == user.id, UserAccount.hashed_password == stored)
-            .values(hashed_password=result.replacement_hash)
-        )
-    return True
+    return verify_for_authentication(password, stored_hash)
 
 
-def reject_unknown_account(password: str) -> bool:
-    """Spend a failed verification's work for an email with no account, so
-    that response time does not reveal whether the account exists. Always False."""
-    verify_for_authentication(password, None)
-    return False
+def stage_credential_upgrade(session: Session, user_id, *, verified_hash: str, replacement_hash: Optional[str]) -> str:
+    """Stage ``replacement_hash`` (from ``verify_credential``) on ``session``
+    and return the credential hash now in effect in this transaction: the
+    replacement if it applied, else ``verified_hash``.
+
+    The replacement applies only while the stored hash is still the one that
+    was verified, so it never overwrites a credential changed concurrently;
+    session creation then refuses, because the credential is not the one
+    verified (D-39). Run it in the serialization transaction, before
+    ``create_session``.
+    """
+    if replacement_hash is None:
+        return verified_hash
+    result = session.execute(
+        update(UserAccount)
+        .where(UserAccount.id == user_id, UserAccount.hashed_password == verified_hash)
+        .values(hashed_password=replacement_hash)
+        .execution_options(synchronize_session=False)
+    )
+    return replacement_hash if result.rowcount == 1 else verified_hash

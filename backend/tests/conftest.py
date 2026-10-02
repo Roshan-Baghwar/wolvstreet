@@ -13,8 +13,11 @@ if any(mode in {'production', 'staging'} for mode in (os.getenv('ENVIRONMENT', '
 os.environ.update({
     'ENVIRONMENT': 'test',
     'DATABASE_URL': 'sqlite://',
-    'JWT_SECRET_KEY': 'testsecret',
+    # The application host as the browser sees it (D-40); tests/auth_helpers.py
+    # drives the API from this origin.
+    'APP_ORIGIN': 'https://app.wolvstreet.test',
+    'LOGIN_THROTTLE_SECRET': 'test-only-login-throttle-key',
     'TRUSTED_HOSTS': '',
-    'CORS_ORIGINS': 'http://localhost:5173,http://localhost:5174',
+    'TRUSTED_PROXIES': '',
     'BREACHED_PASSWORD_CHECK': 'disabled',
 })

@@ -1,8 +1,10 @@
-"""Server-side Layer 1 sessions (Phase 03A): token, creation, validity,
-renewal, revocation, lifecycle interaction, cleanup and the cookie contract.
+"""Server-side Layer 1 sessions (Phase 03A, activated in 03B): token,
+creation, validity, renewal, revocation, lifecycle interaction, cleanup and
+the cookie contract.
 
-The service is inert in 03A; these tests drive it directly. Concurrency is
-covered against real PostgreSQL in test_postgres_auth_sessions.py.
+These tests drive the service directly; the HTTP contract is in
+test_auth.py. Concurrency is covered against real PostgreSQL in
+test_postgres_auth_sessions.py and test_postgres_auth_cutover.py.
 """
 import ast
 import base64
@@ -566,7 +568,7 @@ def test_validity_never_depends_on_cleanup():
     assert stored(issued.session_id) is not None
 
 
-# --- Cookie contract (defined, not activated) ------------------------------------
+# --- Cookie contract ---------------------------------------------------------------
 
 def test_the_session_cookie_is_host_only_strict_and_not_refreshed():
     response = Response()
@@ -585,17 +587,31 @@ def test_the_session_cookie_is_host_only_strict_and_not_refreshed():
     assert {"Secure", "HttpOnly", "Path=/", "SameSite=strict"} <= {part.strip() for part in header.split(";")}
 
 
-# --- Phase 03A is inert -----------------------------------------------------------
+# --- Phase 03B activation -------------------------------------------------------
 
-def test_no_request_path_uses_session_authentication_yet():
-    """03A adds infrastructure only: no route, dependency or the application
-    imports the session service or the cookie helper, and browser
-    authentication is still the JWT bearer (Phase 03B activates sessions)."""
-    for path in [BACKEND / "app" / "main.py", BACKEND / "app" / "core" / "deps.py",
-                 *sorted((BACKEND / "app" / "api").rglob("*.py"))]:
-        modules = {node.module for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-                   if isinstance(node, ast.ImportFrom) and node.module}
-        assert not modules & {"app.services.auth_sessions", "app.core.session_cookie"}, path
+def test_session_authentication_is_the_request_pipeline():
+    """03B activates the 03A infrastructure: the dependency layer resolves
+    sessions, the auth routes issue and clear the cookie, and no other
+    authentication mechanism exists."""
+    def imported(path):
+        return {node.module for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+                if isinstance(node, ast.ImportFrom) and node.module}
+
+    assert "app.services.auth_sessions" in imported(BACKEND / "app" / "core" / "deps.py")
+    assert {"app.services.auth_sessions", "app.core.session_cookie"} <= imported(BACKEND / "app" / "api" / "routes" / "auth.py")
     from app.core import deps
-    assert deps.get_current_user.__code__.co_varnames[:2] == ("token", "session")
-    assert auth_sessions.__doc__ and "inert" in auth_sessions.__doc__
+    assert "token" in deps.current_session.__code__.co_varnames
+    assert auth_sessions.__doc__ and "The only Layer 1 browser authentication" in auth_sessions.__doc__
+
+
+def test_revoking_by_token_works_for_any_unrevoked_session_and_only_once():
+    user_id = make_user()
+    issued = login(user_id)
+    with Session(engine) as session:
+        assert auth_sessions.revoke_session_by_token(session, issued.token, SessionRevocationReason.LOGOUT,
+                                                     now=T0 + SESSION_ABSOLUTE_LIFETIME + timedelta(days=1))
+        assert not auth_sessions.revoke_session_by_token(session, issued.token, SessionRevocationReason.SIGN_OUT_ALL)
+        for token in ("malformed", None, generate_session_token()):
+            assert not auth_sessions.revoke_session_by_token(session, token, SessionRevocationReason.LOGOUT)
+        session.commit()
+    assert stored(issued.session_id).revoked_reason == "LOGOUT"  # even though it had already expired

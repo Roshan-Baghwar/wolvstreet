@@ -1,9 +1,33 @@
 from functools import lru_cache
+from ipaddress import IPv4Network, IPv6Network, ip_network
 from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+_PLACEHOLDER_SECRET_WORDS = ("changeme", "replace", "testsecret", "example", "local-development")
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _is_strong_secret(value: str) -> bool:
+    return (len(value.encode()) >= 32 and len(set(value)) >= 12
+            and not any(word in value.lower() for word in _PLACEHOLDER_SECRET_WORDS))
+
+
+def _is_serialized_origin(value: str) -> bool:
+    """True for an origin exactly as a browser serialises it in the ``Origin``
+    header: lowercase ``scheme://host[:port]``, no default port, no path,
+    query, fragment or credentials."""
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        return False
+    return (parsed.scheme in _DEFAULT_PORTS and bool(parsed.hostname) and value == value.lower()
+            and value == f"{parsed.scheme}://{parsed.netloc}" and not parsed.username and not parsed.password
+            and "*" not in value and port != _DEFAULT_PORTS[parsed.scheme])
 
 
 class Settings(BaseSettings):
@@ -15,15 +39,28 @@ class Settings(BaseSettings):
     ENVIRONMENT: Literal["development", "test", "staging", "production"] = "development"
     API_V1_PREFIX: str = "/api/v1"
 
-    CORS_ORIGINS: str = "http://localhost:5173,http://localhost:5174"
+    # The Layer 1 authentication authority (architecture D-40): the only origin
+    # that may send state-changing API requests, and the only host on which
+    # sessions are established, consumed, renewed, revoked or cleared. The
+    # browser reaches the API same-origin at /api/v1 (D-14); there is no CORS.
+    # Default: the Vite development server, which proxies /api to the backend.
+    APP_ORIGIN: str = "http://localhost:5174"
     TRUSTED_HOSTS: str = ""  # Empty: host validation must be supplied by the proxy.
+    # Reverse proxies (IPs or CIDR networks) whose X-Forwarded-For entry is
+    # believed when deriving the client IP for login throttling (D-41). Empty:
+    # forwarding headers are ignored and the socket peer is the client.
+    TRUSTED_PROXIES: str = ""
     LOG_LEVEL: Literal["INFO", "WARNING", "ERROR"] = "INFO"
 
     DATABASE_URL: str = Field(repr=False)
 
-    JWT_SECRET_KEY: str = Field(repr=False)
-    JWT_ALGORITHM: Literal["HS256"] = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=60 * 12, gt=0, le=1440)
+    # Login abuse control (D-41). The secret keys the HMAC digests that name
+    # throttle counters, so no raw email address or IP is stored. Thresholds
+    # and the window are implementation details (§12.2).
+    LOGIN_THROTTLE_SECRET: str = Field(repr=False)
+    LOGIN_THROTTLE_WINDOW_SECONDS: int = Field(default=15 * 60, gt=0, le=24 * 3600)
+    LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IDENTIFIER: int = Field(default=10, gt=0)  # per client IP + identifier
+    LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IP: int = Field(default=100, gt=0)
 
     # Breached-password screening of new passwords (architecture D-21): the
     # keyless Pwned Passwords k-anonymity range API, fail-open. "disabled"
@@ -32,19 +69,22 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_deployment(self):
-        if not self.JWT_SECRET_KEY.strip():
-            raise ValueError("JWT_SECRET_KEY is required.")
+        if not self.LOGIN_THROTTLE_SECRET.strip():
+            raise ValueError("LOGIN_THROTTLE_SECRET is required.")
+        if not _is_serialized_origin(self.APP_ORIGIN):
+            raise ValueError("APP_ORIGIN must be a lowercase scheme://host[:port] origin without a path or default port.")
+        proxies = self.trusted_proxy_networks  # raises ValueError on an invalid entry
         if self.ENVIRONMENT in {"staging", "production"}:
             if not self.DATABASE_URL.startswith("postgresql+psycopg://"):
                 raise ValueError("Production/staging requires DATABASE_URL using postgresql+psycopg.")
-            if len(self.JWT_SECRET_KEY.encode()) < 32 or len(set(self.JWT_SECRET_KEY)) < 12 or any(word in self.JWT_SECRET_KEY.lower() for word in ("changeme", "replace", "testsecret", "example", "local-development")):
-                raise ValueError("Production/staging requires a randomly generated JWT_SECRET_KEY of at least 32 bytes.")
-            if "CORS_ORIGINS" not in self.model_fields_set or not self.cors_origins_list:
-                raise ValueError("Production/staging requires explicit CORS_ORIGINS.")
-            for origin in self.cors_origins_list:
-                parsed = urlsplit(origin)
-                if parsed.scheme != "https" or not parsed.hostname or parsed.hostname in {"localhost", "127.0.0.1", "::1"} or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment or "*" in origin:
-                    raise ValueError("Production/staging CORS origins must be explicit HTTPS origins without paths or wildcards.")
+            if not _is_strong_secret(self.LOGIN_THROTTLE_SECRET):
+                raise ValueError("Production/staging requires a randomly generated LOGIN_THROTTLE_SECRET of at least 32 bytes.")
+            hostname = urlsplit(self.APP_ORIGIN).hostname
+            if ("APP_ORIGIN" not in self.model_fields_set or not self.APP_ORIGIN.startswith("https://")
+                    or hostname in {"localhost", "127.0.0.1", "::1"}):
+                raise ValueError("Production/staging requires an explicit HTTPS APP_ORIGIN.")
+            if any(network.prefixlen == 0 for network in proxies):
+                raise ValueError("Do not trust forwarding headers from every address in production/staging.")
             if "*" in self.trusted_hosts_list:
                 raise ValueError("Do not configure an unrestricted trusted host in production/staging.")
         return self
@@ -54,8 +94,13 @@ class Settings(BaseSettings):
         return [host.strip() for host in self.TRUSTED_HOSTS.split(",") if host.strip()]
 
     @property
-    def cors_origins_list(self) -> list[str]:
-        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+    def trusted_proxy_networks(self) -> list[IPv4Network | IPv6Network]:
+        return [ip_network(entry.strip(), strict=False) for entry in self.TRUSTED_PROXIES.split(",") if entry.strip()]
+
+    @property
+    def app_host(self) -> str:
+        """``host[:port]`` of APP_ORIGIN, as the ``Host`` header carries it."""
+        return urlsplit(self.APP_ORIGIN).netloc
 
 
 @lru_cache

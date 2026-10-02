@@ -165,6 +165,32 @@ class AuthSession(SQLModel, table=True):
     revoked_reason: str | None = Field(default=None, max_length=32)  # a SessionRevocationReason value
 
 
+class LoginThrottle(SQLModel, table=True):
+    """One login abuse-control counter (architecture D-41): attempts in the
+    current fixed window for one throttle key.
+
+    ``key_hash`` is the lowercase hex HMAC-SHA256 of the key (client IP, or
+    client IP + normalised login identifier) under ``LOGIN_THROTTLE_SECRET``:
+    no email address or IP is stored. A counter is written in its own short
+    transaction, committed before the password is verified, so a failed
+    verification can never roll it back. It never locks an account: a window
+    ends, and the next attempt starts a new one. Rows are disposable once their
+    window has ended (app/services/login_throttle.py).
+    """
+
+    __tablename__ = "login_throttle"
+    __table_args__ = (
+        CheckConstraint("length(key_hash) = 64 AND ltrim(key_hash, '0123456789abcdef') = ''",
+                        name="ck_login_throttle_key_hash_hmac_hex"),
+        CheckConstraint("attempts >= 1", name="ck_login_throttle_attempts_positive"),
+        Index("ix_login_throttle_window_started_at", "window_started_at"),
+    )
+
+    key_hash: str = Field(primary_key=True, max_length=64)
+    window_started_at: datetime
+    attempts: int
+
+
 class LegalConsent(SQLModel, table=True):
     """One acceptance of one version of a legal document by one identity.
 
