@@ -571,8 +571,132 @@ def test_malformed_hashes_fail_safely_for_unicode_input(stored):
         assert verify_and_update(candidate, stored) == passwords.PasswordCheck(valid=False)
 
 
-def test_unknown_account_verification_uses_the_canonical_argon2id_path(db):
-    from app.services import identity
-    assert identity._UNKNOWN_ACCOUNT_HASH.startswith("$argon2id$")
+def test_unknown_account_verification_handles_unicode_input_safely(db):
     for candidate in (FULLWIDTH_GOOD, CAFE_NFD, "tulip \ud800 orbit"):
         assert authenticate(db, "nobody@example.com", candidate) is None
+
+
+# --- Failed-verification timing equalisation ------------------------------------
+#
+# Every failed sign-in performs exactly one Argon2id and one bcrypt
+# verification (real for the stored format, dummy for the others), so timing
+# reveals neither whether the account exists nor its hash format. The spies
+# wrap the real primitives, so the work is still done.
+
+@pytest.fixture
+def primitives(monkeypatch):
+    calls = []
+    real_hasher, real_bcrypt = passwords._hasher, passwords.bcrypt.checkpw
+
+    class HasherSpy:  # PasswordHasher has __slots__, so wrap rather than patch it
+        def __getattr__(self, name):
+            return getattr(real_hasher, name)
+
+        def verify(self, stored, password):
+            calls.append(("argon2id", "dummy" if stored == passwords._DUMMY_ARGON2 else "real"))
+            return real_hasher.verify(stored, password)
+
+    def bcrypt_spy(password, stored):
+        calls.append(("bcrypt", "dummy" if stored.decode() == passwords._DUMMY_BCRYPT else "real"))
+        return real_bcrypt(password, stored)
+
+    monkeypatch.setattr(passwords, "_hasher", HasherSpy())
+    monkeypatch.setattr(passwords.bcrypt, "checkpw", bcrypt_spy)
+    return calls
+
+
+WRONG = "definitely not the password"
+
+
+def test_unknown_account_runs_dummy_argon2id_and_dummy_bcrypt(db, primitives):
+    assert authenticate(db, "nobody@example.com", WRONG) is None
+    assert sorted(primitives) == [("argon2id", "dummy"), ("bcrypt", "dummy")]
+
+
+def test_argon2id_account_wrong_password_runs_real_argon2id_and_dummy_bcrypt(db, primitives):
+    add_account(db, hashed_password=hash_password(GOOD))
+    assert authenticate(db, EMAIL, WRONG) is None
+    assert sorted(primitives) == [("argon2id", "real"), ("bcrypt", "dummy")]
+
+
+def test_bcrypt_account_wrong_password_runs_real_bcrypt_and_dummy_argon2id(db, primitives):
+    add_account(db, hashed_password=bcrypt_hash(GOOD))
+    assert authenticate(db, EMAIL, WRONG) is None
+    assert sorted(primitives) == [("argon2id", "dummy"), ("bcrypt", "real")]
+
+
+@pytest.mark.parametrize("stored", ["x", "hash", "$1$md5crypt$hash"])
+def test_placeholder_or_unknown_format_runs_both_dummies(db, primitives, stored):
+    add_account(db, hashed_password=stored)
+    assert authenticate(db, EMAIL, WRONG) is None
+    assert sorted(primitives) == [("argon2id", "dummy"), ("bcrypt", "dummy")]
+
+
+@pytest.mark.parametrize("candidate, expected", [
+    (WRONG, ["argon2id", "bcrypt"]),
+    ("café orbit lantern", ["argon2id", "bcrypt"]),
+    ("ｗｒｏｎｇ ｐａｓｓｗｏｒｄ", ["argon2id", "bcrypt"]),
+    # Over bcrypt's 72 bytes: refused before bcrypt runs, real or dummy alike.
+    ("y" * 100, ["argon2id"]),
+    # Unencodable: refused before either primitive runs, on every path.
+    ("tulip \ud800 orbit", []),
+])
+def test_failure_work_is_identical_whatever_is_stored(db, primitives, candidate, expected):
+    add_account(db, hashed_password=hash_password(GOOD), email="argon@example.com")
+    add_account(db, hashed_password=bcrypt_hash(GOOD), email="legacy@example.com")
+    add_account(db, hashed_password="x", email="placeholder@example.com")
+    for email in ("nobody@example.com", "argon@example.com", "legacy@example.com", "placeholder@example.com"):
+        primitives.clear()
+        assert authenticate(db, email, candidate) is None
+        assert sorted(kind for kind, _ in primitives) == expected, email
+
+
+def test_successful_bcrypt_login_still_upgrades_without_dummy_work(db, primitives):
+    add_account(db, hashed_password=bcrypt_hash(GOOD))
+    assert authenticate(db, EMAIL, GOOD) is not None
+    db.commit()
+    assert primitives == [("bcrypt", "real")]
+    assert stored_hash(EMAIL).startswith("$argon2id$") and verify_password(GOOD, stored_hash(EMAIL))
+
+
+def test_successful_argon2id_login_is_unchanged_and_does_no_dummy_work(db, primitives):
+    current = hash_password(GOOD)
+    add_account(db, hashed_password=current)
+    assert authenticate(db, EMAIL, GOOD) is not None
+    db.commit()
+    assert primitives == [("argon2id", "real")]
+    assert stored_hash(EMAIL) == current
+
+
+def test_dummy_hashes_match_the_cost_of_real_hashes():
+    assert extract_parameters(passwords._DUMMY_ARGON2) == extract_parameters(hash_password(GOOD))
+    assert passwords._DUMMY_BCRYPT.startswith(f"$2b${passwords.LEGACY_BCRYPT_ROUNDS:02d}$")
+    assert passwords.LEGACY_BCRYPT_ROUNDS == 12          # passlib's default, used for every legacy hash
+
+
+def test_equalisation_never_raises_for_hostile_input():
+    for candidate in (None, "", "tulip \ud800 orbit", "x" * 10_000):
+        for stored in (None, "x", hash_password(GOOD), bcrypt_hash(GOOD)):
+            passwords.equalise_failed_verification(candidate, stored)
+
+
+def test_failed_logins_are_indistinguishable_in_response():
+    SQLModel.metadata.drop_all(engine)
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        add_account(session, hashed_password=hash_password(GOOD), email="argon@example.com")
+        add_account(session, hashed_password=bcrypt_hash(GOOD), email="legacy@example.com")
+
+    def override():
+        with Session(engine) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = override
+    try:
+        client = TestClient(app)
+        responses = [client.post("/api/v1/auth/login", json={"email": email, "password": WRONG})
+                     for email in ("nobody@example.com", "argon@example.com", "legacy@example.com")]
+        assert {(r.status_code, r.text) for r in responses} == {(401, '{"detail":"Incorrect email or password"}')}
+        assert stored_hash("legacy@example.com").startswith("$2b$")       # failure never upgrades
+    finally:
+        app.dependency_overrides.clear()

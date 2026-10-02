@@ -9,9 +9,14 @@ verified, and a successful verification yields an Argon2id replacement. No
 other format is accepted: anything else -- including placeholder values such
 as ``"x"`` -- simply fails to verify.
 
+A failed verification can be made to cost the same whatever was stored
+(``equalise_failed_verification``), so that timing does not reveal whether
+an account exists or which hash format it has.
+
 This module only hashes and verifies. Whether a password is acceptable is
 decided by ``app.services.credentials``.
 """
+import secrets
 import unicodedata
 from dataclasses import dataclass
 from typing import Optional
@@ -39,6 +44,8 @@ ARGON2_PARAMETERS = Argon2Parameters(time_cost=2, memory_cost_kib=19 * 1024, par
 _ARGON2_PREFIX = "$argon2id$"
 _BCRYPT_PREFIXES = ("$2a$", "$2b$", "$2y$")
 _BCRYPT_MAX_BYTES = 72  # bcrypt ignores anything longer
+# Cost of every legacy hash: passlib's bcrypt default, used until Argon2id.
+LEGACY_BCRYPT_ROUNDS = 12
 
 _hasher = PasswordHasher(
     time_cost=ARGON2_PARAMETERS.time_cost,
@@ -48,6 +55,16 @@ _hasher = PasswordHasher(
     salt_len=ARGON2_PARAMETERS.salt_len,
     type=Type.ID,
 )
+
+
+def _hash_format(stored_hash: object) -> Optional[str]:
+    if not isinstance(stored_hash, str):
+        return None
+    if stored_hash.startswith(_ARGON2_PREFIX):
+        return "argon2id"
+    if stored_hash.startswith(_BCRYPT_PREFIXES) and len(stored_hash) == 60:
+        return "bcrypt"
+    return None
 
 
 def canonical_password(password: str) -> str:
@@ -123,14 +140,49 @@ def verify_and_update(password: str, stored_hash: str) -> PasswordCheck:
 
     Never raises for a malformed or unknown stored value; it fails to verify.
     """
-    if not isinstance(password, str) or not isinstance(stored_hash, str):
+    if not isinstance(password, str):
         return _INVALID
-    if stored_hash.startswith(_ARGON2_PREFIX):
+    stored_format = _hash_format(stored_hash)
+    if stored_format == "argon2id":
         return _verify_argon2(password, stored_hash)
-    if stored_hash.startswith(_BCRYPT_PREFIXES) and len(stored_hash) == 60:
+    if stored_format == "bcrypt":
         return _verify_bcrypt(password, stored_hash)
     return _INVALID
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
     return verify_and_update(password, stored_hash).valid
+
+
+# --- Failed-verification timing equalisation ------------------------------------
+#
+# Every failed sign-in performs exactly one Argon2id and one bcrypt
+# verification, whichever (if any) the account really has:
+#
+#   stored credential        real verification    dummy verification(s)
+#   none (unknown account)   -                    Argon2id + bcrypt
+#   Argon2id                 Argon2id             bcrypt
+#   bcrypt (legacy)          bcrypt               Argon2id
+#   malformed / placeholder  -                    Argon2id + bcrypt
+#
+# The dummies go through the same functions, current Argon2id parameters and
+# legacy bcrypt cost as real hashes, and use a random secret no candidate can
+# match. Successful verification adds nothing: it already proves the caller
+# knows the password. Once no bcrypt hashes remain, legacy verification and
+# its dummy can be removed together.
+
+_DUMMY_SECRET = secrets.token_hex(32)
+_DUMMY_ARGON2 = _hasher.hash(_DUMMY_SECRET.encode())
+_DUMMY_BCRYPT = bcrypt.hashpw(_DUMMY_SECRET.encode(), bcrypt.gensalt(rounds=LEGACY_BCRYPT_ROUNDS)).decode("ascii")
+
+
+def equalise_failed_verification(password: str, stored_hash: Optional[str] = None) -> None:
+    """After a failed ``verify_and_update(password, stored_hash)`` -- or for an
+    account that does not exist (``stored_hash=None``) -- run the dummy
+    verification for each supported format that was not really verified."""
+    candidate = password if isinstance(password, str) else ""
+    stored_format = _hash_format(stored_hash)
+    if stored_format != "argon2id":
+        _verify_argon2(candidate, _DUMMY_ARGON2)
+    if stored_format != "bcrypt":
+        _verify_bcrypt(candidate, _DUMMY_BCRYPT)

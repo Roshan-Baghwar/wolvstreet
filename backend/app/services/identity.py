@@ -13,14 +13,16 @@ from typing import Iterable, Optional
 from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlmodel import Session, select
 
-from app.core.passwords import hash_password, verify_password
+from app.core.passwords import hash_password
 from app.core.time import utc_now_naive
 from app.models import AccountStatus, EmailVerificationToken, IdentityRole, UserAccount, UserRole
-from app.services.credentials import PasswordRejected, assess_new_password, set_password, verify_user_password
-
-# Verified against when the email is unknown so that response time does not
-# reveal whether an account exists.
-_UNKNOWN_ACCOUNT_HASH = hash_password("wolvstreet-unknown-account-placeholder")
+from app.services.credentials import (
+    PasswordRejected,
+    assess_new_password,
+    reject_unknown_account,
+    set_password,
+    verify_user_password,
+)
 
 
 _EMAIL = TypeAdapter(EmailStr)
@@ -95,7 +97,7 @@ def authenticate(session: Session, email: str, password: str) -> Optional[UserAc
     """
     user = find_user_by_email(session, email)
     if user is None:
-        verify_password(password, _UNKNOWN_ACCOUNT_HASH)
+        reject_unknown_account(password)  # same verification work as a wrong password
         return None
     if not verify_user_password(session, user, password) or not user.can_authenticate:
         return None
