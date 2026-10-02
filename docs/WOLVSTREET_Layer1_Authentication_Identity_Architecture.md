@@ -1,6 +1,6 @@
 # WOLVSTREET — Layer 1 Authentication & Identity Architecture
 
-> Status: **READY FOR IMPLEMENTATION** — Architecture Council review complete (decisions D-01 to D-22). Not implemented
+> Status: **READY FOR IMPLEMENTATION** — Architecture Council review complete (decisions D-01 to D-22; session decisions D-29, D-35 to D-39). Phase 03A session infrastructure implemented but inert (§7.5)
 > Scope: Internal — Layer 1 only
 > Last Updated: 2026-10-02
 > Source of Truth: Yes — for the **target** Layer 1 authentication and identity architecture. Not for the current implementation, which [identity-and-authentication.md](identity-and-authentication.md) describes (§13.1)
@@ -441,12 +441,17 @@ request reset → generic response → reset email only if an ACTIVE identity ex
   operational policy is not part of this architecture. No alternate automatic
   recovery channel exists.
 
-### 6.6 Password change (LOCKED — D-10)
+### 6.6 Password change (LOCKED — D-10, refined by D-29)
 
 ```text
 authenticated user → verify current password → set new password (policy §6.3)
-  → revoke all OTHER sessions → preserve the current session
+  → revoke ALL existing sessions (the current one included)
+  → create ONE new session for the browser that made the change
 ```
+
+The old session and its token are not preserved (D-29, stronger than D-10's
+"preserve the current session"). Revocation and the new session are one
+transaction on the serialization anchor (§7.5).
 
 ### 6.7 Transactional email (LOCKED — D-22)
 
@@ -502,9 +507,11 @@ requirement.
 | Login | New session |
 | Logout | Current session revoked |
 | Password reset | All sessions revoked |
-| Password change | All other sessions revoked; current session preserved |
+| Password change | All sessions revoked; one new session for the changing browser (D-29) |
 | Suspend / deactivate | All sessions revoked |
-| Every authenticated request | Session validity and identity state checked |
+| Restore (`SUSPENDED → ACTIVE`) | Nothing revived; the user signs in again |
+| ADMIN granted or removed | All sessions revoked; fresh authentication (D-36) |
+| Every authenticated request | Session validity and identity state checked; counts as activity (D-35) |
 
 ### 7.4 Cookie and storage requirements (LOCKED as requirements)
 
@@ -517,6 +524,56 @@ requirement.
 **IMPLEMENTATION DETAIL:** session table columns, token column naming, the
 exact `SameSite` value, the cookie name after the prefix, renewal frequency,
 rotation mechanics, concurrent-session handling, and expired-session cleanup.
+Phase 03A settled these as recorded in §7.5.
+
+### 7.5 Session implementation (Phase 03A — LOCKED where marked)
+
+Phase 03A builds the server-side session infrastructure and is deliberately
+**inert**: no login, logout or `/auth/me` route uses it, no cookie is set, and
+the JWT bearer, CORS and the frontend are unchanged. **Phase 03B** is the
+activation and cutover (session login/logout/`/auth/me`, cookie, CSRF/origin
+checks, JWT and CORS removal, same-origin `/api/v1`). Implementation:
+`backend/app/services/auth_sessions.py`, `backend/app/core/session_cookie.py`,
+revision `643cc0a017ba` (see [identity-and-authentication.md](identity-and-authentication.md)).
+
+- **Record.** `auth_session`: `id`, `user_id`, `token_hash`, `created_at`
+  (successful password authentication), `last_seen_at`, `absolute_expires_at`,
+  `revoked_at`, `revoked_reason`. No IP, user agent, device or browser
+  identifier, and no copy of identity state or roles.
+- **Token.** 256-bit `secrets.token_urlsafe(32)` (43 base64url characters);
+  only its lowercase hex SHA-256 is stored (unique). Malformed tokens are
+  refused before hashing or database access. No slow hash, salt, pepper,
+  JWT or `id.secret` format: the secret is already uniformly random.
+- **Cookie.** `__Host-wolvstreet_session`; `Secure`, `HttpOnly`,
+  `SameSite=Strict`, `Path=/`, no `Domain`. Set once at creation; never
+  refreshed on renewal.
+- **Validity.** `revoked_at IS NULL` AND now < `absolute_expires_at` AND
+  now < `last_seen_at` + idle timeout of the identity's *current* roles
+  (§7.2) AND identity `ACTIVE` AND email verified — read from the database on
+  every use. Unknown, malformed, revoked, expired and inactive are one
+  "unauthenticated" outcome; a database failure is an error, not an invalid
+  session.
+- **Activity and renewal (D-35, D-37).** A request that resolves a valid
+  session for an ACTIVE, verified identity is authenticated activity, even if
+  authorization then refuses it (403). Activity advances `last_seen_at` at
+  most once per **5 minutes**, by one conditional UPDATE that cannot match a
+  revoked or absolutely expired session and never changes the absolute
+  expiry. No token rotation.
+- **Creation and the serialization anchor (D-36, D-39).** Password
+  verification runs before any lock. Then, in one short transaction:
+  `UserAccount` `FOR SHARE` → re-read → re-check ACTIVE, verified, credential
+  hash unchanged → insert → commit. Password change and reset, suspend,
+  deactivate and ADMIN grant/removal lock the same row `FOR UPDATE` and revoke
+  sessions in the same transaction — including role changes, whose rows live
+  in `UserRole` and would otherwise not conflict.
+- **Revocation.** Terminal; `revoked_at` and `revoked_reason` are set
+  together, once. Reasons: `LOGOUT`, `SIGN_OUT_ALL`, `PASSWORD_RESET`,
+  `PASSWORD_CHANGE`, `SUSPENDED`, `DEACTIVATED`, `PRIVILEGE_CHANGE`
+  (constrained VARCHAR). Revoke-all is a single bulk UPDATE; rows are kept.
+- **Cleanup (D-38).** Asynchronous housekeeping in bounded batches: a session
+  is deleted 30 days after it was revoked or expired (absolute or idle), so a
+  row lives at most about 90 + 30 days. Validity never depends on cleanup and
+  it never runs during authentication.
 
 ---
 
@@ -639,7 +696,8 @@ short-lived intent state (it is never a credential).
    verification resend, reset request and reset completion.
 9. Argon2id password hashing; no plaintext or reversible passwords.
 10. Single-use, hashed, time-limited verification and reset tokens.
-11. Reset revokes all sessions; password change revokes all other sessions.
+11. Reset and password change revoke all sessions; password change then
+    issues one new session to the changing browser (D-29).
 12. No automatic login after verification or reset.
 13. Validated, typed return intent; no open redirects.
 14. Verification tokens are carried in the URL fragment, not the request URL.
@@ -748,9 +806,9 @@ and verified against `backend/app` and `frontend/src`.
 | Verification token | `secrets.token_urlsafe(32)`; SHA-256 hash; ~24 h; single-use | Link with fragment token; no session (D-18) |
 | Verification delivery | **Not implemented** (token discarded by the route) | Transactional email (D-22) |
 | Resend verification | Not implemented | Rate-limited resend |
-| Authentication | Stateless HS256 JWT bearer (`/auth/login`, `/auth/token`) | Cookie session (D-04) |
+| Authentication | Stateless HS256 JWT bearer (`/auth/login`, `/auth/token`). Server-side session infrastructure exists but is inert (Phase 03A, revision `643cc0a017ba`, §7.5) | Cookie session (D-04); activated in Phase 03B |
 | Lifetime | ~12 h JWT | 30 d idle / 90 d absolute; ADMIN 12 h idle (D-16) |
-| Logout / revocation | Not implemented | Immediate server-side revocation |
+| Logout / revocation | No logout route. Revocation primitives exist (Phase 03A); suspend/deactivate and ADMIN changes already revoke sessions | Immediate server-side revocation |
 | Password hashing | bcrypt via passlib | Argon2id (D-08) |
 | Password length | ≥ 12 characters, ≤ 72 UTF-8 bytes | 12–128 characters |
 | Breached-password check | Not implemented | Blocklist + k-anonymity (D-21) |
@@ -834,6 +892,12 @@ one, the later entry says so.
 | D-20 | Legal consent: append-only record of identity, document type, version and accepted timestamp for Terms and Privacy; no IP or user agent; published, identifiable versions on the public site; stable version identifiers; re-acceptance deferred; separate from environment-specific acknowledgements; public registration not launch-ready without the pages | §9 | Refines D-06 |
 | D-21 | Breached/common-password protection: local blocklist plus k-anonymity breach check sending minimum information; registration continues if the external service is unavailable; reject contextual passwords (WOLVSTREET, email, full name, obvious variants) | §6.3 | Refines D-08 |
 | D-22 | Transactional email architecture: replaceable delivery abstraction for verification, reset and security notifications; transactional provider/API; sender domain under `wolvstreet.com` with SPF/DKIM/DMARC; failures never expose token material; vendor not locked | §6.7 | — |
+| D-29 | Password change revokes ALL existing sessions, including the current one, and creates one new session for the browser that made the change; the old token is not preserved | §6.6, §7.3 | Refines D-10 |
+| D-35 | Authenticated activity: any request that resolves a valid session for an ACTIVE, email-verified identity, even if authorization then returns 403; genuinely authenticated background polling counts; anonymous, invalid, revoked or expired requests never renew | §7.5 | Refines D-05 |
+| D-36 | Role-change serialization: the `UserAccount` row is the anchor for every operation that can invalidate authentication; authentication-affecting role changes lock it, change `UserRole` and revoke sessions in one transaction; ADMIN grant and ADMIN removal both revoke existing sessions and require fresh authentication; no role-session epoch and no RBAC engine | §7.5, §8 | Relates to D-15, D-19 |
+| D-37 | Session renewal: `last_seen_at` advances at most once per 5 minutes by a conditional update that can never resurrect a revoked session or extend the absolute lifetime; no write on every request; no token rotation | §7.5 | Refines D-16 |
+| D-38 | Session cleanup: asynchronous, bounded batches; rows deleted 30 days after the session was revoked or expired (physical retention up to ~90 + 30 days); authentication correctness never depends on cleanup | §7.5 | — |
+| D-39 | Session creation protocol: password verified (Argon2id) before any lock; then one short transaction locks the `UserAccount` row `FOR SHARE`, re-reads it, re-checks ACTIVE, verified email and an unchanged credential hash, inserts the session and commits; never hold a lock during password hashing | §7.5 | Relates to D-36 |
 
 ### 14.1 Revision log
 
@@ -841,6 +905,7 @@ one, the later entry says so.
 |---|---|---|
 | 1 | 2026-10-02 | Initial decision record: D-01 to D-12, open questions §8.1–§8.9, conflicts C-01 to C-12 |
 | 2 | 2026-10-02 | Architecture Council review of the Completion Audit: D-13 to D-22 appended; document restructured into §1–§14; earlier open questions marked resolved or deferred (§12.3); conflicts C-13 to C-21 added and C-03, C-07 to C-09, C-12 given a direction; the "Section" column of D-01 to D-12 updated to the new section numbers (decision text unchanged); legacy-flavoured "enrollment lifecycle" wording removed |
+| 3 | 2026-10-02 | Phase 03A (server-side sessions, inert): Architecture Council session decisions D-29 and D-35 to D-39 recorded with the Council's numbering; §6.6, §7.3 and §11.1 item 11 follow D-29; §7.5 records the session implementation; §13.1 updated. Council numbers D-23 to D-28 and D-30 to D-34 are not recorded in this document |
 
 ### 14.2 Changing this document
 

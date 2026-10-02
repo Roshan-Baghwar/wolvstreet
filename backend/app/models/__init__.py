@@ -1,5 +1,5 @@
-from app.models.identity import EmailVerificationToken, LegalConsent, UserAccount, UserRole
-from app.models.enums import AccountStatus, IdentityRole, LegalDocumentType
+from app.models.identity import AuthSession, EmailVerificationToken, LegalConsent, UserAccount, UserRole
+from app.models.enums import AccountStatus, IdentityRole, LegalDocumentType, SessionRevocationReason
 from app.models.academy import (
     AcademyAttendanceAuditAction,
     AcademyAttendanceMethod,
@@ -29,9 +29,11 @@ __all__ = [
     "UserRole",
     "EmailVerificationToken",
     "LegalConsent",
+    "AuthSession",
     "AccountStatus",
     "IdentityRole",
     "LegalDocumentType",
+    "SessionRevocationReason",
     "AcademyParticipant",
     "AcademyEvent",
     "AcademyEventSession",

@@ -25,6 +25,7 @@ retired in the Phase 2 Task 10 clean-slate reset.
 | `userrole` (`UserRole`) | Global operator roles held by a user | PK (`user_id` → `useraccount.id`, `role` `identityrole`: STAFF, MENTOR, ADMIN), `created_at` |
 | `legal_consent` (`LegalConsent`) | Append-only record of accepted legal document versions | `id` UUID PK, `user_id` → `useraccount.id` (no `ON DELETE`), `document_type` (`legaldocumenttype`: TERMS_OF_SERVICE, PRIVACY_POLICY), `document_version` (≤ 64, not blank), `accepted_at`; index (`user_id`, `document_type`, `accepted_at`) |
 | `email_verification_token` (`EmailVerificationToken`) | Single-use email-ownership secrets | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`, indexed), `token_hash` (hex SHA-256, unique), `created_at`, `expires_at` (`ck_email_verification_token_expiry`: after `created_at`), `consumed_at` (nullable) |
+| `auth_session` (`AuthSession`) | Server-managed browser sessions (Phase 03A; **inert**, see *Server-side sessions*) | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`), `token_hash` (lowercase hex SHA-256, unique, `ck_auth_session_token_hash_sha256_hex`), `created_at`, `last_seen_at`, `absolute_expires_at`, `revoked_at` + `revoked_reason` (both NULL or both set; reason is a constrained VARCHAR); partial index on `user_id` where unrevoked; index on `absolute_expires_at` |
 
 ### Status
 
@@ -36,7 +37,12 @@ closed). Only ACTIVE may authenticate: `UserAccount.is_active` is
 `status == ACTIVE`, so any other value is treated as inactive. SUSPENDED and
 DEACTIVATED identities are kept; their existing tokens stop working
 immediately. DEACTIVATED replaces the former DISABLED (revision
-`38eeed05f0b0`). No suspend, restore or deactivate operation exists yet.
+`38eeed05f0b0`). `app/services/identity.py` provides the transitions as
+service operations only (no route): `suspend_identity` (ACTIVE → SUSPENDED)
+and `deactivate_identity` (ACTIVE → DEACTIVATED) lock the identity row and
+revoke every session in the same transaction; `restore_identity`
+(SUSPENDED → ACTIVE) revives no session. Other transitions raise
+`IdentityTransitionError`.
 
 ### Email verification
 
@@ -91,6 +97,11 @@ participation is recorded separately in the product's own domain.
 A user may hold several roles (e.g. STAFF and MENTOR). Roles are **not
 hierarchical**: ADMIN does not imply STAFF or MENTOR. An endpoint lists every
 role it accepts.
+
+`grant_role` and `revoke_role` lock the identity row first (D-36). Granting or
+removing ADMIN also revokes every session of the identity (reason
+`PRIVILEGE_CHANGE`), so it signs in afresh under its new idle timeout; STAFF
+and MENTOR changes leave sessions alone.
 
 ### Email
 
@@ -195,6 +206,58 @@ GET  /api/v1/auth/me     → {id, email, full_name, status, roles}
 - Logout is client-side (discard the token); tokens expire after
   `ACCESS_TOKEN_EXPIRE_MINUTES`.
 
+This JWT bearer is still the only browser authentication. The server-side
+sessions below exist but nothing uses them until Phase 03B.
+
+## Server-side sessions (Phase 03A — inert)
+
+`app/services/auth_sessions.py` and `app/core/session_cookie.py` implement the
+session layer of [the Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md)
+§7.5. **No route, dependency or the application imports them**: there is no
+session login, logout, `/auth/me`, cookie, CSRF/origin check or JWT/CORS
+change in 03A (a test enforces this). Phase 03B is the activation and cutover.
+
+- **Token:** `secrets.token_urlsafe(32)` (256 bits, 43 base64url characters).
+  `is_well_formed_session_token` accepts only that canonical form; anything
+  else is refused before hashing or database access. Only the lowercase hex
+  SHA-256 digest is stored. The raw token appears only in `IssuedSession.token`
+  (excluded from `repr`) for the cookie helper.
+- **Creation** (`create_session`, D-39): the caller verifies the password with
+  no transaction open, then, in a short transaction, the identity is re-read
+  `FOR SHARE` and the session is inserted only if it is still ACTIVE, verified
+  and has the credential hash that was verified (`SessionNotCreated`
+  otherwise). Absolute expiry = creation + 90 days, never extended.
+- **Validity** (`resolve_session`): unrevoked, before absolute expiry, within
+  the idle timeout of the identity's *current* roles (30 days; 12 hours with
+  ADMIN) measured from `last_seen_at`, identity ACTIVE and verified — all read
+  from the database on each call, in **one statement** (session, identity and
+  roles joined), so one READ COMMITTED snapshot: a concurrent ADMIN change
+  (roles + revocation, one transaction) is seen entirely or not at all. The
+  result carries that snapshot's `roles`; authorization uses them, not a later
+  reload of `user.roles`. Every failure returns None; database errors
+  propagate.
+- **Renewal** (`renew_session`, D-35/D-37): one conditional UPDATE, at most
+  once per 5 minutes, never touching the revocation columns or the absolute
+  expiry; a committed revocation makes it match nothing.
+- **Revocation:** `revoke_session` (one) and `revoke_all_sessions` (bulk
+  UPDATE) are terminal and keep the first time and reason. Reasons: LOGOUT,
+  SIGN_OUT_ALL, PASSWORD_RESET, PASSWORD_CHANGE, SUSPENDED, DEACTIVATED,
+  PRIVILEGE_CHANGE.
+- **Serialization anchor** (`lock_identity`, D-36): password change/reset,
+  suspend, deactivate and ADMIN grant/removal lock the `UserAccount` row
+  `FOR UPDATE` and revoke sessions in the same transaction.
+- **Cleanup** (`delete_stale_sessions`, D-38): bounded batches (`SKIP LOCKED`)
+  of sessions revoked, absolutely expired or idle-expired more than 30 days
+  ago; the caller commits each batch. No scheduler yet; validity never
+  depends on it.
+- **Cookie** (`set_session_cookie` / `clear_session_cookie`):
+  `__Host-wolvstreet_session`, `Secure`, `HttpOnly`, `SameSite=Strict`,
+  `Path=/`, no `Domain`, `Max-Age` up to the absolute expiry; never refreshed
+  on renewal.
+
+Race behaviour is tested against PostgreSQL in
+`tests/test_postgres_auth_sessions.py` (run in CI's PostgreSQL job).
+
 ## Password credentials (architecture D-08, D-21)
 
 ```
@@ -280,7 +343,8 @@ the shape Task 02 established; they were not redesigned. The additive revision
 `accountstatus` and `identityrole` with their target labels (mapping existing
 rows; see the revision docstring), adds
 `ck_useraccount_status_email_verification`, and creates `legal_consent` with
-the `legaldocumenttype` enum. No trigger or function.
+the `legaldocumenttype` enum. No trigger or function. Revision
+`643cc0a017ba` adds `auth_session` (additive; no enum, trigger or function).
 
 The earlier migration `a3f1c9e7b2d4` (which renamed the legacy `adminuser`
 table to `useraccount` and introduced `userrole`) belonged to the retired

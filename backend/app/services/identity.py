@@ -15,7 +15,8 @@ from sqlmodel import Session, select
 
 from app.core.passwords import hash_password
 from app.core.time import utc_now_naive
-from app.models import AccountStatus, EmailVerificationToken, IdentityRole, UserAccount, UserRole
+from app.models import AccountStatus, EmailVerificationToken, IdentityRole, SessionRevocationReason, UserAccount, UserRole
+from app.services.auth_sessions import lock_identity, revoke_all_sessions
 from app.services.credentials import (
     PasswordRejected,
     assess_new_password,
@@ -75,15 +76,73 @@ def create_user(
     return user
 
 
-def grant_role(session: Session, user: UserAccount, role: IdentityRole) -> None:
+# --- Authentication-affecting changes --------------------------------------------
+#
+# Each of these locks the identity row (the authentication serialization
+# anchor, D-36/D-39; app/services/auth_sessions.py) before changing it, and
+# revokes the identity's sessions in the same transaction when the change
+# invalidates them. They stage; the caller commits.
+
+def _locked(session: Session, user_id) -> UserAccount:
+    user = lock_identity(session, user_id)
+    if user is None:
+        raise LookupError("Identity not found.")
+    return user
+
+
+def grant_role(session: Session, user: UserAccount, role: IdentityRole, *, now: Optional[datetime] = None) -> None:
+    """Grant ``role``. Granting ADMIN shortens the idle timeout and raises
+    privilege, so it revokes every session: the identity signs in afresh (D-36)."""
+    user = _locked(session, user.id)
+    if role in user.roles:
+        return
+    user.role_grants.append(UserRole(role=role))
+    session.add(user)
+    if role == IdentityRole.ADMIN:
+        revoke_all_sessions(session, user.id, SessionRevocationReason.PRIVILEGE_CHANGE, now=now)
+
+
+def revoke_role(session: Session, user: UserAccount, role: IdentityRole, *, now: Optional[datetime] = None) -> None:
+    """Remove ``role``. Removing ADMIN revokes every session (D-36)."""
+    user = _locked(session, user.id)
     if role not in user.roles:
-        user.role_grants.append(UserRole(role=role))
-        session.add(user)
-
-
-def revoke_role(session: Session, user: UserAccount, role: IdentityRole) -> None:
+        return
     user.role_grants = [grant for grant in user.role_grants if grant.role != role]
     session.add(user)
+    if role == IdentityRole.ADMIN:
+        revoke_all_sessions(session, user.id, SessionRevocationReason.PRIVILEGE_CHANGE, now=now)
+
+
+class IdentityTransitionError(ValueError):
+    """The lifecycle transition is not defined from the identity's current state (§5.1)."""
+
+
+def _transition(session: Session, user_id, source: AccountStatus, target: AccountStatus) -> UserAccount:
+    user = _locked(session, user_id)
+    if user.status != source:
+        raise IdentityTransitionError(f"Only a {source.name} identity can become {target.name}.")
+    user.status = target
+    session.add(user)
+    return user
+
+
+def suspend_identity(session: Session, user_id, *, now: Optional[datetime] = None) -> UserAccount:
+    """ACTIVE -> SUSPENDED, revoking every session in the same transaction (§5.4)."""
+    user = _transition(session, user_id, AccountStatus.ACTIVE, AccountStatus.SUSPENDED)
+    revoke_all_sessions(session, user.id, SessionRevocationReason.SUSPENDED, now=now)
+    return user
+
+
+def deactivate_identity(session: Session, user_id, *, now: Optional[datetime] = None) -> UserAccount:
+    """ACTIVE -> DEACTIVATED, revoking every session in the same transaction (§5.5)."""
+    user = _transition(session, user_id, AccountStatus.ACTIVE, AccountStatus.DEACTIVATED)
+    revoke_all_sessions(session, user.id, SessionRevocationReason.DEACTIVATED, now=now)
+    return user
+
+
+def restore_identity(session: Session, user_id) -> UserAccount:
+    """SUSPENDED -> ACTIVE. Revoked sessions stay revoked: the identity signs in again (§5.6)."""
+    return _transition(session, user_id, AccountStatus.SUSPENDED, AccountStatus.ACTIVE)
 
 
 def authenticate(session: Session, email: str, password: str) -> Optional[UserAccount]:

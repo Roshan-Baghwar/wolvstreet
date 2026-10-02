@@ -87,5 +87,5 @@ jobs:
           pip install -r requirements.txt
           pip install pytest==9.1.1
 
-      - name: Build empty PostgreSQL databases from migrations
-        run: pytest -q tests/test_postgres_migrations.py
+      - name: Build empty PostgreSQL databases from migrations and run session races
+        run: pytest -q tests/test_postgres_migrations.py tests/test_postgres_auth_sessions.py

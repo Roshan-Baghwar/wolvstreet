@@ -56,9 +56,11 @@ from app.models import (
     IdentityRole,
     LegalConsent,
     LegalDocumentType,
+    SessionRevocationReason,
     UserAccount,
     UserRole,
 )
+from app.services.auth_sessions import create_session, resolve_session
 from app.scripts.bootstrap_database import BACKEND, alembic_config, bootstrap_database, migration_head
 from app.services.identity import create_user, issue_email_verification_token, register_account
 
@@ -79,6 +81,8 @@ ACADEMY_FOUNDATION = "36509b07b02c"
 ACADEMY_ATTENDANCE_AUDIT = "15cfe65f434a"
 # The identity email-verification revision, below the Layer 1 identity foundation.
 EMAIL_VERIFICATION = "3ae223a8368d"
+# The Layer 1 identity foundation, below the server-side session revision.
+IDENTITY_FOUNDATION = "38eeed05f0b0"
 
 
 @contextmanager
@@ -277,7 +281,7 @@ def test_identity_foundation_schema_is_intact(migrated_url):
     assert "ON DELETE" not in definitions["fk_legal_consent_user_id_useraccount"]
 
 
-IDENTITY_TABLES = {"useraccount", "userrole", "email_verification_token", "legal_consent"}
+IDENTITY_TABLES = {"useraccount", "userrole", "email_verification_token", "legal_consent", "auth_session"}
 ACADEMY_TABLES = {"academy_participant", "academy_event", "academy_event_session", "academy_registration",
                   "academy_session_attendance", "academy_session_attendance_audit", "academy_resource"}
 
@@ -424,7 +428,7 @@ def test_downgrade_of_the_identity_foundation_restores_the_previous_identity_sch
         assert result.returncode == 0, result.stderr[-4000:]
         schema = catalog(url)
         assert {table for (table,) in schema["tables"]} == \
-            ACADEMY_TABLES | IDENTITY_TABLES - {"legal_consent"} | {"alembic_version"}
+            ACADEMY_TABLES | IDENTITY_TABLES - {"legal_consent", "auth_session"} | {"alembic_version"}
         enums = dict(schema["enums"])
         assert enums["accountstatus"] == "ACTIVE,DISABLED"
         assert enums["identityrole"] == "MEMBER,STAFF,MENTOR,ADMIN"
@@ -547,6 +551,150 @@ def test_postgres_enforces_the_identity_lifecycle_and_role_model(migrated_url):
         with pytest.raises(DataError, match="invalid input value for enum identityrole"):
             run(migrated_url, "INSERT INTO userrole (user_id, role, created_at) VALUES (:id, 'MEMBER', :at)",
                 {"id": active_id, "at": now})
+    finally:
+        engine.dispose()
+
+
+def test_auth_session_schema_is_intact(migrated_url):
+    schema = catalog(migrated_url)
+    constraints = {(table, name, kind) for table, name, kind, _ in schema["constraints"] if table == "auth_session"}
+    assert constraints == {
+        ("auth_session", "auth_session_pkey", "p"),
+        ("auth_session", "uq_auth_session_token_hash", "u"),
+        ("auth_session", "fk_auth_session_user_id_useraccount", "f"),
+        ("auth_session", "ck_auth_session_token_hash_sha256_hex", "c"),
+        ("auth_session", "ck_auth_session_absolute_expiry", "c"),
+        ("auth_session", "ck_auth_session_last_seen_at", "c"),
+        ("auth_session", "ck_auth_session_revocation", "c"),
+        ("auth_session", "ck_auth_session_revoked_at", "c"),
+        ("auth_session", "ck_auth_session_revoked_reason", "c"),
+    }
+    definitions = {name: definition for _, name, _, definition in schema["constraints"]}
+    assert "ON DELETE CASCADE" in definitions["fk_auth_session_user_id_useraccount"]
+    indexes = {name: definition for table, name, definition in schema["indexes"] if table == "auth_session"}
+    assert set(indexes) == {"auth_session_pkey", "uq_auth_session_token_hash", "ix_auth_session_user_id_active",
+                            "ix_auth_session_absolute_expires_at"}
+    assert indexes["ix_auth_session_user_id_active"].endswith("(user_id) WHERE (revoked_at IS NULL)")
+    assert indexes["ix_auth_session_absolute_expires_at"].endswith("(absolute_expires_at)")
+    columns = {column: (udt, nullable, length) for table, column, udt, nullable, _, length, *_ in schema["columns"]
+               if table == "auth_session"}
+    assert columns == {
+        "id": ("uuid", "NO", 0), "user_id": ("uuid", "NO", 0), "token_hash": ("varchar", "NO", 64),
+        "created_at": ("timestamp", "NO", 0), "last_seen_at": ("timestamp", "NO", 0),
+        "absolute_expires_at": ("timestamp", "NO", 0), "revoked_at": ("timestamp", "YES", 0),
+        "revoked_reason": ("varchar", "YES", 32),
+    }
+
+
+def test_downgrade_of_auth_sessions_removes_only_its_table():
+    with temporary_database() as url:
+        upgrade_head(url)
+        built = catalog(url)
+        result = alembic(url, "downgrade", IDENTITY_FOUNDATION)
+        assert result.returncode == 0, result.stderr[-4000:]
+        schema = catalog(url)
+        assert {table for (table,) in schema["tables"]} == \
+            ACADEMY_TABLES | IDENTITY_TABLES - {"auth_session"} | {"alembic_version"}
+        assert {key: value for key, value in schema.items() if key != "version"} == {
+            key: [row for row in value if "auth_session" not in row] for key, value in built.items() if key != "version"}
+        assert schema["version"] == IDENTITY_FOUNDATION
+        upgrade_head(url)
+        assert catalog(url) == built
+
+
+def test_auth_session_upgrade_keeps_a_populated_database_intact():
+    """The session revision is additive: on a database that already holds
+    identities, roles, verification tokens and consents, it changes no row,
+    and sessions can be created for the existing identities afterwards."""
+    with temporary_database() as url:
+        result = alembic(url, "upgrade", IDENTITY_FOUNDATION)
+        assert result.returncode == 0, result.stderr[-4000:]
+        at = datetime(2026, 9, 1, 8, 0)
+        people = {"admin@example.com": ("ACTIVE", at, "ADMIN"), "member@example.com": ("ACTIVE", at, None),
+                  "pending@example.com": ("PENDING_VERIFICATION", None, None),
+                  "held@example.com": ("SUSPENDED", at, "STAFF")}
+        ids = {}
+        for email, (status, verified, role) in people.items():
+            ids[email] = uuid4()
+            run(url, "INSERT INTO useraccount (id, email, hashed_password, full_name, status, email_verified_at, "
+                     "created_at, updated_at) VALUES (:id, :email, :hash, 'Person', :status, :verified, :at, :at)",
+                {"id": ids[email], "email": email, "hash": f"hash-{email}", "status": status, "verified": verified,
+                 "at": at})
+            if role:
+                run(url, "INSERT INTO userrole (user_id, role, created_at) VALUES (:id, :role, :at)",
+                    {"id": ids[email], "role": role, "at": at})
+        run(url, "INSERT INTO email_verification_token (id, user_id, token_hash, created_at, expires_at) "
+                 "VALUES (:id, :user, :hash, :at, :expires)",
+            {"id": uuid4(), "user": ids["pending@example.com"], "hash": "a" * 64, "at": at,
+             "expires": at + timedelta(days=1)})
+        run(url, "INSERT INTO legal_consent (id, user_id, document_type, document_version, accepted_at) "
+                 "VALUES (:id, :user, 'TERMS_OF_SERVICE', '2026-09', :at)",
+            {"id": uuid4(), "user": ids["member@example.com"], "at": at})
+
+        def contents():
+            return {table: sorted(map(tuple, run(url, f"SELECT * FROM {table}")), key=repr)
+                    for table in ("useraccount", "userrole", "email_verification_token", "legal_consent")}
+
+        before = contents()
+        upgrade_head(url)
+        assert contents() == before
+        assert run(url, "SELECT count(*) FROM auth_session") == [(0,)]
+
+        engine = create_engine(url)
+        try:
+            with Session(engine) as session:
+                issued = create_session(session, user_id=ids["admin@example.com"],
+                                        verified_password_hash="hash-admin@example.com")
+                session.commit()
+            with Session(engine) as session:
+                assert resolve_session(session, issued.token).user.email == "admin@example.com"
+        finally:
+            engine.dispose()
+
+
+def test_postgres_enforces_the_auth_session_invariants(migrated_url):
+    engine = create_engine(migrated_url)
+    now = utc_now_naive()
+    expires = now + timedelta(days=90)
+    try:
+        with Session(engine) as session:
+            user = create_user(session, email="session-invariants@example.com", password="session-invariants-pw",
+                               full_name="Sessions")
+            session.commit()
+            user_id = user.id
+
+        def insert(**fields):
+            row = {"id": uuid4(), "user_id": user_id, "token_hash": uuid4().hex * 2, "created_at": now,
+                   "last_seen_at": now, "absolute_expires_at": expires, "revoked_at": None, "revoked_reason": None}
+            row.update(fields)
+            run(migrated_url, "INSERT INTO auth_session (id, user_id, token_hash, created_at, last_seen_at, "
+                              "absolute_expires_at, revoked_at, revoked_reason) VALUES (:id, :user_id, :token_hash, "
+                              ":created_at, :last_seen_at, :absolute_expires_at, :revoked_at, :revoked_reason)", row)
+
+        def violates(constraint, **fields):
+            with pytest.raises(IntegrityError, match=constraint):
+                insert(**fields)
+
+        insert(token_hash="0" * 64)
+        violates("uq_auth_session_token_hash", token_hash="0" * 64)
+        violates("ck_auth_session_token_hash_sha256_hex", token_hash="A" * 64)
+        violates("ck_auth_session_token_hash_sha256_hex", token_hash="g" * 64)
+        violates("ck_auth_session_token_hash_sha256_hex", token_hash="0" * 63 + " ")
+        violates("ck_auth_session_token_hash_sha256_hex", token_hash="x" * 43)  # a raw token is not a digest
+        violates("ck_auth_session_absolute_expiry", absolute_expires_at=now)
+        violates("ck_auth_session_last_seen_at", last_seen_at=now - timedelta(seconds=1))
+        violates("ck_auth_session_last_seen_at", last_seen_at=expires + timedelta(seconds=1))
+        violates("ck_auth_session_revocation", revoked_at=now)
+        violates("ck_auth_session_revocation", revoked_reason="LOGOUT")
+        violates("ck_auth_session_revoked_at", revoked_at=now - timedelta(seconds=1), revoked_reason="LOGOUT")
+        violates("ck_auth_session_revoked_reason", revoked_at=now, revoked_reason="SUPERSEDED")
+        violates("ck_auth_session_revoked_reason", revoked_at=now, revoked_reason="logout")
+        violates("fk_auth_session_user_id_useraccount", user_id=uuid4())
+        for reason in SessionRevocationReason:
+            insert(revoked_at=now, revoked_reason=reason.value)
+        # Sessions are disposable: they go with their identity.
+        run(migrated_url, "DELETE FROM useraccount WHERE id = :id", {"id": user_id})
+        assert run(migrated_url, "SELECT count(*) FROM auth_session WHERE user_id = :id", {"id": user_id}) == [(0,)]
     finally:
         engine.dispose()
 
