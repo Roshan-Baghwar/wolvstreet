@@ -31,7 +31,7 @@ def test_model_defaults_call_clock_independently(monkeypatch):
 
     monkeypatch.setattr("app.core.time.datetime", ControlledDateTime)
 
-    first = UserRole(user_id=uuid.uuid4(), role=IdentityRole.MEMBER)
+    first = UserRole(user_id=uuid.uuid4(), role=IdentityRole.MENTOR)
     second = UserRole(user_id=uuid.uuid4(), role=IdentityRole.STAFF)
 
     assert ControlledDateTime.calls == 2

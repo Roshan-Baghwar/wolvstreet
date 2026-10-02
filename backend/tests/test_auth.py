@@ -45,7 +45,7 @@ def add_admin(email="admin@example.com", password="test-password", is_active=Tru
             email=email,
             hashed_password=hash_password(password),
             full_name="Test Admin",
-            status=AccountStatus.ACTIVE if is_active else AccountStatus.DISABLED,
+            status=AccountStatus.ACTIVE if is_active else AccountStatus.DEACTIVATED,
         )
         session.add(admin)
         session.commit()
@@ -119,7 +119,7 @@ def test_deactivated_admin_token_stops_working(client):
     token = client.post('/api/v1/auth/login', json={'email': 'admin@example.com', 'password': 'test-password'}).json()['access_token']
     with Session(engine) as session:
         admin = session.exec(select(UserAccount)).one()
-        admin.status = AccountStatus.DISABLED
+        admin.status = AccountStatus.DEACTIVATED
         session.add(admin); session.commit()
     assert client.get('/api/v1/auth/me', headers={'Authorization': f'Bearer {token}'}).status_code == 401
 

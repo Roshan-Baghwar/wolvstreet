@@ -5,29 +5,49 @@ from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Index, UniqueConst
 from sqlmodel import Field, Relationship, SQLModel
 
 from app.core.time import utc_now_naive
-from app.models.enums import AccountStatus, IdentityRole
+from app.models.enums import AccountStatus, IdentityRole, LegalDocumentType
 
 
 class UserAccount(SQLModel, table=True):
-    """The single WOLVSTREET identity: who someone is and how they sign in.
+    """The single Layer 1 WOLVSTREET identity, with its v1 profile.
 
-    Product participation (Academy, Lab, Floor, Mind) is deliberately not
-    stored here; each product domain owns its own relationship to a user.
-    Authorisation roles live in ``UserRole``. There is no public signup
-    endpoint — accounts are provisioned by app/scripts/create_admin.py or
-    app/services/identity.py.
+    One table, two concepts (architecture D-13):
+
+    * **Identity** -- how the person authenticates: ``email`` (the
+      authentication identifier), ``hashed_password`` (the credential),
+      ``status`` (lifecycle state) and ``email_verified_at`` (verification
+      state), plus timestamps.
+    * **Profile** -- information about the person that authentication never
+      relies on. In v1 that is only ``full_name``.
+
+    Participation (Academy, Lab, Floor, Mind) is deliberately not stored here;
+    each environment owns its own relationship to a user. Authorisation roles
+    live in ``UserRole``; accepted Terms and Privacy versions in
+    ``LegalConsent``. Identities are created by app/scripts/create_admin.py or
+    app/services/identity.py (including public registration).
+
+    The database holds the durable link between lifecycle and verification
+    state: a PENDING_VERIFICATION identity has no verified address and an
+    ACTIVE one has. Lifecycle transitions themselves are application rules.
     """
 
     __table_args__ = (
         CheckConstraint("email = lower(email)", name="ck_useraccount_email_lowercase"),
+        CheckConstraint(
+            "(status <> 'PENDING_VERIFICATION' OR email_verified_at IS NULL) "
+            "AND (status <> 'ACTIVE' OR email_verified_at IS NOT NULL)",
+            name="ck_useraccount_status_email_verification",
+        ),
     )
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    # Identity
     email: str = Field(index=True, unique=True)
     hashed_password: str
-    full_name: str
-    status: AccountStatus = Field(default=AccountStatus.ACTIVE)
+    status: AccountStatus = Field(default=AccountStatus.PENDING_VERIFICATION)
     email_verified_at: datetime | None = None
+    # Profile
+    full_name: str
     created_at: datetime = Field(default_factory=utc_now_naive)
     updated_at: datetime = Field(default_factory=utc_now_naive, sa_column_kwargs={"onupdate": utc_now_naive})
 
@@ -49,7 +69,7 @@ class UserAccount(SQLModel, table=True):
 
     @property
     def can_authenticate(self) -> bool:
-        """Only an ACTIVE account with a verified email address may sign in or use a token."""
+        """Only an ACTIVE identity (whose email address is therefore verified) may sign in or use a token."""
         return self.is_active and self.email_verified
 
 
@@ -90,3 +110,32 @@ class EmailVerificationToken(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utc_now_naive)
     expires_at: datetime
     consumed_at: datetime | None = None
+
+
+class LegalConsent(SQLModel, table=True):
+    """One acceptance of one version of a legal document by one identity.
+
+    Append-only (architecture D-20): a row is written when an identity accepts
+    a document version and is never updated or deleted by the application.
+    There is no "current consent" flag; an identity's accepted version of a
+    document is its latest row for that ``document_type``, and accepting a
+    new version adds a row. ``document_version`` is the stable identifier of
+    the published version. No IP address or user agent is recorded.
+
+    Rows are not deleted with their identity (no ON DELETE CASCADE): removing
+    an identity that has accepted a document is a retention decision, which
+    is deferred.
+    """
+
+    __tablename__ = "legal_consent"
+    __table_args__ = (
+        ForeignKeyConstraint(["user_id"], ["useraccount.id"], name="fk_legal_consent_user_id_useraccount"),
+        CheckConstraint("trim(document_version) <> ''", name="ck_legal_consent_document_version_not_blank"),
+        Index("ix_legal_consent_user_id_document_type_accepted_at", "user_id", "document_type", "accepted_at"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID
+    document_type: LegalDocumentType
+    document_version: str = Field(max_length=64)
+    accepted_at: datetime = Field(default_factory=utc_now_naive)

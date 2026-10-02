@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 from jose import jwt
+from sqlalchemy import UniqueConstraint
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
@@ -16,7 +17,7 @@ from app.core.config import get_settings
 from app.core.deps import get_current_admin, get_current_user, get_session, require_any_role, require_authenticated_user, require_role
 from app.core.security import create_access_token
 from app.main import app
-from app.models import AccountStatus, IdentityRole, UserAccount, UserRole
+from app.models import AccountStatus, IdentityRole, LegalConsent, LegalDocumentType, UserAccount, UserRole
 from app.services.identity import authenticate, create_user, grant_role, revoke_role
 from tests.identity_helpers import user_account
 
@@ -126,7 +127,7 @@ def test_a_user_may_hold_several_roles_and_roles_are_unique_per_user():
 
 def test_authenticate_accepts_only_active_matching_credentials():
     make_user("active@example.com")
-    make_user("disabled@example.com", status=AccountStatus.DISABLED)
+    make_user("disabled@example.com", status=AccountStatus.DEACTIVATED)
     with Session(engine) as session:
         assert authenticate(session, " ACTIVE@example.com", PASSWORD).email == "active@example.com"
         assert authenticate(session, "active@example.com", "wrong-password") is None
@@ -134,8 +135,8 @@ def test_authenticate_accepts_only_active_matching_credentials():
         assert authenticate(session, "disabled@example.com", PASSWORD) is None
 
 
-def test_member_can_log_in_and_resolve_their_identity(client):
-    user_id = make_user("member@example.com", IdentityRole.MEMBER)
+def test_an_identity_without_roles_can_log_in_and_resolve_itself(client):
+    user_id = make_user("member@example.com")
     for response in (
         login(client, "Member@Example.com"),
         client.post("/api/v1/auth/token", data={"username": "member@example.com", "password": PASSWORD}),
@@ -146,15 +147,15 @@ def test_member_can_log_in_and_resolve_their_identity(client):
     assert me.status_code == 200
     assert me.json() == {
         "id": str(user_id), "email": "member@example.com", "full_name": "Test Person",
-        "status": "active", "roles": ["member"],
+        "status": "active", "roles": [],
     }
     assert "hashed_password" not in me.text
 
 
 @pytest.mark.parametrize("case", ["wrong_password", "unknown", "disabled"])
 def test_login_failures_are_indistinguishable(client, case):
-    make_user("member@example.com", IdentityRole.MEMBER)
-    make_user("disabled@example.com", IdentityRole.ADMIN, status=AccountStatus.DISABLED)
+    make_user("member@example.com")
+    make_user("disabled@example.com", IdentityRole.ADMIN, status=AccountStatus.DEACTIVATED)
     email, password = {
         "wrong_password": ("member@example.com", "not-the-password"),
         "unknown": ("nobody@example.com", PASSWORD),
@@ -176,7 +177,7 @@ def test_token_carries_identity_only(client):
 
 @pytest.mark.parametrize("token_kind", ["missing", "malformed", "expired", "unknown_subject", "non_uuid_subject", "wrong_key"])
 def test_invalid_tokens_are_rejected_with_401(client, token_kind):
-    make_user("member@example.com", IdentityRole.MEMBER)
+    make_user("member@example.com")
     settings = get_settings()
     past = datetime.now(timezone.utc) - timedelta(minutes=1)
     token = {
@@ -199,7 +200,7 @@ def test_disabling_an_account_revokes_its_existing_tokens(client, admin_probe):
     assert admin_probe.get(ADMIN_PROBE, headers=headers).status_code == 200
     with Session(engine) as session:
         user = session.get(UserAccount, user_id)
-        user.status = AccountStatus.DISABLED
+        user.status = AccountStatus.DEACTIVATED
         session.commit()
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
     assert admin_probe.get(ADMIN_PROBE, headers=headers).status_code == 401
@@ -209,7 +210,7 @@ def test_disabling_an_account_revokes_its_existing_tokens(client, admin_probe):
 
 
 def test_authentication_and_admin_authorisation_are_distinct(client, admin_probe):
-    make_user("member@example.com", IdentityRole.MEMBER)
+    make_user("member@example.com")
     make_user("admin@example.com", IdentityRole.ADMIN)
     assert admin_probe.get(ADMIN_PROBE).status_code == 401
     member = bearer(client, "member@example.com")
@@ -220,8 +221,7 @@ def test_authentication_and_admin_authorisation_are_distinct(client, admin_probe
     assert admin_probe.get(ADMIN_PROBE, headers=bearer(client, "admin@example.com")).status_code == 200
 
 
-@pytest.mark.parametrize("roles", [(), (IdentityRole.MEMBER,), (IdentityRole.STAFF,), (IdentityRole.MENTOR,),
-                                   (IdentityRole.STAFF, IdentityRole.MENTOR, IdentityRole.MEMBER)])
+@pytest.mark.parametrize("roles", [(), (IdentityRole.STAFF,), (IdentityRole.MENTOR,), (IdentityRole.STAFF, IdentityRole.MENTOR)])
 def test_non_admin_roles_cannot_use_admin_routes(client, admin_probe, roles):
     make_user("person@example.com", *roles)
     headers = bearer(client, "person@example.com")
@@ -229,14 +229,14 @@ def test_non_admin_roles_cannot_use_admin_routes(client, admin_probe, roles):
 
 
 def test_revoking_admin_role_takes_effect_on_the_next_request(client, admin_probe):
-    user_id = make_user("admin@example.com", IdentityRole.ADMIN, IdentityRole.MEMBER)
+    user_id = make_user("admin@example.com", IdentityRole.ADMIN, IdentityRole.STAFF)
     headers = bearer(client, "admin@example.com")
     assert admin_probe.get(ADMIN_PROBE, headers=headers).status_code == 200
     with Session(engine) as session:
         revoke_role(session, session.get(UserAccount, user_id), IdentityRole.ADMIN)
         session.commit()
     assert admin_probe.get(ADMIN_PROBE, headers=headers).status_code == 403
-    assert client.get("/api/v1/auth/me", headers=headers).json()["roles"] == ["member"]
+    assert client.get("/api/v1/auth/me", headers=headers).json()["roles"] == ["staff"]
 
 
 def _mounted_api_routes():
@@ -262,7 +262,7 @@ def test_every_admin_route_rejects_an_authenticated_member(client):
 
     The foundation mounts no admin route yet; every admin route a V2 domain
     adds is covered here automatically."""
-    make_user("member@example.com", IdentityRole.MEMBER, IdentityRole.STAFF, IdentityRole.MENTOR)
+    make_user("member@example.com", IdentityRole.STAFF, IdentityRole.MENTOR)
     headers = bearer(client, "member@example.com")
     for route_path, route in _admin_routes():
         path = re.sub(r"\{[^}]+\}", str(uuid.uuid4()), route_path)
@@ -295,7 +295,7 @@ def test_role_primitives_compose_for_future_product_apis():
     probe.include_router(router)
     probe.dependency_overrides[get_session] = override_get_session
     probe_client = TestClient(probe)
-    make_user("member@example.com", IdentityRole.MEMBER)
+    make_user("member@example.com")
     make_user("staff@example.com", IdentityRole.STAFF)
     make_user("mentor@example.com", IdentityRole.MENTOR)
     make_user("admin@example.com", IdentityRole.ADMIN)
@@ -337,17 +337,36 @@ def test_only_the_active_status_counts_as_active(status):
     assert UserAccount(email="x@example.com", hashed_password="x", full_name="X", status=status).is_active is (status == AccountStatus.ACTIVE)
 
 
+def test_identity_states_are_exactly_the_layer1_lifecycle():
+    """Identity state answers only 'can this identity authenticate?': no
+    environment-specific states (ACADEMY_ACTIVE, ...) and no participation."""
+    assert [state.name for state in AccountStatus] == ["PENDING_VERIFICATION", "ACTIVE", "SUSPENDED", "DEACTIVATED"]
+    now = datetime(2026, 10, 2)
+    for state in AccountStatus:
+        user = UserAccount(email="x@example.com", hashed_password="x", full_name="X", status=state, email_verified_at=now)
+        assert user.can_authenticate is (state == AccountStatus.ACTIVE)
+
+
+def test_legal_consent_is_an_append_only_record_without_a_current_flag():
+    assert set(LegalConsent.__table__.columns.keys()) == {"id", "user_id", "document_type", "document_version", "accepted_at"}
+    assert [document.name for document in LegalDocumentType] == ["TERMS_OF_SERVICE", "PRIVACY_POLICY"]
+    table = LegalConsent.__table__  # several acceptances per identity and document may coexist
+    assert table.indexes and not any(index.unique for index in table.indexes)
+    assert not [c for c in table.constraints if isinstance(c, UniqueConstraint)]
+
+
 def test_status_is_required_at_the_database_level():
     column = UserAccount.__table__.c.status
     assert column.nullable is False and column.server_default is None  # no DB-side path to an implicit status
-    assert UserAccount(email="x@example.com", hashed_password="x", full_name="X").status == AccountStatus.ACTIVE
+    # Fail closed: an identity that nobody has activated cannot authenticate.
+    assert UserAccount(email="x@example.com", hashed_password="x", full_name="X").status == AccountStatus.PENDING_VERIFICATION
 
 
 def test_disabled_users_are_rejected_by_every_identity_dependency(client):
-    user_id = make_user("staff@example.com", IdentityRole.ADMIN, IdentityRole.STAFF, IdentityRole.MEMBER)
+    user_id = make_user("staff@example.com", IdentityRole.ADMIN, IdentityRole.STAFF)
     token = create_access_token(str(user_id))
     with Session(engine) as session:
-        session.get(UserAccount, user_id).status = AccountStatus.DISABLED
+        session.get(UserAccount, user_id).status = AccountStatus.DEACTIVATED
         session.commit()
 
     probe = FastAPI()
@@ -368,13 +387,13 @@ def test_an_identity_may_exist_without_any_role_and_is_not_an_administrator(clie
     assert admin_probe.get(ADMIN_PROBE, headers=headers).status_code == 403
 
 
-def test_member_role_is_granted_only_explicitly():
+def test_roles_are_granted_only_explicitly():
     with Session(engine) as session:
         plain = create_user(session, email="plain@example.com", password=PASSWORD, full_name="Plain")
-        member = create_user(session, email="member@example.com", password=PASSWORD, full_name="Member", roles=[IdentityRole.MEMBER])
+        staff = create_user(session, email="staff@example.com", password=PASSWORD, full_name="Staff", roles=[IdentityRole.STAFF])
         session.commit()
         assert plain.roles == set()
-        assert member.roles == {IdentityRole.MEMBER}
+        assert staff.roles == {IdentityRole.STAFF}
         assert session.exec(select(UserRole).where(UserRole.role == IdentityRole.ADMIN)).all() == []
 
 
@@ -391,7 +410,7 @@ NON_ADMIN_ROUTES = {
     ("GET", "/auth/me"): "identity",
     ("POST", "/auth/login"): "public",
     ("POST", "/auth/token"): "public",
-    # Public account acquisition (Academy OQ-1): creates an unverified MEMBER identity only.
+    # Public account acquisition (Academy OQ-1): creates a PENDING_VERIFICATION identity only.
     ("POST", "/auth/register"): "public",
     ("POST", "/auth/verify-email"): "public",
     ("GET", "/health"): "public",

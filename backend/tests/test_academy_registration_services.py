@@ -45,6 +45,7 @@ from app.services.academy_registrations import (
     RegistrationNotFound,
     RegistrationNotOpen,
 )
+from tests.identity_helpers import user_account
 
 CONFIRMED = AcademyRegistrationStatus.CONFIRMED
 WAITLISTED = AcademyRegistrationStatus.WAITLISTED
@@ -74,7 +75,7 @@ def add(db: Session, row):
 
 def make_user(db: Session, **fields) -> UserAccount:
     values = dict(email=f"{uuid.uuid4().hex[:8]}@example.com", hashed_password="hash", full_name="Asha Rao")
-    return add(db, UserAccount(**(values | fields)))
+    return add(db, user_account(**(values | fields)))
 
 
 @pytest.fixture()
@@ -166,7 +167,7 @@ def test_admin_registration_records_its_source(db, creator, user):
 
 
 def test_disabled_account_cannot_register_or_become_a_participant(db, creator):
-    user = make_user(db, status=AccountStatus.DISABLED)
+    user = make_user(db, status=AccountStatus.DEACTIVATED)
     event = open_event(db, creator)
     with pytest.raises(InactiveUser):
         registrations.register(db, event.id, user_id=user.id)

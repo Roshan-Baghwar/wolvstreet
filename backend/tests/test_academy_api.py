@@ -102,7 +102,7 @@ def asha() -> dict:
 
 @pytest.fixture
 def ravi() -> dict:
-    return auth(make_user("ravi@example.com", IdentityRole.MEMBER))
+    return auth(make_user("ravi@example.com"))
 
 
 def creator_id() -> uuid.UUID:
@@ -319,7 +319,7 @@ ADMIN_REQUESTS = [
 
 @pytest.mark.parametrize("method,path", PARTICIPANT_REQUESTS + ADMIN_REQUESTS)
 def test_unauthenticated_and_disabled_callers_are_401(client, method, path):
-    disabled = auth(make_user("disabled@example.com", IdentityRole.ADMIN, status=AccountStatus.DISABLED))
+    disabled = auth(make_user("disabled@example.com", IdentityRole.ADMIN, status=AccountStatus.DEACTIVATED))
     for headers in ({}, {"Authorization": "Bearer not-a-jwt"}, disabled):
         response = client.request(method, f"{API}{path}", headers=headers, json={})
         assert response.status_code == 401, (path, response.status_code)
@@ -711,7 +711,7 @@ def test_admin_registers_an_existing_user(client, admin):
     unknown = client.post(f"{API}/admin/events/{event_id}/registrations", json={"user_id": str(uuid.uuid4())},
                           headers=admin)
     assert unknown.status_code == 404 and unknown.json()["detail"]["code"] == "academy_user_not_found"
-    disabled = make_user("disabled@example.com", status=AccountStatus.DISABLED)
+    disabled = make_user("disabled@example.com", status=AccountStatus.DEACTIVATED)
     refused = client.post(f"{API}/admin/events/{event_id}/registrations", json={"user_id": str(disabled)},
                           headers=admin)
     assert refused.status_code == 409 and refused.json()["detail"]["code"] == "academy_inactive_user"

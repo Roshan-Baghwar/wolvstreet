@@ -54,7 +54,7 @@ def test_existing_participant_is_returned(db):
 
 def test_identity_without_academy_participation_is_not_a_participant(db):
     """Holding an account or a platform role does not make someone a participant (BR-4)."""
-    user = make_user(db, IdentityRole.MEMBER, IdentityRole.ADMIN)
+    user = make_user(db, IdentityRole.STAFF, IdentityRole.ADMIN)
     assert participants.find_participant(db, user.id) is None
     with pytest.raises(ParticipantNotFound):
         participants.get_participant(db, user.id)
@@ -106,8 +106,16 @@ def test_losing_a_concurrent_create_returns_the_winner_and_keeps_the_callers_wor
     assert db.exec(select(UserAccount).where(UserAccount.email == "staged@example.com")).one()
 
 
-def test_disabled_account_cannot_become_a_participant(db):
-    user = make_user(db, status=AccountStatus.DISABLED)
+@pytest.mark.parametrize("fields", [
+    {"status": AccountStatus.DEACTIVATED},
+    {"status": AccountStatus.SUSPENDED},
+    # Architecture C-12: an unverified registrant is PENDING_VERIFICATION, not ACTIVE,
+    # so an administrator cannot register it on its behalf either.
+    {"email_verified_at": None},
+])
+def test_non_active_identity_cannot_become_a_participant(db, fields):
+    user = make_user(db, **fields)
+    assert user.status != AccountStatus.ACTIVE
     with pytest.raises(InactiveUser):
         participants.get_or_create_participant(db, user.id)
     db.commit()

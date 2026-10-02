@@ -23,6 +23,7 @@ from app.models import (
     UserAccount,
 )
 from app.services import academy_attendance, academy_events, academy_registrations
+from tests.identity_helpers import user_account
 from app.services.academy_events import (
     DuplicateEventSlug,
     EventNotEditable,
@@ -50,7 +51,7 @@ def db():
 
 
 def make_user(db: Session, **fields) -> UserAccount:
-    user = UserAccount(**({"email": f"{uuid.uuid4().hex[:8]}@example.com", "hashed_password": "hash",
+    user = user_account(**({"email": f"{uuid.uuid4().hex[:8]}@example.com", "hashed_password": "hash",
                            "full_name": "Asha Rao"} | fields))
     db.add(user)
     db.commit()
