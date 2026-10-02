@@ -230,7 +230,11 @@ change in 03A (a test enforces this). Phase 03B is the activation and cutover.
 - **Validity** (`resolve_session`): unrevoked, before absolute expiry, within
   the idle timeout of the identity's *current* roles (30 days; 12 hours with
   ADMIN) measured from `last_seen_at`, identity ACTIVE and verified — all read
-  from the database on each call. Every failure returns None; database errors
+  from the database on each call, in **one statement** (session, identity and
+  roles joined), so one READ COMMITTED snapshot: a concurrent ADMIN change
+  (roles + revocation, one transaction) is seen entirely or not at all. The
+  result carries that snapshot's `roles`; authorization uses them, not a later
+  reload of `user.roles`. Every failure returns None; database errors
   propagate.
 - **Renewal** (`renew_session`, D-35/D-37): one conditional UPDATE, at most
   once per 5 minutes, never touching the revocation columns or the absolute

@@ -38,6 +38,7 @@ from datetime import datetime, timedelta
 from typing import Iterable, Optional
 
 from sqlalchemy import delete, or_, update
+from sqlalchemy.orm import joinedload
 from sqlmodel import Session, select
 
 from app.core.time import utc_now_naive
@@ -193,8 +194,17 @@ def create_session(
 
 @dataclass(frozen=True)
 class ResolvedSession:
+    """A valid session, its identity, and the identity's roles as of the
+    same database snapshot that proved the session valid.
+
+    Authorization must use ``roles``. ``user.roles`` is the same set until
+    the ORM reloads it (for example after a commit expires ``user``), and a
+    reload reads a later snapshot -- possibly roles granted after this
+    session was revoked (D-36)."""
+
     auth_session: AuthSession
     user: UserAccount
+    roles: frozenset[IdentityRole]
 
 
 def resolve_session(db: Session, token: object, *, now: Optional[datetime] = None) -> Optional[ResolvedSession]:
@@ -205,6 +215,14 @@ def resolve_session(db: Session, token: object, *, now: Optional[datetime] = Non
     all give None: callers must not tell them apart. Database errors
     propagate -- an unavailable database is not an invalid session. Reads
     only; renewal is ``renew_session``.
+
+    The session, the identity and its roles are read by ONE statement, so
+    under READ COMMITTED they come from one snapshot. An ADMIN grant or
+    removal changes roles and revokes sessions in one transaction (D-36):
+    this read sees either both or neither, never an unrevoked session
+    together with post-change roles. (``role_grants`` is ``selectin`` by
+    default -- a second statement with a newer snapshot -- so it is joined
+    here instead.)
     """
     now = _naive_utc(now)
     if not is_well_formed_session_token(token):
@@ -212,14 +230,16 @@ def resolve_session(db: Session, token: object, *, now: Optional[datetime] = Non
     row = db.exec(
         select(AuthSession, UserAccount).join(UserAccount, UserAccount.id == AuthSession.user_id)
         .where(AuthSession.token_hash == session_token_digest(token))
+        .options(joinedload(UserAccount.role_grants))
         .execution_options(populate_existing=True)
-    ).first()
+    ).unique().first()
     if row is None:
         return None
     auth_session, user = row
+    roles = frozenset(user.roles)  # loaded by the statement above; no further SQL
     if not session_is_valid(auth_session, user, now=now):
         return None
-    return ResolvedSession(auth_session=auth_session, user=user)
+    return ResolvedSession(auth_session=auth_session, user=user, roles=roles)
 
 
 def renewal_due(auth_session: AuthSession, *, now: datetime) -> bool:

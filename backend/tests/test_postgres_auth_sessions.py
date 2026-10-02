@@ -17,13 +17,14 @@ test here is skipped.
 """
 import os
 import queue
+import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlmodel import Session, select
 
 from app.core.passwords import hash_password, verify_password
@@ -269,6 +270,83 @@ def test_admin_role_changes_lock_the_anchor_even_though_roles_live_in_userrole(e
     future.result(timeout=WAIT)
     with Session(engine) as session:
         assert session.get(UserAccount, user_id).roles == {IdentityRole.ADMIN}
+
+
+# --- Resolution vs ADMIN change (D-36) -------------------------------------------------
+
+def resolve_interleaved(engine, executor, token, now, interleave):
+    """Resolve ``token`` on connection A, pausing A right after its first SQL
+    statement -- the point where, under READ COMMITTED, any *further*
+    statement of the resolution would see a newer snapshot -- run
+    ``interleave()`` to completion (B commits), then let A finish.
+
+    Returns None, or the roles A's result would authorise with: both the
+    resolution's own snapshot and the loaded identity's roles, read before A's
+    session closes."""
+    reached, release = threading.Event(), threading.Event()
+    thread = {}
+
+    def pause_after_first_statement(conn, cursor, statement, parameters, context, executemany):
+        if threading.get_ident() == thread.get("id") and not reached.is_set():
+            reached.set()
+            assert release.wait(WAIT), "connection A was never released"
+
+    def resolve():
+        thread["id"] = threading.get_ident()
+        with Session(engine) as session:
+            resolved = resolve_session(session, token, now=now)
+            if resolved is None:
+                return None
+            return {"snapshot": resolved.roles, "user": frozenset(resolved.user.roles)}
+
+    event.listen(engine, "after_cursor_execute", pause_after_first_statement)
+    try:
+        future = executor.submit(resolve)
+        assert reached.wait(WAIT), "resolution issued no statement"
+        try:
+            interleave()
+        finally:
+            release.set()
+        return future.result(timeout=WAIT)
+    finally:
+        event.remove(engine, "after_cursor_execute", pause_after_first_statement)
+
+
+def commit(engine, operation, user_id):
+    with Session(engine) as session:
+        operation(session, user_id)
+        session.commit()
+
+
+def test_a_concurrent_admin_grant_never_upgrades_an_old_session(engine, executor):
+    """D-36: granting ADMIN revokes existing sessions. A resolution that read
+    the session before the grant committed may still succeed -- it is ordered
+    before the grant -- but only with the roles of that moment, never with
+    ADMIN taken from after the grant."""
+    user_id, issued = fresh_session(engine)
+    result = resolve_interleaved(engine, executor, issued.token, utc_now_naive(),
+                                 lambda: commit(engine, grant_admin, user_id))
+    assert result is None or (IdentityRole.ADMIN not in result["snapshot"] and IdentityRole.ADMIN not in result["user"])
+    [row] = sessions_of(engine, user_id)
+    assert row.revoked_reason == "PRIVILEGE_CHANGE" and not resolves(engine, issued.token)
+
+
+def test_a_concurrent_admin_removal_never_revives_an_idle_expired_admin_session(engine, executor):
+    """An ADMIN session idle for 13 hours is expired (12-hour ADMIN idle
+    timeout). Removing ADMIN revokes it. Combining the session row from
+    before the removal with the roles from after it would judge it by the
+    30-day idle timeout and accept it."""
+    user_id = make_user(engine, IdentityRole.ADMIN)
+    now = utc_now_naive()
+    with Session(engine) as session:
+        issued = create_session(session, user_id=user_id, now=now - timedelta(hours=13),
+                                verified_password_hash=verify_outside_any_transaction(engine, user_id))
+        session.commit()
+    assert not resolves(engine, issued.token, now=now)
+    result = resolve_interleaved(engine, executor, issued.token, now, lambda: commit(engine, remove_admin, user_id))
+    assert result is None
+    [row] = sessions_of(engine, user_id)
+    assert row.revoked_reason == "PRIVILEGE_CHANGE"
 
 
 # --- Renewal races ------------------------------------------------------------------

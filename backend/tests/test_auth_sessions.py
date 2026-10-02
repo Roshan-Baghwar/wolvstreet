@@ -221,6 +221,33 @@ def test_a_valid_session_resolves_to_its_identity(db):
     assert resolved.user.id == user_id and resolved.auth_session.id == issued.session_id
 
 
+def test_resolution_reads_session_identity_and_roles_in_one_statement(db):
+    """One statement = one READ COMMITTED snapshot: the session's revocation
+    state and the roles it is judged with cannot come from different moments
+    (D-36; raced for real in test_postgres_auth_sessions.py)."""
+    issued = login(make_user(IdentityRole.STAFF, IdentityRole.MENTOR))
+    with StatementCounter(engine) as statements:
+        resolved = resolve_session(db, issued.token, now=T0)
+        assert resolved.roles == {IdentityRole.STAFF, IdentityRole.MENTOR} == resolved.user.roles
+    assert len(statements) == 1
+
+
+def test_resolved_roles_do_not_follow_a_later_reload():
+    """After a commit expires the loaded identity, user.roles would reload
+    from a newer snapshot; the resolution's own role snapshot does not."""
+    user_id = make_user()
+    issued = login(user_id)
+    with Session(engine) as request:
+        resolved = resolve_session(request, issued.token, now=T0)
+        with Session(engine) as admin:
+            grant_role(admin, admin.get(UserAccount, user_id), IdentityRole.ADMIN, now=T0)
+            admin.commit()
+        request.commit()  # expires resolved.user
+        assert resolved.roles == frozenset()
+        assert IdentityRole.ADMIN in resolved.user.roles  # the reload sees the later grant
+    assert not resolves(issued.token, T0)
+
+
 def test_unknown_and_malformed_tokens_do_not_resolve(db):
     login(make_user())
     assert resolve_session(db, generate_session_token(), now=T0) is None
