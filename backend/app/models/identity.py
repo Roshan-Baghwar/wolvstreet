@@ -1,11 +1,11 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Index, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Index, UniqueConstraint, text
 from sqlmodel import Field, Relationship, SQLModel
 
 from app.core.time import utc_now_naive
-from app.models.enums import AccountStatus, IdentityRole, LegalDocumentType
+from app.models.enums import AccountStatus, IdentityRole, LegalDocumentType, SessionRevocationReason
 
 
 class UserAccount(SQLModel, table=True):
@@ -110,6 +110,59 @@ class EmailVerificationToken(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utc_now_naive)
     expires_at: datetime
     consumed_at: datetime | None = None
+
+
+_ACTIVE_SESSION = text("revoked_at IS NULL")
+
+
+class AuthSession(SQLModel, table=True):
+    """One server-managed Layer 1 browser session (architecture §7, D-04).
+
+    The bearer secret is a 256-bit random token that only the browser holds;
+    the row stores its lowercase hex SHA-256 digest (``token_hash``), never the
+    token. Validity is decided on every use from this row *and* the identity's
+    current state and roles (app/services/auth_sessions.py); nothing about the
+    identity is copied into the session.
+
+    ``created_at`` is when password authentication succeeded. ``last_seen_at``
+    is a lower bound on the latest authenticated activity, advanced at most
+    every five minutes (D-37). ``absolute_expires_at`` is fixed at creation and
+    never extended. ``revoked_at``/``revoked_reason`` are set together, once:
+    revocation is terminal. Rows are kept after revocation or expiry as
+    operational records until cleanup (D-38) deletes them; they are deleted
+    with their identity.
+    """
+
+    __tablename__ = "auth_session"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_auth_session_token_hash"),
+        ForeignKeyConstraint(["user_id"], ["useraccount.id"], ondelete="CASCADE",
+                             name="fk_auth_session_user_id_useraccount"),
+        # 64 lowercase hex digits: a raw token (43 base64url characters) can never be stored.
+        CheckConstraint("length(token_hash) = 64 AND ltrim(token_hash, '0123456789abcdef') = ''",
+                        name="ck_auth_session_token_hash_sha256_hex"),
+        CheckConstraint("absolute_expires_at > created_at", name="ck_auth_session_absolute_expiry"),
+        CheckConstraint("last_seen_at >= created_at AND last_seen_at <= absolute_expires_at",
+                        name="ck_auth_session_last_seen_at"),
+        CheckConstraint("(revoked_at IS NULL) = (revoked_reason IS NULL)", name="ck_auth_session_revocation"),
+        CheckConstraint("revoked_at IS NULL OR revoked_at >= created_at", name="ck_auth_session_revoked_at"),
+        CheckConstraint(
+            "revoked_reason IN (" + ", ".join(f"'{reason.value}'" for reason in SessionRevocationReason) + ")",
+            name="ck_auth_session_revoked_reason",
+        ),
+        Index("ix_auth_session_user_id_active", "user_id",
+              postgresql_where=_ACTIVE_SESSION, sqlite_where=_ACTIVE_SESSION),
+        Index("ix_auth_session_absolute_expires_at", "absolute_expires_at"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID
+    token_hash: str = Field(max_length=64)   # hex SHA-256 of the session token
+    created_at: datetime
+    last_seen_at: datetime
+    absolute_expires_at: datetime
+    revoked_at: datetime | None = None
+    revoked_reason: str | None = Field(default=None, max_length=32)  # a SessionRevocationReason value
 
 
 class LegalConsent(SQLModel, table=True):
