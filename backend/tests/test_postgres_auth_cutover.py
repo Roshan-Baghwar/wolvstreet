@@ -31,7 +31,7 @@ from app.models import AccountStatus, AuthSession, IdentityRole, LoginThrottle, 
 from app.services import identity as identity_service
 from app.services.auth_sessions import SessionNotCreated, create_session, revoke_all_sessions
 from app.services.identity import create_user, establish_session, grant_role, suspend_identity, verify_login
-from app.services.login_throttle import login_throttle_counters, record_login_attempt
+from app.services.login_throttle import login_throttle_counters, record_login_attempt, throttle_key_digest
 from tests.auth_helpers import app_client, cookie, login
 from tests.test_postgres_migrations import temporary_database, upgrade_head
 
