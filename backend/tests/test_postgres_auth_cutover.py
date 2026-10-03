@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, delete, text
 from sqlmodel import Session, select
 
 from app.core.config import get_settings
@@ -126,6 +126,105 @@ def test_concurrent_attempts_never_lose_a_count(engine, executor):
     allowed = list(executor.map(attempt, range(24)))
     assert sorted(counters(engine, throttle_keys(ip, email)).values()) == [24, 24]
     assert allowed.count(True) == 10  # exactly the limit got through, whatever the interleaving
+
+
+def test_throttled_ip_cannot_create_identifier_rows_for_distinct_emails(engine):
+    """Once the IP budget is exhausted, arbitrary identifiers only touch the
+    one IP counter. This remains true without relying on stale-row cleanup."""
+    ip = "203.0.113.121"
+    settings = get_settings().model_copy(update={
+        "LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IDENTIFIER": 1000,
+        "LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IP": 5,
+    })
+    with Session(engine) as session:
+        # Isolate this test even if its fixed test IP was used by a prior run.
+        session.execute(delete(LoginThrottle).where(LoginThrottle.key_hash.in_(
+            [key for key, _ in login_throttle_counters(settings, client_ip=ip,
+                                                        identifier="cleanup@example.test")]
+        )))
+        # Also delete any identifier keys left under this subject by a previous
+        # interrupted run. The known test identifiers are deterministic below.
+        emails = [f"cardinality-{index}@example.test" for index in range(205)]
+        keys = [key for email in emails for key, _ in login_throttle_counters(
+            settings, client_ip=ip, identifier=email)]
+        session.execute(delete(LoginThrottle).where(LoginThrottle.key_hash.in_(keys)))
+        session.commit()
+
+    decisions = []
+    for email in emails:
+        with Session(engine) as session:
+            decisions.append(record_login_attempt(session, client_ip=ip, identifier=email, settings=settings))
+            session.commit()
+
+    assert [decision.allowed for decision in decisions] == [True] * 5 + [False] * 200
+    identifier_keys = {throttle_key_digest(get_settings().LOGIN_THROTTLE_SECRET,
+                                           "login", "ip+identifier", ip, email) for email in emails}
+    ip_key = throttle_key_digest(get_settings().LOGIN_THROTTLE_SECRET, "login", "ip", ip)
+    with Session(engine) as session:
+        rows = session.exec(select(LoginThrottle).where(LoginThrottle.key_hash.in_(identifier_keys | {ip_key}))).all()
+        id_rows = [row for row in rows if row.key_hash in identifier_keys]
+        ip_rows = [row for row in rows if row.key_hash == ip_key]
+    assert len(id_rows) == 5
+    assert len(ip_rows) == 1 and ip_rows[0].attempts == len(emails)
+
+
+def test_concurrent_distinct_identifiers_cannot_cross_ip_gate_and_allocate_rows(engine, executor):
+    ip = "203.0.113.122"
+    count = 40
+    emails = [f"parallel-cardinality-{index}@example.test" for index in range(count)]
+    settings = get_settings().model_copy(update={
+        "LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IDENTIFIER": 1000,
+        "LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IP": 7,
+    })
+    keys = [key for email in emails for key, _ in login_throttle_counters(
+        settings, client_ip=ip, identifier=email)]
+    ip_key = throttle_key_digest(get_settings().LOGIN_THROTTLE_SECRET, "login", "ip", ip)
+    with Session(engine) as session:
+        session.execute(delete(LoginThrottle).where(LoginThrottle.key_hash.in_(set(keys) | {ip_key})))
+        session.commit()
+
+    def attempt(email):
+        with Session(engine) as session:
+            decision = record_login_attempt(session, client_ip=ip, identifier=email, settings=settings)
+            session.commit()
+            return decision
+
+    decisions = list(executor.map(attempt, emails))
+    assert sum(decision.allowed for decision in decisions) == 7
+    assert all(not decision.allowed and decision.retry_after_seconds > 0
+               for decision in decisions if not decision.allowed)
+    identifier_keys = {throttle_key_digest(get_settings().LOGIN_THROTTLE_SECRET,
+                                           "login", "ip+identifier", ip, email) for email in emails}
+    with Session(engine) as session:
+        rows = session.exec(select(LoginThrottle).where(LoginThrottle.key_hash.in_(identifier_keys | {ip_key}))).all()
+    assert len([row for row in rows if row.key_hash in identifier_keys]) == 7
+    ip_rows = [row for row in rows if row.key_hash == ip_key]
+    assert len(ip_rows) == 1 and ip_rows[0].attempts == count
+
+
+def test_identifier_limit_remains_effective_before_ip_limit(engine):
+    ip = "203.0.113.123"
+    settings = get_settings().model_copy(update={
+        "LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IDENTIFIER": 2,
+        "LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IP": 10,
+    })
+    with Session(engine) as session:
+        decisions = [record_login_attempt(session, client_ip=ip, identifier="same@example.test",
+                                         settings=settings) for _ in range(4)]
+        session.commit()
+    assert [decision.allowed for decision in decisions] == [True, True, False, False]
+    # Identifier refusal still consumes the IP budget, while another identity
+    # remains independently eligible below the per-IP limit.
+    with Session(engine) as session:
+        decision = record_login_attempt(session, client_ip=ip, identifier="other@example.test",
+                                        settings=settings)
+        session.commit()
+    assert decision.allowed
+    with Session(engine) as session:
+        assert session.exec(select(LoginThrottle).where(
+            LoginThrottle.key_hash == throttle_key_digest(get_settings().LOGIN_THROTTLE_SECRET,
+                                                          "login", "ip", ip)
+        )).one().attempts == 5
 
 
 def test_failed_logins_and_failed_session_transactions_never_roll_back_the_counter(engine, http, monkeypatch):

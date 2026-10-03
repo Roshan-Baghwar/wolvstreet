@@ -8,19 +8,22 @@ begins -- so the outcome of authentication can never roll a counter back:
     request → origin guard → record_login_attempt + COMMIT → allowed?
             → Argon2id verification → UserAccount transaction → session
 
-Two fixed-window counters per attempt, both incremented every time:
+Two fixed-window counters:
 
-    client IP + normalised login identifier   LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IDENTIFIER
     client IP                                 LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IP
+    client IP + normalised login identifier   LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IDENTIFIER
 
-The attempt is refused (429) while either is over its limit. There is no
-identifier-only counter, so nobody can lock a victim out from elsewhere, and
-no permanent lockout: a window simply ends. Counters are named by an
-HMAC-SHA256 under ``LOGIN_THROTTLE_SECRET`` of a canonical key; the client IP
-comes from trusted-proxy handling (app/core/client_ip.py), IPv6 grouped by
-/64. Each counter is one atomic upsert, so concurrent attempts never lose a
-count, and counters are always touched in the same order, so concurrent
-attempts cannot deadlock. Cleanup is housekeeping only.
+The IP counter is atomically incremented first. If it is over its limit, the
+attempt is refused (429) without allocating or updating an identifier counter.
+Otherwise, the identifier counter is incremented and can independently refuse
+the attempt. This caps distinct identifier rows admitted for one IP in one
+window at the configured per-IP limit, even when requests race; the IP upsert
+serializes those requests in PostgreSQL. There is no identifier-only counter,
+so nobody can lock a victim out from elsewhere, and no permanent lockout: a
+window simply ends. Counters are named by an HMAC-SHA256 under
+``LOGIN_THROTTLE_SECRET`` of a canonical key; the client IP comes from
+trusted-proxy handling (app/core/client_ip.py), IPv6 grouped by /64. Each
+counter is one atomic upsert. Cleanup is housekeeping only.
 """
 import hashlib
 import hmac
@@ -54,17 +57,19 @@ def throttle_key_digest(secret: str, *parts: str) -> str:
 
 
 def login_throttle_counters(settings: Settings, *, client_ip: str, identifier: str) -> list[tuple[str, int]]:
-    """(key digest, limit) of every counter one attempt increments, in the
-    fixed order in which they are written. ``identifier`` is the normalised
-    login identifier (the email exactly as account lookup normalises it)."""
+    """The IP (first) and IP+identifier (second) counter keys and limits.
+
+    The IP-first order is security-significant: its atomic upsert serializes
+    requests sharing a client subject and gates allocation of identifier
+    counters. ``identifier`` is normalized exactly as account lookup is.
+    """
     subject = throttle_subject(client_ip)
     secret = settings.LOGIN_THROTTLE_SECRET
-    counters = [
+    return [
+        (throttle_key_digest(secret, "login", "ip", subject), settings.LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IP),
         (throttle_key_digest(secret, "login", "ip+identifier", subject, identifier),
          settings.LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IDENTIFIER),
-        (throttle_key_digest(secret, "login", "ip", subject), settings.LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IP),
     ]
-    return sorted(counters)
 
 
 def _upsert(db: Session):
@@ -95,12 +100,23 @@ def record_login_attempt(db: Session, *, client_ip: str, identifier: str, now: O
     settings = settings or get_settings()
     now = now or utc_now_naive()
     window = timedelta(seconds=settings.LOGIN_THROTTLE_WINDOW_SECONDS)
-    retry_after = 0
-    for key_hash, limit in login_throttle_counters(settings, client_ip=client_ip, identifier=identifier):
-        attempts, started = _increment(db, key_hash, now=now, window=window)
-        if attempts > limit:
-            retry_after = max(retry_after, math.ceil((started + window - now).total_seconds()), 1)
-    return ThrottleDecision(allowed=retry_after == 0, retry_after_seconds=retry_after)
+    (ip_key, ip_limit), (identifier_key, identifier_limit) = login_throttle_counters(
+        settings, client_ip=client_ip, identifier=identifier)
+
+    # Every request takes the same per-IP row lock first. PostgreSQL's atomic
+    # upsert serializes concurrent requests from this subject through commit;
+    # once the count exceeds the limit, no request can allocate a fresh
+    # attacker-controlled identifier row for this window.
+    attempts, started = _increment(db, ip_key, now=now, window=window)
+    if attempts > ip_limit:
+        retry_after = max(math.ceil((started + window - now).total_seconds()), 1)
+        return ThrottleDecision(allowed=False, retry_after_seconds=retry_after)
+
+    attempts, started = _increment(db, identifier_key, now=now, window=window)
+    if attempts > identifier_limit:
+        retry_after = max(math.ceil((started + window - now).total_seconds()), 1)
+        return ThrottleDecision(allowed=False, retry_after_seconds=retry_after)
+    return ThrottleDecision(allowed=True)
 
 
 def delete_stale_login_throttles(db: Session, *, now: Optional[datetime] = None,

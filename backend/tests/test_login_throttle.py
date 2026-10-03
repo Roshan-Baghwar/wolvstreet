@@ -195,7 +195,11 @@ def test_counters_are_written_in_one_fixed_order(limits):
     settings = get_settings()
     for ip, email in (("203.0.113.7", "a@example.com"), ("198.51.100.1", "z@example.com")):
         keys = [key for key, _ in login_throttle_counters(settings, client_ip=ip, identifier=email)]
-        assert keys == sorted(keys)
+        assert keys == [
+            throttle_key_digest(settings.LOGIN_THROTTLE_SECRET, "login", "ip", throttle_subject(ip)),
+            throttle_key_digest(settings.LOGIN_THROTTLE_SECRET, "login", "ip+identifier",
+                                throttle_subject(ip), email),
+        ]
 
 
 def test_record_login_attempt_counts_atomically_in_one_statement_per_counter(limits):

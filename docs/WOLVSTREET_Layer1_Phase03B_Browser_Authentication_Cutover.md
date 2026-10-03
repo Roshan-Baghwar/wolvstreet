@@ -175,19 +175,26 @@ session token, token digest or other secret. `401` without a valid session.
 
 ## 8. Login throttle transaction boundary
 
-- **Independent transaction.** `record_login_attempt` stages one atomic
-  upsert per counter (`INSERT … ON CONFLICT DO UPDATE … RETURNING`); the route
+- **Independent transaction.** `record_login_attempt` atomically upserts the
+  IP counter first, then conditionally upserts the identifier counter in the
+  same short transaction (`INSERT … ON CONFLICT DO UPDATE … RETURNING`); the
+  route
   commits at once, before reading the identity. Nothing later — a wrong
   password, a refused session, a failed session commit — can roll it back.
   The `UserAccount` row is never locked while counting.
-- **Counters** (fixed windows, both incremented on every attempt, successful
-  or not):
+- **Counters** (fixed windows; the IP counter is incremented for every
+  attempt, while identifier counters are considered only while the IP is
+  within its limit):
 
   | Counter | Default limit | Purpose |
   |---|---|---|
-  | client IP + normalised identifier | 10 / 15 min | guessing one account from one source |
   | client IP | 100 / 15 min | spraying many accounts from one source |
+  | client IP + normalised identifier | 10 / 15 min | guessing one account from one source |
 
+  At most `LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IP` distinct identifier rows can
+  be admitted for one IP in one window, even under concurrent requests. Once
+  the IP gate is over limit, later unique identifiers create no rows. The
+  identifier counter can independently refuse attempts before the IP limit.
   There is deliberately no identifier-only counter, so nobody can lock a
   victim out from elsewhere; and no permanent lockout — a window ends. Over a
   limit is `429 login_throttled` with `Retry-After`, before any Argon2id.
@@ -199,8 +206,10 @@ session token, token digest or other secret. `401` without a valid session.
   then `X-Forwarded-For` is walked from the right past trusted proxies and the
   first other address is the client. Forwarding headers from anyone else are
   ignored; a malformed entry stops the walk.
-- **Ordering.** Counters are written in sorted key order, so concurrent
-  attempts cannot deadlock; the upsert is atomic, so they cannot lose counts.
+- **Ordering.** The IP upsert serializes same-subject requests before the
+  optional identifier upsert. Distinct IPs never share identifier keys, and
+  the atomic upserts cannot lose counts. A request that crosses the IP limit
+  is refused before identifier state is allocated.
 - **Cleanup.** `delete_stale_login_throttles` removes ended windows in bounded
   batches (`SKIP LOCKED`); housekeeping only, no scheduler yet.
 - Settings: `LOGIN_THROTTLE_SECRET` (required),
