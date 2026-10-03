@@ -29,7 +29,10 @@ export default function SiteHeader() {
       <nav id="ws-navigation" className={`ws-nav${open ? ' is-open' : ''}`} aria-label="Primary">
         <ul>
           {PRIMARY_NAVIGATION.flatMap(group => group.links.map(([to, label], index) => (
-            <li key={to} className={index === 0 && group.id !== 'environments' ? 'ws-nav-group-start' : undefined}>
+            <li key={to} className={[
+              index === 0 && group.id !== 'environments' && 'ws-nav-group-start',
+              index === group.links.length - 1 && group.id === 'environments' && 'ws-nav-group-end',
+            ].filter(Boolean).join(' ') || undefined}>
               <NavLink to={to} onClick={close}>{label}</NavLink>
             </li>
           )))}
