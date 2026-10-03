@@ -19,12 +19,13 @@
 .ws-about-verb { grid-area: verb; font-size: 15px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-stretch: var(--ws-width-action); }
 .ws-about-env-line { grid-area: line; max-width: 40ch; font-size: 15px; line-height: 1.5; color: var(--ws-ink-2); }
 
-.ws-about-participation .ws-about-envs > li:last-child { border-bottom: 0; }
+.ws-about-participation .ws-about-envs > li.ws-about-envs-end { border-bottom: 0; }
 .ws-about-organisation { margin-top: clamp(28px, 4vw, 48px); padding-inline: clamp(16px, 2vw, 28px); border-top: 2px solid var(--ws-ink-rule); }
 .ws-about-organisation .ws-about-group-head { padding: 24px clamp(24px, 3vw, 48px) 20px 0; }
 .ws-about-organisation .ws-about-group-lead { color: var(--ws-ink-text); }
 .ws-about-organisation .ws-about-envs > li { padding-block: 24px; border-bottom: 0; }
 .ws-about-organisation .ws-pair { color: var(--ws-ink-rule); }
+.ws-about-organisation .ws-about-envs > li:hover .ws-pair { color: var(--ws-blue); }
 .ws-about-organisation .ws-about-env-line { color: var(--ws-ink-text); }
 .ws-about-organisation h3 a:hover { color: var(--ws-bone); }
 .ws-about-organisation .ws-about-verb { color: var(--ws-bone); }
@@ -36,7 +37,7 @@
 .ws-about-steps h3 { margin-top: 18px; font-weight: 700; font-size: clamp(1.1rem, .9rem + .55vw, 1.4rem); line-height: 1.1; letter-spacing: -.03em; font-stretch: var(--ws-width-heading); overflow-wrap: anywhere; }
 .ws-about-steps p { font-size: 14px; line-height: 1.5; color: var(--ws-ink-2); }
 .ws-about-principles { margin-top: clamp(40px, 6vw, 72px); }
-.ws-about-principle-list > li { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: clamp(32px, 4vw, 56px); align-items: start; }
+.ws-about-principle-list.ws-principles > li { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: clamp(32px, 4vw, 56px); align-items: start; }
 
 /* Operation */
 .ws-about-principle { max-width: 18ch; margin-top: clamp(28px, 4vw, 48px); padding-top: 14px; border-top: 2px solid var(--ws-ink); font-weight: 500; font-size: clamp(1.3rem, 1rem + 1vw, 1.9rem); line-height: 1.15; letter-spacing: -.02em; }
@@ -69,7 +70,10 @@
   .ws-about-steps > li:nth-child(n) { padding-left: 12px; border-left: 1px solid var(--ws-ink); border-top: 0; }
   .ws-about-steps > li:nth-child(odd) { padding-left: 0; border-left: 0; }
   .ws-about-steps > li:nth-child(n + 3) { border-top: 1px solid var(--ws-rule); }
-  .ws-about-principle-list > li, .ws-about-operates > div { grid-template-columns: minmax(0, 1fr); row-gap: 12px; }
+  .ws-about-principle-list.ws-principles > li { grid-template-columns: minmax(0, 1fr); row-gap: 12px; }
+  .ws-about-principle-list.ws-principles > li > h3,
+  .ws-about-principle-list.ws-principles > li > p { grid-column: 1; }
+  .ws-about-operates > div { grid-template-columns: minmax(0, 1fr); row-gap: 12px; }
 }
 
 @media (max-width: 420px) {

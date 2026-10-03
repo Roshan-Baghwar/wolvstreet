@@ -30,7 +30,7 @@ function Group({ group }) {
       </div>
       <ol className="ws-about-envs" aria-labelledby={`about-${group.id}`}>
         {group.ids.map(id => byId[id]).map(item => (
-          <li key={item.id} data-reveal>
+          <li key={item.id} data-reveal className={!internal && item.id === 'mind' ? 'ws-about-envs-end' : undefined}>
             <span className="ws-pair" aria-hidden="true">{item.pair}</span>
             <h3><Link to={item.path}>{item.name}</Link></h3>
             <p className="ws-about-verb">{item.verb}</p>
