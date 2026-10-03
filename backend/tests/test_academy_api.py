@@ -12,13 +12,11 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import event as sa_event
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.core.deps import get_session
-from app.core.security import create_access_token
 from app.core.time import utc_now_naive
 from app.main import app
 from app.models import (
@@ -39,6 +37,7 @@ from app.models import (
     UserAccount,
 )
 from app.schemas import academy as schemas
+from tests.auth_helpers import app_client, cookie, session_for
 from tests.identity_helpers import user_account
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -72,7 +71,7 @@ def database():
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    return app_client()
 
 
 # --- Factories ------------------------------------------------------------------------------------
@@ -87,7 +86,7 @@ def make_user(email: str, *roles: IdentityRole, status=AccountStatus.ACTIVE) -> 
 
 
 def auth(user_id: uuid.UUID) -> dict:
-    return {"Authorization": f"Bearer {create_access_token(str(user_id))}"}
+    return session_for(engine, user_id)
 
 
 @pytest.fixture
@@ -319,8 +318,12 @@ ADMIN_REQUESTS = [
 
 @pytest.mark.parametrize("method,path", PARTICIPANT_REQUESTS + ADMIN_REQUESTS)
 def test_unauthenticated_and_disabled_callers_are_401(client, method, path):
-    disabled = auth(make_user("disabled@example.com", IdentityRole.ADMIN, status=AccountStatus.DEACTIVATED))
-    for headers in ({}, {"Authorization": "Bearer not-a-jwt"}, disabled):
+    disabled_id = make_user("disabled@example.com", IdentityRole.ADMIN)
+    disabled = auth(disabled_id)  # issued while ACTIVE; deactivated below without revoking it
+    with Session(engine) as session:
+        session.get(UserAccount, disabled_id).status = AccountStatus.DEACTIVATED
+        session.commit()
+    for headers in ({}, cookie("not-a-session-token"), {"Authorization": "Bearer not-a-session"}, disabled):
         response = client.request(method, f"{API}{path}", headers=headers, json={})
         assert response.status_code == 401, (path, response.status_code)
 

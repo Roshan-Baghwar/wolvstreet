@@ -1,8 +1,9 @@
-// The one seam to the WOLVSTREET backend. Base URL includes /api/v1; the
-// production build refuses to start without an explicit HTTPS value
-// (vite.config.js). Errors carry the backend's `detail` message and, when
-// present, its `reason_code`.
-const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/$/, '')
+// The one seam to the WOLVSTREET backend. The browser API is same-origin:
+// every host routes /api/* to the backend, so requests go to the relative
+// /api/v1 and there is no cross-origin API URL or CORS (architecture D-14,
+// D-43). In development Vite proxies /api (vite.config.js). Errors carry the
+// backend's `detail` message and, when present, its `reason_code`.
+const API_BASE_URL = '/api/v1'
 
 export class ApiError extends Error {
   constructor(message, { status, reasonCode = '' } = {}) {

@@ -26,7 +26,6 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from fastapi import Depends, FastAPI
-from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DataError, IntegrityError
@@ -63,6 +62,7 @@ from app.models import (
 from app.services.auth_sessions import create_session, resolve_session
 from app.scripts.bootstrap_database import BACKEND, alembic_config, bootstrap_database, migration_head
 from app.services.identity import create_user, issue_email_verification_token, register_account
+from tests.auth_helpers import app_client, sign_in
 
 
 POSTGRES_URL = os.getenv("WOLVS_TEST_POSTGRES_URL", "")
@@ -83,6 +83,8 @@ ACADEMY_ATTENDANCE_AUDIT = "15cfe65f434a"
 EMAIL_VERIFICATION = "3ae223a8368d"
 # The Layer 1 identity foundation, below the server-side session revision.
 IDENTITY_FOUNDATION = "38eeed05f0b0"
+# The server-side session revision (Phase 03A), below the login throttle revision.
+AUTH_SESSIONS = "643cc0a017ba"
 
 
 @contextmanager
@@ -281,7 +283,8 @@ def test_identity_foundation_schema_is_intact(migrated_url):
     assert "ON DELETE" not in definitions["fk_legal_consent_user_id_useraccount"]
 
 
-IDENTITY_TABLES = {"useraccount", "userrole", "email_verification_token", "legal_consent", "auth_session"}
+IDENTITY_TABLES = {"useraccount", "userrole", "email_verification_token", "legal_consent", "auth_session",
+                   "login_throttle"}
 ACADEMY_TABLES = {"academy_participant", "academy_event", "academy_event_session", "academy_registration",
                   "academy_session_attendance", "academy_session_attendance_audit", "academy_resource"}
 
@@ -428,7 +431,7 @@ def test_downgrade_of_the_identity_foundation_restores_the_previous_identity_sch
         assert result.returncode == 0, result.stderr[-4000:]
         schema = catalog(url)
         assert {table for (table,) in schema["tables"]} == \
-            ACADEMY_TABLES | IDENTITY_TABLES - {"legal_consent", "auth_session"} | {"alembic_version"}
+            ACADEMY_TABLES | IDENTITY_TABLES - {"legal_consent", "auth_session", "login_throttle"} | {"alembic_version"}
         enums = dict(schema["enums"])
         assert enums["accountstatus"] == "ACTIVE,DISABLED"
         assert enums["identityrole"] == "MEMBER,STAFF,MENTOR,ADMIN"
@@ -594,9 +597,10 @@ def test_downgrade_of_auth_sessions_removes_only_its_table():
         assert result.returncode == 0, result.stderr[-4000:]
         schema = catalog(url)
         assert {table for (table,) in schema["tables"]} == \
-            ACADEMY_TABLES | IDENTITY_TABLES - {"auth_session"} | {"alembic_version"}
+            ACADEMY_TABLES | IDENTITY_TABLES - {"auth_session", "login_throttle"} | {"alembic_version"}
         assert {key: value for key, value in schema.items() if key != "version"} == {
-            key: [row for row in value if "auth_session" not in row] for key, value in built.items() if key != "version"}
+            key: [row for row in value if "auth_session" not in row and "login_throttle" not in row]
+            for key, value in built.items() if key != "version"}
         assert schema["version"] == IDENTITY_FOUNDATION
         upgrade_head(url)
         assert catalog(url) == built
@@ -917,14 +921,12 @@ def test_application_runs_against_the_migrated_database():
                 disabled.status = AccountStatus.DEACTIVATED
                 session.commit()
 
-            with TestClient(app) as client:
+            with app_client() as client:
                 assert client.get("/api/v1/health").json() == {"status": "ok"}
                 assert client.get("/api/v1/ready").json() == {"status": "ready"}
 
                 def token(email, password):
-                    response = client.post("/api/v1/auth/login", json={"email": email, "password": password})
-                    assert response.status_code == 200, response.text
-                    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+                    return sign_in(client, email, password)
 
                 admin = token("Admin@Example.com", "admin-password")
                 member = token("member@example.com", "member-password")
@@ -938,7 +940,7 @@ def test_application_runs_against_the_migrated_database():
                 assert client.post("/api/v1/auth/register", json=registrant).status_code == 202
                 assert client.post("/api/v1/auth/register", json=registrant).status_code == 202  # duplicate: same answer
                 assert client.post("/api/v1/auth/login", json={"email": "registrant@example.com",
-                                                                "password": "registrant-passphrase"}).status_code == 401
+                                                                "password": "registrant-passphrase"}).status_code == 403
                 with Session(engine) as session:
                     registered = session.exec(select(UserAccount).where(UserAccount.email == "registrant@example.com")).one()
                     verification = issue_email_verification_token(session, registered)
@@ -948,7 +950,7 @@ def test_application_runs_against_the_migrated_database():
                 registrant_token = token("registrant@example.com", "registrant-passphrase")
                 assert client.get("/api/v1/auth/me", headers=registrant_token).json()["roles"] == []
 
-            probe = TestClient(admin_probe)
+            probe = app_client(admin_probe)
             assert probe.get("/admin-probe").status_code == 401
             assert probe.get("/admin-probe", headers=member).status_code == 403
             assert probe.get("/admin-probe", headers=admin).status_code == 200
@@ -967,4 +969,82 @@ def test_application_runs_against_the_migrated_database():
                     session.commit()
         finally:
             app.dependency_overrides.clear()
+            engine.dispose()
+
+
+# --- Login throttle (Phase 03B, D-41) -------------------------------------------------
+
+def test_login_throttle_schema_is_intact(migrated_url):
+    schema = catalog(migrated_url)
+    constraints = {(name, kind) for table, name, kind, _ in schema["constraints"] if table == "login_throttle"}
+    assert constraints == {("login_throttle_pkey", "p"), ("ck_login_throttle_key_hash_hmac_hex", "c"),
+                           ("ck_login_throttle_attempts_positive", "c")}
+    indexes = {name: definition for table, name, definition in schema["indexes"] if table == "login_throttle"}
+    assert set(indexes) == {"login_throttle_pkey", "ix_login_throttle_window_started_at"}
+    assert indexes["ix_login_throttle_window_started_at"].endswith("(window_started_at)")
+    columns = {column: (udt, nullable, length) for table, column, udt, nullable, _, length, *_ in schema["columns"]
+               if table == "login_throttle"}
+    assert columns == {"key_hash": ("varchar", "NO", 64), "window_started_at": ("timestamp", "NO", 0),
+                       "attempts": ("int4", "NO", 0)}
+
+
+def test_postgres_enforces_the_login_throttle_invariants(migrated_url):
+    now = utc_now_naive()
+
+    def insert(key_hash, attempts=1):
+        run(migrated_url, "INSERT INTO login_throttle (key_hash, window_started_at, attempts) "
+                          "VALUES (:key, :at, :attempts)", {"key": key_hash, "at": now, "attempts": attempts})
+
+    insert("0" * 64)
+    for key_hash, attempts, constraint in (("0" * 64, 1, "login_throttle_pkey"),
+                                           ("A" * 64, 1, "ck_login_throttle_key_hash_hmac_hex"),
+                                           ("person@example.com", 1, "ck_login_throttle_key_hash_hmac_hex"),
+                                           ("203.0.113.7", 1, "ck_login_throttle_key_hash_hmac_hex"),
+                                           ("1" * 64, 0, "ck_login_throttle_attempts_positive")):
+        with pytest.raises(IntegrityError, match=constraint):
+            insert(key_hash, attempts)
+
+
+def test_downgrade_of_the_login_throttle_removes_only_its_table():
+    with temporary_database() as url:
+        upgrade_head(url)
+        built = catalog(url)
+        result = alembic(url, "downgrade", AUTH_SESSIONS)
+        assert result.returncode == 0, result.stderr[-4000:]
+        schema = catalog(url)
+        assert {table for (table,) in schema["tables"]} == \
+            ACADEMY_TABLES | IDENTITY_TABLES - {"login_throttle"} | {"alembic_version"}
+        assert {key: value for key, value in schema.items() if key != "version"} == {
+            key: [row for row in value if "login_throttle" not in row] for key, value in built.items() if key != "version"}
+        assert schema["version"] == AUTH_SESSIONS
+        upgrade_head(url)
+        assert catalog(url) == built
+
+
+def test_login_throttle_upgrade_keeps_a_populated_database_intact():
+    """Additive: identities and sessions created before the revision are
+    untouched and keep authenticating."""
+    with temporary_database() as url:
+        result = alembic(url, "upgrade", AUTH_SESSIONS)
+        assert result.returncode == 0, result.stderr[-4000:]
+        engine = create_engine(url)
+        try:
+            with Session(engine) as session:
+                user = create_user(session, email="before-throttle@example.com", password="before-throttle-pw",
+                                   full_name="Before")
+                session.commit()
+                issued = create_session(session, user_id=user.id, verified_password_hash=user.hashed_password)
+                session.commit()
+
+            def contents():
+                return {table: sorted(map(tuple, run(url, f"SELECT * FROM {table}")), key=repr)
+                        for table in ("useraccount", "userrole", "auth_session")}
+
+            before = contents()
+            upgrade_head(url)
+            assert contents() == before
+            assert run(url, "SELECT count(*) FROM login_throttle") == [(0,)]
+            with Session(engine) as session:
+                assert resolve_session(session, issued.token).user.email == "before-throttle@example.com"
+        finally:
             engine.dispose()

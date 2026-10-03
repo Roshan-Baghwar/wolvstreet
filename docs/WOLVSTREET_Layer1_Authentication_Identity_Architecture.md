@@ -1,6 +1,6 @@
 # WOLVSTREET — Layer 1 Authentication & Identity Architecture
 
-> Status: **READY FOR IMPLEMENTATION** — Architecture Council review complete (decisions D-01 to D-22; session decisions D-29, D-35 to D-39). Phase 03A session infrastructure implemented but inert (§7.5)
+> Status: **READY FOR IMPLEMENTATION** — Architecture Council review complete (decisions D-01 to D-22; session decisions D-29, D-35 to D-39; browser cutover decisions D-40 to D-46). Phase 03A session infrastructure (§7.5) activated by the Phase 03B browser authentication cutover (§7.6, [cutover record](WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md))
 > Scope: Internal — Layer 1 only
 > Last Updated: 2026-10-02
 > Source of Truth: Yes — for the **target** Layer 1 authentication and identity architecture. Not for the current implementation, which [identity-and-authentication.md](identity-and-authentication.md) describes (§13.1)
@@ -528,11 +528,10 @@ Phase 03A settled these as recorded in §7.5.
 
 ### 7.5 Session implementation (Phase 03A — LOCKED where marked)
 
-Phase 03A builds the server-side session infrastructure and is deliberately
-**inert**: no login, logout or `/auth/me` route uses it, no cookie is set, and
-the JWT bearer, CORS and the frontend are unchanged. **Phase 03B** is the
-activation and cutover (session login/logout/`/auth/me`, cookie, CSRF/origin
-checks, JWT and CORS removal, same-origin `/api/v1`). Implementation:
+Phase 03A built the server-side session infrastructure and left it
+deliberately **inert**. **Phase 03B** activated it (§7.6): session
+login/logout/`/auth/me`, the cookie, Origin/Fetch Metadata checks, JWT, CORS
+and bcrypt removal, same-origin `/api/v1`. Implementation:
 `backend/app/services/auth_sessions.py`, `backend/app/core/session_cookie.py`,
 revision `643cc0a017ba` (see [identity-and-authentication.md](identity-and-authentication.md)).
 
@@ -574,6 +573,26 @@ revision `643cc0a017ba` (see [identity-and-authentication.md](identity-and-authe
   is deleted 30 days after it was revoked or expired (absolute or idle), so a
   row lives at most about 90 + 30 days. Validity never depends on cleanup and
   it never runs during authentication.
+
+### 7.6 Browser authentication cutover (Phase 03B — LOCKED: D-40 to D-46)
+
+The canonical record is [WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md](WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md). In summary:
+
+- **D-40** `app.wolvstreet.com` alone establishes, consumes, renews, revokes
+  and clears sessions; `www.wolvstreet.com` never does. Both hosts may route
+  `/api/*` for public-safe functionality.
+- **D-41** Login attempts are counted in an independent short transaction,
+  committed before Argon2id, keyed by trusted client IP + normalised
+  identifier as keyed digests; no permanent lockout.
+- **D-42** bcrypt compatibility is removed; Argon2id is the only scheme.
+- **D-43** 03B is backend/protocol only; frontend authentication UX is a
+  later phase.
+- **D-44** Exact `Origin` for unsafe methods and Fetch Metadata isolation are
+  the request-security boundary, login included; no CSRF token in v1.
+- **D-45** Correct password on a pending identity → `403
+  email_verification_required`, no session.
+- **D-46** Navigation between `www` and `app` is free; the boundary is
+  authenticated API access.
 
 ---
 
@@ -712,7 +731,9 @@ review, provided §11.1 holds.
 
 - CSRF/origin check: for unsafe methods, require `Sec-Fetch-Site: same-origin`,
   falling back to an exact `Origin` match; require a JSON content type. No
-  CSRF token is needed with this approach.
+  CSRF token is needed with this approach. *(Settled by D-44, §7.6: exact
+  `Origin` is always required for unsafe methods, Fetch Metadata also guards
+  safe methods, and JSON is not treated as a defence.)*
 - `SameSite=Strict` is viable because the authenticated SPA's HTML is not
   personalised; `Lax` is an acceptable fallback.
 - Throttle per email and per client IP with progressive delays; avoid hard
@@ -792,9 +813,10 @@ resolution:
 
 ### 13.1 Current implementation vs target
 
-**CURRENT** describes the repository on `dev` at `476aadc` (2026-10-02), as
+**CURRENT** describes the repository after Phase 03B (2026-10-02), as
 recorded in [identity-and-authentication.md](identity-and-authentication.md)
-and verified against `backend/app` and `frontend/src`.
+and verified against `backend/app` and `frontend/src`. Rows not touched by
+Phase 03B keep the state recorded at `476aadc`.
 
 | Area | Current implementation | Target |
 |---|---|---|
@@ -806,16 +828,16 @@ and verified against `backend/app` and `frontend/src`.
 | Verification token | `secrets.token_urlsafe(32)`; SHA-256 hash; ~24 h; single-use | Link with fragment token; no session (D-18) |
 | Verification delivery | **Not implemented** (token discarded by the route) | Transactional email (D-22) |
 | Resend verification | Not implemented | Rate-limited resend |
-| Authentication | Stateless HS256 JWT bearer (`/auth/login`, `/auth/token`). Server-side session infrastructure exists but is inert (Phase 03A, revision `643cc0a017ba`, §7.5) | Cookie session (D-04); activated in Phase 03B |
-| Lifetime | ~12 h JWT | 30 d idle / 90 d absolute; ADMIN 12 h idle (D-16) |
-| Logout / revocation | No logout route. Revocation primitives exist (Phase 03A); suspend/deactivate and ADMIN changes already revoke sessions | Immediate server-side revocation |
-| Password hashing | bcrypt via passlib | Argon2id (D-08) |
+| Authentication | Server-side cookie session `__Host-wolvstreet_session` on the application host only (Phase 03B, §7.6); `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`; no JWT, no bearer, no `/auth/token` | Cookie session (D-04) — **implemented** |
+| Lifetime | 30 d idle / 90 d absolute; ADMIN 12 h idle; renewal at most every 5 min (Phase 03A/03B) | 30 d idle / 90 d absolute; ADMIN 12 h idle (D-16) — **implemented** |
+| Logout / revocation | `POST /auth/logout` revokes the presented session and clears the cookie (idempotent); suspend/deactivate and ADMIN changes revoke all sessions | Immediate server-side revocation — **implemented** |
+| Password hashing | Argon2id only; bcrypt removed (Phase 03B, D-42) | Argon2id (D-08) — **implemented** |
 | Password length | ≥ 12 characters, ≤ 72 UTF-8 bytes | 12–128 characters |
 | Breached-password check | Not implemented | Blocklist + k-anonymity (D-21) |
 | Password reset / change | Not implemented | D-10 |
-| Rate limiting | Not implemented | Required (§11.1) |
-| Browser API | Absolute HTTPS `VITE_API_BASE_URL` required for production builds | Relative `/api/v1` (D-14) |
-| CORS | Required in production; credentials allowed | Not part of the architecture (D-14) |
+| Rate limiting | Login only: per client IP + identifier and per client IP, independent transaction before Argon2id (Phase 03B, D-41). Registration, resend and reset not yet | Required (§11.1) |
+| Browser API | Relative same-origin `/api/v1`; no API URL configuration (Phase 03B) | Relative `/api/v1` (D-14) — **implemented** |
+| CORS | Removed; replaced by the Origin / Fetch Metadata guard (Phase 03B, D-44) | Not part of the architecture (D-14) — **implemented** |
 | Admin UI | None in the current frontend | `app.wolvstreet.com/admin` (D-15) |
 
 Self-registered users currently cannot complete verification and login,
@@ -832,7 +854,7 @@ that now settles the target; the repository change still has to happen.
 | C-01 | Name of Layer 1 | [WOLVSTREET_ARCHITECTURE.md](WOLVSTREET_ARCHITECTURE.md) §2, §3.1, §10 name it the **Development** layer, replacing "Participation" | This document uses "Participation" | Upstream naming decision needed |
 | C-02 | Name of Layer 4 | WOLVSTREET_ARCHITECTURE.md §3.4, §10: **Future Financial Network** | Naming only; Layer 4 out of scope | Upstream naming decision needed |
 | C-03 | Authenticated environment location | Product Architecture v2 §48.1 and PD-8, WOLVSTREET_ARCHITECTURE.md §9.3, frontend FQ-01/§16.4 list the Portal location as **open** | D-02, D-14, D-15 lock `app.wolvstreet.com` (and `/admin`) | Adopt into Product Architecture v2 and close FQ-01, after confirming `app.wolvstreet.com` is the conceptual "Portal" |
-| C-04 | Password hashing | `core/security.py`, identity note: bcrypt via passlib (`bcrypt` pinned to 4.0.1) | D-08: Argon2id | Implementation; existing bcrypt hashes need a transparent upgrade or reset path |
+| C-04 | Password hashing | `core/security.py`, identity note: bcrypt via passlib (`bcrypt` pinned to 4.0.1) | D-08: Argon2id | **Resolved (Phase 03B, D-42):** bcrypt removed without a migration path (no real credentials existed) |
 | C-05 | Password maximum | `services/identity.py`, identity note: ≤ 72 UTF-8 bytes | D-08: 128 characters | Implementation |
 | C-06 | Breached-password screening | Identity note: "not part of the policy" | D-21 | Implementation; update note |
 | C-07 | Identity states | `AccountStatus` = `ACTIVE`/`DISABLED`; identity note: "Email verification is a separate identity fact, **not** an account status"; Academy spec describes identity as `ACTIVE / DISABLED` | D-11; D-19: `DISABLED` → `DEACTIVATED` | Forward migration. **Hazard:** PostgreSQL cannot drop enum values; the existing `accountstatus` type and history must not be rewritten destructively |
@@ -841,12 +863,12 @@ that now settles the target; the repository change still has to happen.
 | C-10 | Terms / Privacy acceptance | `RegistrationRequest` accepts only email, password, full name | D-20 | Implementation |
 | C-11 | Out-of-date frontend references | Identity note refers to `frontend/src/auth/adminSession.js`; frontend design spec §2 and §16.4 describe `localStorage` tokens and an admin `/login`. None exist in `frontend/src` | — | Correct those documents |
 | C-12 | Admin registration of unverified identities | Academy admin "register on behalf" checks only `is_active` | Once pending identities are not `ACTIVE`, that check excludes them | Resolved by D-11/D-17 at implementation; confirm with a test |
-| C-13 | Bearer JWT authentication | `core/deps.py` (`OAuth2PasswordBearer`), `/auth/login` and `/auth/token` return tokens, `python-jose`, `JWT_SECRET_KEY` validation | D-04, D-15 | Replace with session authentication |
-| C-14 | CORS | `config.py` requires `CORS_ORIGINS` in production; `main.py` enables `CORSMiddleware` with credentials | D-14 | Implementation and configuration |
-| C-15 | Absolute API URL | `frontend/vite.config.js` requires an absolute HTTPS `VITE_API_BASE_URL`; `api/client.js` defaults to `http://localhost:8000/api/v1` | D-14: relative `/api/v1` | Implementation and configuration |
+| C-13 | Bearer JWT authentication | `core/deps.py` (`OAuth2PasswordBearer`), `/auth/login` and `/auth/token` return tokens, `python-jose`, `JWT_SECRET_KEY` validation | D-04, D-15 | **Resolved (Phase 03B, D-43):** removed; cookie sessions only |
+| C-14 | CORS | `config.py` requires `CORS_ORIGINS` in production; `main.py` enables `CORSMiddleware` with credentials | D-14 | **Resolved (Phase 03B):** removed; `APP_ORIGIN` + D-44 guard |
+| C-15 | Absolute API URL | `frontend/vite.config.js` requires an absolute HTTPS `VITE_API_BASE_URL`; `api/client.js` defaults to `http://localhost:8000/api/v1` | D-14: relative `/api/v1` | **Resolved (Phase 03B):** relative `/api/v1`; dev proxy keeps `Host` |
 | C-16 | Out-of-date technical notes | `identity-product-participant-boundary.md` says no participant record exists (`AcademyParticipant` exists); `authorization-boundaries.md` says layer 3 is empty (`core/academy_access.py` exists); `UserAccount` docstring says there is no public signup endpoint | — | Correct those documents/docstring |
 | C-17 | Legacy placeholders | `apps/wolvs/README.md` describes the retired social trading network; `apps/web/README.md` links an archived architecture, a "lead flow" and a protected admin app | Legacy context; not a design input | Correct or retire separately |
-| C-18 | Tests encoding the current model | `test_auth.py` (OAuth2 form, bearer, OpenAPI scheme), `test_identity_auth.py` (token claims and revocation), `test_identity_registration.py` (ACTIVE unverified MEMBER, duplicate address unchanged, 72-byte policy), `test_production_readiness.py` (CORS, token claims), `test_academy_api.py` (bearer headers) | Target architecture | Rewrite with the implementation |
+| C-18 | Tests encoding the current model | `test_auth.py` (OAuth2 form, bearer, OpenAPI scheme), `test_identity_auth.py` (token claims and revocation), `test_identity_registration.py` (ACTIVE unverified MEMBER, duplicate address unchanged, 72-byte policy), `test_production_readiness.py` (CORS, token claims), `test_academy_api.py` (bearer headers) | Target architecture | **Resolved (Phase 03B):** rewritten around cookie sessions; JWT, CORS and bcrypt tests removed |
 | C-19 | Admin provisioning script | `scripts/create_admin.py` accepts 8-character passwords outside staging/production and enforces the 72-byte bcrypt limit | D-08, D-15 | Align with the password policy |
 | C-20 | Email delivery | No transactional email capability exists | D-22 | Implementation and procurement |
 | C-21 | Legal pages | No Terms or Privacy pages exist (`frontend/src/content/site.js`: "there are no legal pages yet") | D-20 | **Launch blocker** for public registration |
@@ -898,6 +920,13 @@ one, the later entry says so.
 | D-37 | Session renewal: `last_seen_at` advances at most once per 5 minutes by a conditional update that can never resurrect a revoked session or extend the absolute lifetime; no write on every request; no token rotation | §7.5 | Refines D-16 |
 | D-38 | Session cleanup: asynchronous, bounded batches; rows deleted 30 days after the session was revoked or expired (physical retention up to ~90 + 30 days); authentication correctness never depends on cleanup | §7.5 | — |
 | D-39 | Session creation protocol: password verified (Argon2id) before any lock; then one short transaction locks the `UserAccount` row `FOR SHARE`, re-reads it, re-checks ACTIVE, verified email and an unchanged credential hash, inserts the session and commits; never hold a lock during password hashing | §7.5 | Relates to D-36 |
+| D-40 | App-origin authentication boundary: only `app.wolvstreet.com` establishes, issues the cookie for, consumes, renews, revokes and clears sessions; cookie `__Host-wolvstreet_session` (`Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, no `Domain`); `www.wolvstreet.com` never establishes or consumes sessions; both hosts may route `/api/*` for public-safe functionality — routing availability is not authentication authority | §7.6 | Refines D-02, D-04, D-14 |
+| D-41 | Login throttle transaction isolation: attempt counters persisted in an independent short PostgreSQL transaction committed before Argon2id and independently of the outcome; never under the `UserAccount` lock; keyed by trusted client IP + normalised identifier, as keyed digests; no permanent lockout; client IP only through configured trusted proxies; thresholds are configuration | §7.6 | Refines D-09, §11.1 item 8 |
+| D-42 | Legacy bcrypt retirement: development-only, no real credentials; bcrypt compatibility removed entirely, no migration path; Argon2id is the only password hashing scheme | §7.6 | Refines D-08; resolves C-04 |
+| D-43 | Backend-first authentication cutover: 03B implements the backend protocol (sessions, login, logout, `/auth/me`, renewal, snapshot authorization, Origin/Fetch Metadata, throttling, Argon2id-only, JWT and CORS removal, tests, API docs, deployment requirements); frontend authentication UX is a separate later phase | §7.6 | Relates to D-39 |
+| D-44 | Origin + Fetch Metadata boundary: unsafe methods require an `Origin` exactly equal to `APP_ORIGIN` (never `null`); `Sec-Fetch-Site` `same-origin` allowed, `same-site`/`cross-site` refused for the app API, `none` only for safe navigation-style requests; applies to unauthenticated state-changing endpoints (login CSRF); JSON is not the defence; no synchronizer token in v1; enforced before body validation | §7.6 | Settles §11.1 item 5; supersedes §11.2 CSRF guidance |
+| D-45 | Pending identity login: correct password on `PENDING_VERIFICATION` → `403 email_verification_required` and no session; unknown, invalid, suspended and deactivated keep the generic failure | §7.6 | Refines D-17 |
+| D-46 | Public/application navigation separation: `www` and `app` are freely navigable; navigation is not authentication; the boundary is authenticated API access | §7.6 | Relates to D-02, D-18 |
 
 ### 14.1 Revision log
 
@@ -906,6 +935,7 @@ one, the later entry says so.
 | 1 | 2026-10-02 | Initial decision record: D-01 to D-12, open questions §8.1–§8.9, conflicts C-01 to C-12 |
 | 2 | 2026-10-02 | Architecture Council review of the Completion Audit: D-13 to D-22 appended; document restructured into §1–§14; earlier open questions marked resolved or deferred (§12.3); conflicts C-13 to C-21 added and C-03, C-07 to C-09, C-12 given a direction; the "Section" column of D-01 to D-12 updated to the new section numbers (decision text unchanged); legacy-flavoured "enrollment lifecycle" wording removed |
 | 3 | 2026-10-02 | Phase 03A (server-side sessions, inert): Architecture Council session decisions D-29 and D-35 to D-39 recorded with the Council's numbering; §6.6, §7.3 and §11.1 item 11 follow D-29; §7.5 records the session implementation; §13.1 updated. Council numbers D-23 to D-28 and D-30 to D-34 are not recorded in this document |
+| 4 | 2026-10-02 | Phase 03B (browser authentication cutover): Architecture Council decisions D-40 to D-46 recorded; §7.6 added, with the canonical record in [WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md](WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md); §7.5 marked activated; §11.2 CSRF guidance annotated as settled by D-44; §13.1 rows for authentication, lifetime, logout, hashing, rate limiting, browser API and CORS updated; C-04, C-13, C-14, C-15 and C-18 resolved |
 
 ### 14.2 Changing this document
 

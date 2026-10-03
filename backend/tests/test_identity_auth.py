@@ -1,24 +1,46 @@
 """Unified identity, authentication and role-authorisation behaviour."""
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
 import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
-from fastapi.testclient import TestClient
-from jose import jwt
 from sqlalchemy import UniqueConstraint
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.core.config import get_settings
-from app.core.deps import get_current_admin, get_current_user, get_session, require_any_role, require_authenticated_user, require_role
-from app.core.security import create_access_token
+from app.core.deps import (
+    current_session,
+    get_current_admin,
+    get_current_user,
+    get_session,
+    require_any_role,
+    require_authenticated_user,
+    require_role,
+)
+from app.core.session_cookie import SESSION_COOKIE_NAME
 from app.main import app
-from app.models import AccountStatus, IdentityRole, LegalConsent, LegalDocumentType, UserAccount, UserRole
-from app.services.identity import authenticate, create_user, grant_role, revoke_role
+from app.models import (
+    AccountStatus,
+    AuthSession,
+    IdentityRole,
+    LegalConsent,
+    LegalDocumentType,
+    SessionRevocationReason,
+    UserAccount,
+    UserRole,
+)
+from app.services.auth_sessions import (
+    generate_session_token,
+    is_well_formed_session_token,
+    revoke_session_by_token,
+    session_token_digest,
+)
+from app.services.identity import LoginRefused, create_user, grant_role, revoke_role, verify_login
+from tests.auth_helpers import app_client, cookie, session_for, sign_in
 from tests.identity_helpers import user_account
 
 
@@ -42,7 +64,7 @@ def database():
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    return app_client()
 
 
 # The foundation mounts no administrative API yet (V2 domains add them), so
@@ -56,7 +78,7 @@ def admin_probe():
     probe = FastAPI()
     probe.add_api_route(ADMIN_PROBE, lambda admin=Depends(get_current_admin): {"ok": True})
     probe.dependency_overrides[get_session] = override_get_session
-    return TestClient(probe)
+    return app_client(probe)
 
 
 def make_user(email="member@example.com", *roles, status=AccountStatus.ACTIVE) -> uuid.UUID:
@@ -72,9 +94,8 @@ def login(client, email, password=PASSWORD):
 
 
 def bearer(client, email) -> dict:
-    response = login(client, email)
-    assert response.status_code == 200, response.text
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+    """Session cookie headers from a real login (the name predates sessions)."""
+    return sign_in(client, email, PASSWORD)
 
 
 # --- Identity -----------------------------------------------------------------
@@ -125,24 +146,22 @@ def test_a_user_may_hold_several_roles_and_roles_are_unique_per_user():
 # --- Authentication -----------------------------------------------------------
 
 
-def test_authenticate_accepts_only_active_matching_credentials():
-    make_user("active@example.com")
+def test_verify_login_accepts_only_active_matching_credentials():
+    active = make_user("active@example.com")
     make_user("disabled@example.com", status=AccountStatus.DEACTIVATED)
     with Session(engine) as session:
-        assert authenticate(session, " ACTIVE@example.com", PASSWORD).email == "active@example.com"
-        assert authenticate(session, "active@example.com", "wrong-password") is None
-        assert authenticate(session, "missing@example.com", PASSWORD) is None
-        assert authenticate(session, "disabled@example.com", PASSWORD) is None
+        assert verify_login(session, " ACTIVE@example.com", PASSWORD).user_id == active
+        for email, password in (("active@example.com", "wrong-password"), ("missing@example.com", PASSWORD),
+                                ("disabled@example.com", PASSWORD)):
+            with pytest.raises(LoginRefused):
+                verify_login(session, email, password)
 
 
 def test_an_identity_without_roles_can_log_in_and_resolve_itself(client):
     user_id = make_user("member@example.com")
-    for response in (
-        login(client, "Member@Example.com"),
-        client.post("/api/v1/auth/token", data={"username": "member@example.com", "password": PASSWORD}),
-    ):
-        assert response.status_code == 200
-        assert response.json()["token_type"] == "bearer"
+    response = login(client, "Member@Example.com")
+    assert response.status_code == 204 and SESSION_COOKIE_NAME in response.cookies
+    client.cookies.clear()
     me = client.get("/api/v1/auth/me", headers=bearer(client, "member@example.com"))
     assert me.status_code == 200
     assert me.json() == {
@@ -166,32 +185,35 @@ def test_login_failures_are_indistinguishable(client, case):
     assert response.json() == {"detail": "Incorrect email or password"}
 
 
-def test_token_carries_identity_only(client):
+def test_the_session_cookie_is_opaque_and_carries_no_identity(client):
     user_id = make_user("admin@example.com", IdentityRole.ADMIN)
-    token = login(client, "admin@example.com").json()["access_token"]
-    settings = get_settings()
-    claims = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
-    assert set(claims) == {"sub", "exp"}
-    assert claims["sub"] == str(user_id)
+    token = bearer(client, "admin@example.com")["Cookie"].split("=", 1)[1]
+    assert is_well_formed_session_token(token)
+    assert str(user_id) not in token and user_id.hex not in token and "admin" not in token
+    with Session(engine) as session:
+        [row] = session.exec(select(AuthSession)).all()
+    assert row.user_id == user_id and row.token_hash == session_token_digest(token)  # linked only server-side
 
 
-@pytest.mark.parametrize("token_kind", ["missing", "malformed", "expired", "unknown_subject", "non_uuid_subject", "wrong_key"])
-def test_invalid_tokens_are_rejected_with_401(client, token_kind):
-    make_user("member@example.com")
-    settings = get_settings()
-    past = datetime.now(timezone.utc) - timedelta(minutes=1)
-    token = {
-        "missing": None,
-        "malformed": "not-a-jwt",
-        "expired": jwt.encode({"sub": str(uuid.uuid4()), "exp": past}, settings.JWT_SECRET_KEY, algorithm="HS256"),
-        "unknown_subject": create_access_token(str(uuid.uuid4())),
-        "non_uuid_subject": create_access_token("member@example.com"),
-        "wrong_key": jwt.encode({"sub": str(uuid.uuid4()), "exp": past + timedelta(hours=1)}, "another-secret", algorithm="HS256"),
-    }[token_kind]
-    headers = {} if token is None else {"Authorization": f"Bearer {token}"}
+@pytest.mark.parametrize("token_kind", ["missing", "malformed", "unknown", "revoked", "jwt_shaped", "bearer_header"])
+def test_invalid_sessions_are_rejected_with_401(client, token_kind):
+    user_id = make_user("member@example.com")
+    if token_kind == "revoked":
+        headers = session_for(engine, user_id)
+        with Session(engine) as session:
+            revoke_session_by_token(session, headers["Cookie"].split("=", 1)[1], SessionRevocationReason.LOGOUT)
+            session.commit()
+    else:
+        headers = {
+            "missing": {},
+            "malformed": cookie("not-a-session-token"),
+            "unknown": cookie(generate_session_token()),
+            "jwt_shaped": cookie("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl"),
+            "bearer_header": {"Authorization": f"Bearer {session_for(engine, user_id)['Cookie'].split('=', 1)[1]}"},
+        }[token_kind]
     response = client.get("/api/v1/auth/me", headers=headers)
     assert response.status_code == 401
-    assert response.headers["www-authenticate"] == "Bearer"
+    assert "www-authenticate" not in response.headers
 
 
 def test_disabling_an_account_revokes_its_existing_tokens(client, admin_probe):
@@ -229,14 +251,19 @@ def test_non_admin_roles_cannot_use_admin_routes(client, admin_probe, roles):
 
 
 def test_revoking_admin_role_takes_effect_on_the_next_request(client, admin_probe):
+    """Removing ADMIN revokes the identity's sessions (D-36): the next request
+    is unauthenticated, and a fresh sign-in has the remaining roles only."""
     user_id = make_user("admin@example.com", IdentityRole.ADMIN, IdentityRole.STAFF)
     headers = bearer(client, "admin@example.com")
     assert admin_probe.get(ADMIN_PROBE, headers=headers).status_code == 200
     with Session(engine) as session:
         revoke_role(session, session.get(UserAccount, user_id), IdentityRole.ADMIN)
         session.commit()
-    assert admin_probe.get(ADMIN_PROBE, headers=headers).status_code == 403
-    assert client.get("/api/v1/auth/me", headers=headers).json()["roles"] == ["staff"]
+    assert admin_probe.get(ADMIN_PROBE, headers=headers).status_code == 401
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+    fresh = bearer(client, "admin@example.com")
+    assert admin_probe.get(ADMIN_PROBE, headers=fresh).status_code == 403
+    assert client.get("/api/v1/auth/me", headers=fresh).json()["roles"] == ["staff"]
 
 
 def _mounted_api_routes():
@@ -294,12 +321,12 @@ def test_role_primitives_compose_for_future_product_apis():
 
     probe.include_router(router)
     probe.dependency_overrides[get_session] = override_get_session
-    probe_client = TestClient(probe)
+    probe_client = app_client(probe)
     make_user("member@example.com")
     make_user("staff@example.com", IdentityRole.STAFF)
     make_user("mentor@example.com", IdentityRole.MENTOR)
     make_user("admin@example.com", IdentityRole.ADMIN)
-    tokens = {name: bearer(TestClient(app), f"{name}@example.com") for name in ("member", "staff", "mentor", "admin")}
+    tokens = {name: bearer(app_client(), f"{name}@example.com") for name in ("member", "staff", "mentor", "admin")}
 
     expected = {
         "/any": {"member": 200, "staff": 200, "mentor": 200, "admin": 200},
@@ -322,7 +349,7 @@ def test_current_user_resolves_identities_with_reserved_email_domains(client):
         session.add(user)
         session.commit()
         user_id = user.id
-    headers = {"Authorization": f"Bearer {create_access_token(str(user_id))}"}
+    headers = session_for(engine, user_id)
     me = client.get("/api/v1/auth/me", headers=headers)
     assert me.status_code == 200
     assert me.json()["email"] == "verifier@example.invalid"
@@ -364,7 +391,7 @@ def test_status_is_required_at_the_database_level():
 
 def test_disabled_users_are_rejected_by_every_identity_dependency(client):
     user_id = make_user("staff@example.com", IdentityRole.ADMIN, IdentityRole.STAFF)
-    token = create_access_token(str(user_id))
+    headers = session_for(engine, user_id)  # issued while ACTIVE; the status change below does not revoke it
     with Session(engine) as session:
         session.get(UserAccount, user_id).status = AccountStatus.DEACTIVATED
         session.commit()
@@ -373,9 +400,9 @@ def test_disabled_users_are_rejected_by_every_identity_dependency(client):
     for path, dependency in (("/user", get_current_user), ("/role", require_role(IdentityRole.STAFF)), ("/admin", get_current_admin)):
         probe.add_api_route(path, lambda user=Depends(dependency): {"ok": True})
     probe.dependency_overrides[get_session] = override_get_session
-    probe_client = TestClient(probe)
+    probe_client = app_client(probe)
     for path in ("/user", "/role", "/admin"):
-        assert probe_client.get(path, headers={"Authorization": f"Bearer {token}"}).status_code == 401, path
+        assert probe_client.get(path, headers=headers).status_code == 401, path
     assert login(client, "staff@example.com").status_code == 401
 
 
@@ -409,7 +436,8 @@ def test_provisioning_rejects_invalid_or_reserved_email_addresses(email):
 NON_ADMIN_ROUTES = {
     ("GET", "/auth/me"): "identity",
     ("POST", "/auth/login"): "public",
-    ("POST", "/auth/token"): "public",
+    # Revokes whatever session the cookie names, valid or not; idempotent.
+    ("POST", "/auth/logout"): "public",
     # Public account acquisition (Academy OQ-1): creates a PENDING_VERIFICATION identity only.
     ("POST", "/auth/register"): "public",
     ("POST", "/auth/verify-email"): "public",
@@ -439,7 +467,7 @@ def test_route_inventory_every_non_public_route_keeps_its_admin_guard():
             continue
         for method in route.methods - {"HEAD", "OPTIONS"}:
             key = (method, route.path.removeprefix(prefix))
-            other_routes[key] = "identity" if _depends_on(route.dependant, get_current_user) else "public"
+            other_routes[key] = "identity" if _depends_on(route.dependant, current_session) else "public"
     assert other_routes == NON_ADMIN_ROUTES
 
 
@@ -451,14 +479,11 @@ def test_every_mounted_api_route_is_versioned():
         assert route.path.startswith(prefix + "/"), route.path
 
 
-@pytest.mark.parametrize("path", ["/api/v1/auth/login", "/api/v1/auth/token"])
-def test_placeholder_password_hashes_fail_like_any_bad_credential(client, path):
+def test_placeholder_password_hashes_fail_like_any_bad_credential(client):
     """Verifier rows store hashed_password='x'; that must be a 401, not a 500 that reveals the account."""
     with Session(engine) as session:
         session.add(user_account(IdentityRole.ADMIN, email="verifier@example.com", hashed_password="x", full_name="Verifier"))
         session.commit()
-    credentials = {"email": "verifier@example.com", "password": "x"}
-    response = (client.post(path, json=credentials) if path.endswith("login")
-                else client.post(path, data={"username": credentials["email"], "password": "x"}))
+    response = client.post("/api/v1/auth/login", json={"email": "verifier@example.com", "password": "x"})
     assert response.status_code == 401
     assert response.json() == {"detail": "Incorrect email or password"}

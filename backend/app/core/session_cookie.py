@@ -1,7 +1,9 @@
-"""The Layer 1 session cookie contract (architecture §7.4, §11.1).
+"""The Layer 1 session cookie contract (architecture §7.4, §11.1, D-40).
 
-Phase 03A: defined and tested, **not used**. No route sets or reads this
-cookie yet; Phase 03B activates it on ``app.wolvstreet.com``.
+Issued only by login and cleared only by logout, both on the application
+host ``app.wolvstreet.com`` (Phase 03B). A 401 never clears it: an older
+request failing must not destroy a cookie a newer login just set in another
+tab.
 
     __Host-wolvstreet_session=<token>; Secure; HttpOnly; SameSite=Strict; Path=/
 

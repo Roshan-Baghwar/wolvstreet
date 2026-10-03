@@ -1,9 +1,10 @@
 """Server-managed Layer 1 sessions (architecture §7; D-04, D-16, D-29, D-35
 to D-39).
 
-Phase 03A: this module is **inert**. Nothing in the request pipeline calls it
-yet; browser authentication is still the JWT bearer in app/core/deps.py.
-Phase 03B wires it to login, logout, ``/auth/me`` and the session cookie.
+The only Layer 1 browser authentication (Phase 03B, D-39, D-43): login
+creates sessions, ``current_session`` (app/core/deps.py) resolves and renews
+them on every authenticated request, and logout revokes them. Built in Phase
+03A, activated in 03B.
 
 Token
     ``generate_session_token`` returns a fresh 256-bit secret
@@ -282,6 +283,23 @@ def revoke_session(db: Session, session_id: uuid.UUID, reason: SessionRevocation
     result = db.execute(
         update(AuthSession)
         .where(AuthSession.id == session_id, AuthSession.revoked_at.is_(None))
+        .values(revoked_at=now, revoked_reason=SessionRevocationReason(reason).value)
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount == 1
+
+
+def revoke_session_by_token(db: Session, token: object, reason: SessionRevocationReason,
+                            *, now: Optional[datetime] = None) -> bool:
+    """Revoke the session that ``token`` names, valid or not (logout of an
+    already expired session still marks it revoked). Returns whether this call
+    revoked it; unknown, malformed and already revoked tokens change nothing."""
+    now = _naive_utc(now)
+    if not is_well_formed_session_token(token):
+        return False
+    result = db.execute(
+        update(AuthSession)
+        .where(AuthSession.token_hash == session_token_digest(token), AuthSession.revoked_at.is_(None))
         .values(revoked_at=now, revoked_reason=SessionRevocationReason(reason).value)
         .execution_options(synchronize_session=False)
     )

@@ -6,7 +6,8 @@ decide Academy, Lab, Floor or Mind participation.
 """
 import hashlib
 import secrets
-from dataclasses import dataclass
+import uuid
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Iterable, Optional
 
@@ -16,13 +17,13 @@ from sqlmodel import Session, select
 from app.core.passwords import hash_password
 from app.core.time import utc_now_naive
 from app.models import AccountStatus, EmailVerificationToken, IdentityRole, SessionRevocationReason, UserAccount, UserRole
-from app.services.auth_sessions import lock_identity, revoke_all_sessions
+from app.services.auth_sessions import IssuedSession, create_session, lock_identity, revoke_all_sessions
 from app.services.credentials import (
     PasswordRejected,
     assess_new_password,
-    reject_unknown_account,
     set_password,
-    verify_user_password,
+    stage_credential_upgrade,
+    verify_credential,
 )
 
 
@@ -145,22 +146,74 @@ def restore_identity(session: Session, user_id) -> UserAccount:
     return _transition(session, user_id, AccountStatus.SUSPENDED, AccountStatus.ACTIVE)
 
 
-def authenticate(session: Session, email: str, password: str) -> Optional[UserAccount]:
-    """Return the active identity for these credentials, else None.
+# --- Login (D-09, D-17, D-39, D-45) ---------------------------------------------
+#
+#   verify_login        read the identity, END the read transaction, then run
+#                       Argon2id with no transaction or lock open
+#   establish_session   one short transaction on the serialization anchor:
+#                       stage any Argon2id parameter upgrade, re-read the
+#                       identity FOR SHARE, insert the session; caller commits
+#
+# The login route counts the attempt (app/services/login_throttle.py) and
+# commits that first, and sets the cookie only after establish_session's
+# transaction has committed.
 
-    Unknown, wrong-password and non-ACTIVE accounts are indistinguishable to the
-    caller. Role checks are not performed here.
 
-    A correct password stored under a legacy (bcrypt) or outdated hash stages
-    an Argon2id replacement on ``session``; the caller commits it.
+class LoginRefused(Exception):
+    """Unknown identity, wrong password, or an identity that may not sign in
+    (SUSPENDED, DEACTIVATED). Deliberately one error for every case, so the
+    caller cannot tell them apart."""
+
+
+class EmailVerificationRequired(Exception):
+    """The password is correct, but the identity is PENDING_VERIFICATION (D-45).
+    Only someone who knows the password learns this; no session is created."""
+
+
+@dataclass(frozen=True)
+class VerifiedLogin:
+    """A password verified for an identity that may sign in, as of the read
+    that preceded verification; ``establish_session`` re-checks it."""
+
+    user_id: uuid.UUID
+    verified_hash: str = field(repr=False)
+    replacement_hash: Optional[str] = field(default=None, repr=False)
+
+
+def verify_login(session: Session, email: str, password: str) -> VerifiedLogin:
+    """Verify sign-in credentials. Raises ``LoginRefused`` or
+    ``EmailVerificationRequired``; writes nothing.
+
+    The identity is read and the read transaction ended *before* Argon2id runs,
+    so no transaction is open while hashing. Ending it rolls back whatever is
+    open on ``session``: call this with nothing uncommitted (the login route
+    has already committed its throttle counters). A failure costs one Argon2id
+    computation whether or not the account exists.
     """
     user = find_user_by_email(session, email)
-    if user is None:
-        reject_unknown_account(password)  # same verification work as a wrong password
-        return None
-    if not verify_user_password(session, user, password) or not user.can_authenticate:
-        return None
-    return user
+    snapshot = None if user is None else (user.id, user.hashed_password, user.status, user.email_verified_at)
+    session.rollback()  # ends the read; nothing is staged
+    check = verify_credential(password, snapshot[1] if snapshot else None)
+    if snapshot is None or not check.valid:
+        raise LoginRefused()
+    user_id, stored_hash, status, email_verified_at = snapshot
+    if status == AccountStatus.PENDING_VERIFICATION:
+        raise EmailVerificationRequired()
+    if status != AccountStatus.ACTIVE or email_verified_at is None:
+        raise LoginRefused()
+    return VerifiedLogin(user_id=user_id, verified_hash=stored_hash, replacement_hash=check.replacement_hash)
+
+
+def establish_session(session: Session, verified: VerifiedLogin, *, now: Optional[datetime] = None) -> IssuedSession:
+    """Stage the new session for a verified login; the caller commits at once
+    and only then hands the token to the browser (D-39).
+
+    Raises ``SessionNotCreated`` if, since verification, the identity stopped
+    being ACTIVE and verified or its credential changed.
+    """
+    credential = stage_credential_upgrade(session, verified.user_id, verified_hash=verified.verified_hash,
+                                          replacement_hash=verified.replacement_hash)
+    return create_session(session, user_id=verified.user_id, verified_password_hash=credential, now=now)
 
 
 # --- Public registration --------------------------------------------------------

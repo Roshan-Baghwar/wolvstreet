@@ -10,10 +10,10 @@ const respond = (status, body) => async (url, init) => {
   return new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
-test('requests go to the versioned API and send JSON bodies', async () => {
+test('requests go to the same-origin versioned API and send JSON bodies', async () => {
   globalThis.fetch = respond(200, { ok: true })
   assert.deepEqual(await apiRequest('/leads', { method: 'POST', json: { email: 'a@example.test' } }), { ok: true })
-  assert.equal(respond.last.url, 'http://localhost:8000/api/v1/leads')
+  assert.equal(respond.last.url, '/api/v1/leads')
   assert.equal(respond.last.init.headers['Content-Type'], 'application/json')
   assert.equal(respond.last.init.body, '{"email":"a@example.test"}')
 })

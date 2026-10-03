@@ -8,27 +8,28 @@ import hashlib
 from datetime import timedelta
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, func, select
 
 from app.core.deps import get_session
 from app.core.passwords import verify_password
-from app.core.security import create_access_token
 from app.core.time import utc_now_naive
 from app.main import app
-from app.models import AcademyParticipant, AccountStatus, EmailVerificationToken, IdentityRole, UserAccount, UserRole
+from app.models import AcademyParticipant, AccountStatus, AuthSession, EmailVerificationToken, IdentityRole, UserAccount, UserRole
+from app.services.auth_sessions import SessionNotCreated
 from app.services import identity
 from app.services.identity import (
     EMAIL_VERIFICATION_TTL,
     EmailVerificationFailed,
-    authenticate,
+    EmailVerificationRequired,
     create_user,
     issue_email_verification_token,
     register_account,
     verify_email,
+    verify_login,
 )
+from tests.auth_helpers import app_client, cookie, session_for
 
 
 PASSWORD = "a-long-enough-passphrase"
@@ -36,6 +37,7 @@ REGISTER, VERIFY, LOGIN = "/api/v1/auth/register", "/api/v1/auth/verify-email", 
 ACCEPTED = {"verification_required": True,
             "detail": "Registration received. Verify your email address before signing in."}
 REJECTED_LOGIN = {"detail": "Incorrect email or password"}
+EMAIL_VERIFICATION_REQUIRED = "email_verification_required"  # D-45: correct password, pending identity
 REJECTED_TOKEN = {"detail": "Invalid or expired verification token"}
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -57,7 +59,7 @@ def database():
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    return app_client()
 
 
 def register(client, email="new.person@example.com", password=PASSWORD, full_name="New Person", **extra):
@@ -74,7 +76,14 @@ def register_with_token(email="new.person@example.com", password=PASSWORD) -> st
 
 
 def login(client, email="new.person@example.com", password=PASSWORD):
-    return client.post(LOGIN, json={"email": email, "password": password})
+    response = client.post(LOGIN, json={"email": email, "password": password})
+    client.cookies.clear()  # tests pass the session cookie explicitly
+    return response
+
+
+def session_cookie(response) -> dict:
+    assert response.status_code == 204, response.text
+    return cookie(response.cookies["__Host-wolvstreet_session"])
 
 
 def account(email="new.person@example.com") -> UserAccount:
@@ -119,7 +128,7 @@ def test_registration_normalises_the_email_like_every_identity(client):
         token = issue_email_verification_token(session, account())
         session.commit()
     assert client.post(VERIFY, json={"token": token}).status_code == 200
-    assert login(client, email="NEW.PERSON@example.COM").status_code == 200
+    assert login(client, email="NEW.PERSON@example.COM").status_code == 204
 
 
 @pytest.mark.parametrize("existing", ["new.person@example.com", "NEW.Person@Example.com"])
@@ -135,7 +144,7 @@ def test_duplicate_email_is_answered_identically_and_changes_nothing(client, exi
     assert count(UserAccount) == 1 and token_rows() == []
     assert (after.hashed_password, after.full_name, after.email_verified_at) == \
         (before.hashed_password, before.full_name, before.email_verified_at)
-    assert login(client, password="original-password").status_code == 200
+    assert login(client, password="original-password").status_code == 204
     assert login(client).json() == REJECTED_LOGIN
 
 
@@ -210,14 +219,20 @@ def test_registration_and_verification_grant_no_privileged_role_or_product_membe
 
 
 def test_an_unverified_account_cannot_authenticate_by_any_route(client):
+    """D-45: the correct password on a PENDING_VERIFICATION identity is told
+    to verify its email; no session is created. A wrong password stays the
+    generic failure."""
     register(client)
-    assert login(client).status_code == 401 and login(client).json() == REJECTED_LOGIN  # same as a bad password
-    form = client.post("/api/v1/auth/token", data={"username": "new.person@example.com", "password": PASSWORD})
-    assert form.status_code == 401 and form.json() == REJECTED_LOGIN
+    pending = login(client)
+    assert pending.status_code == 403 and pending.json()["detail"]["code"] == EMAIL_VERIFICATION_REQUIRED
+    assert "set-cookie" not in pending.headers
+    assert login(client, password="not-the-password").json() == REJECTED_LOGIN
     with Session(engine) as session:
-        assert authenticate(session, "new.person@example.com", PASSWORD) is None
-    minted = {"Authorization": f"Bearer {create_access_token(str(account().id))}"}
-    assert client.get("/api/v1/auth/me", headers=minted).status_code == 401
+        with pytest.raises(EmailVerificationRequired):
+            verify_login(session, "new.person@example.com", PASSWORD)
+        assert session.exec(select(func.count()).select_from(AuthSession)).one() == 0
+    with pytest.raises(SessionNotCreated):  # not even the session service will create one
+        session_for(engine, account().id)
 
 
 def test_verification_consumes_the_token_and_allows_sign_in(client):
@@ -230,9 +245,7 @@ def test_verification_consumes_the_token_and_allows_sign_in(client):
     assert user.status == AccountStatus.ACTIVE
     [row] = token_rows()
     assert row.consumed_at == user.email_verified_at
-    signed_in = login(client)
-    assert signed_in.status_code == 200
-    me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {signed_in.json()['access_token']}"})
+    me = client.get("/api/v1/auth/me", headers=session_cookie(login(client)))
     assert me.json() == {"id": str(user.id), "email": "new.person@example.com", "full_name": "New Person",
                          "status": "active", "roles": []}
 
@@ -240,7 +253,7 @@ def test_verification_consumes_the_token_and_allows_sign_in(client):
 def test_a_deactivated_account_cannot_authenticate_even_after_verification(client):
     token = register_with_token()
     assert client.post(VERIFY, json={"token": token}).status_code == 200
-    signed_in = {"Authorization": f"Bearer {login(client).json()['access_token']}"}
+    signed_in = session_cookie(login(client))
     with Session(engine) as session:
         session.get(UserAccount, account().id).status = AccountStatus.DEACTIVATED
         session.commit()
@@ -269,7 +282,7 @@ def test_expired_tokens_fail_safely(client):
     response = client.post(VERIFY, json={"token": expired})
     assert response.status_code == 400 and response.json() == REJECTED_TOKEN
     assert account().email_verified_at is None and token_rows()[0].consumed_at is None
-    assert login(client).status_code == 401
+    assert login(client).json()["detail"]["code"] == EMAIL_VERIFICATION_REQUIRED
 
 
 @pytest.mark.parametrize("token, status_code", [("not-a-real-token", 400), ("x" * 128, 400), ("", 422), ("x" * 129, 422)])
@@ -301,8 +314,8 @@ def test_a_token_verifies_only_the_account_it_was_issued_for(client):
     assert client.post(VERIFY, json={"token": first}).status_code == 200
     assert account("first@example.com").email_verified
     assert not account("second@example.com").email_verified
-    assert login(client, "second@example.com").json() == REJECTED_LOGIN
-    assert login(client, "first@example.com").status_code == 200
+    assert login(client, "second@example.com").json()["detail"]["code"] == EMAIL_VERIFICATION_REQUIRED
+    assert login(client, "first@example.com").status_code == 204
 
 
 def test_issuing_a_new_token_withdraws_the_previous_one(client):

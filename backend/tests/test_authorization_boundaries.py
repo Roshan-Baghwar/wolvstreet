@@ -7,22 +7,21 @@ future domains must respect.
 """
 import ast
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from fastapi import Depends, FastAPI
-from fastapi.testclient import TestClient
-from jose import jwt
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.core.config import get_settings
 from app.core.deps import get_current_admin, get_session, require_any_role, require_role
-from app.core.security import create_access_token
+from app.core.time import utc_now_naive
 from app.main import app
-from app.models import AccountStatus, IdentityRole
+from app.models import AccountStatus, IdentityRole, UserAccount
+from app.services.auth_sessions import SESSION_ABSOLUTE_LIFETIME, generate_session_token
 from app.services.identity import create_user
+from tests.auth_helpers import app_client, cookie, session_for
 
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -55,7 +54,7 @@ def database():
 
 @pytest.fixture
 def probe():
-    return TestClient(build_probe())
+    return app_client(build_probe())
 
 
 def make_user(email, *roles, status=AccountStatus.ACTIVE) -> uuid.UUID:
@@ -67,7 +66,7 @@ def make_user(email, *roles, status=AccountStatus.ACTIVE) -> uuid.UUID:
 
 
 def auth(user_id: uuid.UUID) -> dict:
-    return {"Authorization": f"Bearer {create_access_token(str(user_id))}"}
+    return session_for(engine, user_id)
 
 
 # --- Authentication (401) -------------------------------------------------------
@@ -75,26 +74,32 @@ def auth(user_id: uuid.UUID) -> dict:
 PROBE_PATHS = ["/role/staff", "/role/mentor", "/ops", "/admin"]
 
 
-def expired_token(user_id: uuid.UUID) -> str:
-    settings = get_settings()
-    payload = {"sub": str(user_id), "exp": datetime.now(timezone.utc) - timedelta(minutes=1)}
-    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+def disabled_session() -> dict:
+    """A session created while ACTIVE whose identity was then deactivated
+    without revoking it: identity state is checked on every request."""
+    user_id = make_user("disabled@example.com", *IdentityRole)
+    headers = auth(user_id)
+    with Session(engine) as session:
+        session.get(UserAccount, user_id).status = AccountStatus.DEACTIVATED
+        session.commit()
+    return headers
 
 
 @pytest.mark.parametrize("path", PROBE_PATHS)
 def test_missing_invalid_expired_or_disabled_credentials_are_401_on_every_layer(probe, path):
     active = make_user("active@example.com", *IdentityRole)
-    disabled = make_user("disabled@example.com", *IdentityRole, status=AccountStatus.DEACTIVATED)
+    expired = session_for(engine, active, now=utc_now_naive() - SESSION_ABSOLUTE_LIFETIME - timedelta(minutes=1))
     for headers in (
         {},
-        {"Authorization": "Bearer not-a-jwt"},
-        {"Authorization": f"Bearer {expired_token(active)}"},
-        {"Authorization": f"Bearer {create_access_token(str(uuid.uuid4()))}"},  # unknown identity
-        auth(disabled),  # holds every role, still 401
+        cookie("not-a-session-token"),
+        {"Authorization": f"Bearer {generate_session_token()}"},  # bearer credentials are not accepted
+        expired,
+        cookie(generate_session_token()),  # unknown session
+        disabled_session(),  # holds every role, still 401
     ):
         response = probe.get(path, headers=headers)
         assert response.status_code == 401, (path, headers, response.status_code)
-        assert response.headers["WWW-Authenticate"] == "Bearer"
+        assert "WWW-Authenticate" not in response.headers
 
 
 # --- Platform roles (403) -------------------------------------------------------
@@ -112,7 +117,7 @@ def test_each_role_grants_only_itself(probe, held):
 
 def test_identity_without_roles_is_authenticated_but_authorised_for_nothing(probe):
     headers = auth(make_user("plain@example.com"))
-    assert TestClient(app).get("/api/v1/auth/me", headers=headers).status_code == 200
+    assert app_client().get("/api/v1/auth/me", headers=headers).status_code == 200
     for path in PROBE_PATHS:
         assert probe.get(path, headers=headers).status_code == 403, path
 
@@ -139,15 +144,17 @@ def test_forbidden_does_not_describe_the_missing_role(probe):
 
 # --- Layer separation ---------------------------------------------------------------
 
-IDENTITY_LAYER = ("app/core/deps.py", "app/core/security.py", "app/services/identity.py", "app/models/identity.py",
+IDENTITY_LAYER = ("app/core/deps.py", "app/services/identity.py", "app/models/identity.py",
                   "app/api/routes/auth.py", "app/core/passwords.py", "app/services/credentials/__init__.py",
                   "app/services/credentials/policy.py", "app/services/credentials/breach.py",
-                  "app/services/auth_sessions.py", "app/core/session_cookie.py")
+                  "app/services/auth_sessions.py", "app/core/session_cookie.py", "app/core/request_security.py",
+                  "app/core/client_ip.py", "app/services/login_throttle.py")
 
 # The only application modules the identity/platform-authorisation layer may
 # depend on. Product domains are layered on top of it, never underneath.
 IDENTITY_LAYER_DEPENDENCIES = {
-    "app.core.config", "app.core.deps", "app.core.passwords", "app.core.security", "app.core.time",
+    "app.core.config", "app.core.deps", "app.core.passwords", "app.core.time",
+    "app.core.request_security", "app.core.client_ip", "app.services.login_throttle",
     "app.models", "app.models.enums", "app.models.identity",
     "app.schemas.auth", "app.services.identity", "app.services.auth_sessions", "app.core.session_cookie",
     "app.services.credentials", "app.services.credentials.breach", "app.services.credentials.policy",
