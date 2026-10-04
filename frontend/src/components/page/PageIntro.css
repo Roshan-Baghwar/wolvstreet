@@ -8,10 +8,10 @@
 .ws-intro-body > .ws-button { margin-top: 28px; }
 .ws-intro-body > .ws-text-link { margin-top: 15px; }
 
-.ws-facts { margin-top: 28px; border-top: 1px solid var(--ws-ink); }
-.ws-facts div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 5fr); gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--ws-rule); font-size: 15px; }
-.ws-on-ink .ws-facts { border-top-color: var(--ws-bone); }
-.ws-on-ink .ws-facts div { border-bottom-color: var(--ws-ink-rule); }
+/* A ledger (styles/base.css): the rows' rules are theirs, the closing rule is the list's. */
+.ws-facts { margin-top: 28px; border-top: 1px solid var(--ws-ink); border-bottom: 1px solid var(--ws-rule); }
+.ws-facts div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 5fr); gap: 16px; padding: 10px 0; font-size: 15px; }
+.ws-on-ink .ws-facts { border-top-color: var(--ws-bone); border-bottom-color: var(--ws-ink-rule); }
 
 @media (max-width: 1000px) {
   .ws-intro-inner { grid-template-columns: 1fr; }

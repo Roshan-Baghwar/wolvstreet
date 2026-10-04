@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { CURRENT, ENVIRONMENT_ACCESS, INTERNAL, PARTICIPANT, PUBLIC } from '../../content/access'
 import { TextLink } from '../actions/Actions'
+import { ledgerRow } from '../ledger/ledger'
 import { Facts } from '../page/PageIntro'
 import './AccessSections.css'
 
@@ -60,7 +61,7 @@ export function ParticipantSection() {
 // beneath it, as everywhere else on the site.
 export function EnvironmentAccessSection() {
   const row = ([id, name, model, entry]) => (
-    <li key={id} className={id === 'desk' ? 'ws-access-env-desk' : undefined}>
+    <li key={id} className={ledgerRow(id)}>
       <h3><Link to={`/${id}`}>{name}</Link></h3>
       <p className="ws-access-env-model">{model}</p>
       <p className="ws-access-env-entry ws-info">{entry}</p>
@@ -74,7 +75,7 @@ export function EnvironmentAccessSection() {
       </div>
       <div className="ws-split-body" data-reveal style={{ '--d': '90ms' }}>
         <p className="ws-home-lead ws-access-lead">{ENVIRONMENT_ACCESS.lead}</p>
-        <ul className="ws-access-envs" aria-labelledby="access-environments-title">{ENVIRONMENT_ACCESS.rows.map(row)}</ul>
+        <ul className="ws-access-envs ws-ledger" aria-labelledby="access-environments-title">{ENVIRONMENT_ACCESS.rows.map(row)}</ul>
       </div>
     </section>
   )

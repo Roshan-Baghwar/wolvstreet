@@ -27,6 +27,9 @@
 
   --ws-focus: var(--ws-blue);
 
+  /* A group boundary (Mind → Desk): one strong rule, this space either side. */
+  --ws-group-space: 24px;
+
   --ws-font: 'Archivo Variable', 'Segoe UI', system-ui, sans-serif;
   --ws-width-institution: 125%;
   --ws-width-heading: 118%;

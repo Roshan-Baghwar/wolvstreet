@@ -27,3 +27,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   font-stretch: var(--ws-width-information); font-variant-numeric: tabular-nums; color: var(--ws-muted);
 }
 .ws-on-ink .ws-info { color: var(--ws-ink-muted); }
+
+/* Ledger: the ruled list behind every list of the environments (and the facts
+   tables). A row owns only the rule on its top edge, never a closing rule, so every
+   boundary has exactly one owner; a list that wants a closing rule draws it
+   on the list. The row that starts a group (ledgerRow: Desk, after the four
+   public environments) owns the strong rule in place of the light one, with
+   --ws-group-space either side of it. */
+.ws-ledger > * + * { border-top: 1px solid var(--ws-rule); }
+.ws-on-ink .ws-ledger > * + * { border-top-color: var(--ws-ink-rule); }
+.ws-ledger > .ws-ledger-group-start { padding-top: var(--ws-group-space); border-top: 2px solid var(--ws-ink); }
+.ws-ledger > :has(+ .ws-ledger-group-start) { padding-bottom: var(--ws-group-space); }

@@ -25,12 +25,12 @@
 .ws-access-path .ws-access-step-closed .ws-access-step-state { color: var(--ws-ink-2); }
 .ws-access-note { max-width: 64ch; margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--ws-rule); font-size: 15px; line-height: 1.55; color: var(--ws-ink-2); }
 
-/* Environments: the current access model, one row each; Desk set apart. */
-.ws-access-envs { margin-top: 28px; border-top: 2px solid var(--ws-ink); }
-.ws-access-envs > li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) minmax(0, 2fr); gap: 4px 24px; align-items: baseline; padding: 16px 0 18px; border-bottom: 1px solid var(--ws-rule); }
+/* Environments: the current access model, one row each, as a ledger
+   (styles/base.css): Desk starts its group, and the list closes itself. */
+.ws-access-envs { margin-top: 28px; border-top: 2px solid var(--ws-ink); border-bottom: 1px solid var(--ws-rule); }
+.ws-access-envs > li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) minmax(0, 2fr); gap: 4px 24px; align-items: baseline; padding: 16px 0 18px; }
 .ws-access-env-model { max-width: 34ch; font-size: 15px; line-height: 1.5; }
 .ws-access-env-entry { color: var(--ws-ink-2); }
-.ws-access-envs .ws-access-env-desk { margin-top: 14px; border-top: 1px solid var(--ws-ink); }
 
 /* Internal: Desk on the ink plane. */
 .ws-access-ink-body { max-width: 56ch; font-size: 16px; line-height: 1.6; color: var(--ws-ink-text); }
