@@ -24,8 +24,10 @@
 
 .ws-about-participation .ws-about-envs > li:last-child { padding-bottom: 24px; }
 /* The plane's edge is the group rule: an ink rule is invisible on ink, and any
-   lighter rule would draw a second line along the edge. */
-.ws-about-organisation { padding-inline: clamp(16px, 2vw, 28px); border-top: 0; }
+   lighter rule would draw a second line along the edge. Like every ink plane
+   (Desk, footer) it runs full-bleed; its padding gives back exactly the
+   section's content box, so Desk sits on Participation's columns. */
+.ws-about-organisation { margin-inline: calc(50% - 50vw); padding-inline: calc(50vw - 50%); border-top: 0; }
 .ws-about-organisation .ws-about-group-head { padding: 24px clamp(24px, 3vw, 48px) 20px 0; }
 .ws-about-organisation .ws-about-group-lead { color: var(--ws-ink-text); }
 .ws-about-organisation .ws-about-envs > li { padding-block: 24px; border-bottom: 0; }
