@@ -6,12 +6,15 @@
 .ws-about-lead { margin-top: 0; max-width: 40ch; }
 
 /* Structure: two separate groups. Participation is a ruled ledger; the
-   Organisation group is the ink plane, apart. */
+   Organisation group is the ink plane, apart. Rules separate rows inside a
+   group; a group never closes with a rule. The boundary between the groups is
+   one edge: the ink plane's own, with the same 24px on either side of it. */
 .ws-about-group { display: grid; grid-template-columns: var(--ws-s-offset) minmax(0, 1fr); border-top: 2px solid var(--ws-ink); }
 .ws-about-group-head { padding: 12px clamp(24px, 3vw, 48px) 20px 0; }
 .ws-about-group-lead { max-width: 30ch; margin-top: 10px; font-size: 15px; line-height: 1.5; color: var(--ws-ink-2); }
 .ws-about-envs > li { display: grid; grid-template-columns: 5.4rem minmax(0, 2fr) minmax(0, 3fr); grid-template-areas: 'pair name line' 'pair verb line'; gap: 4px 20px; align-items: baseline; padding: 16px 0 18px; border-bottom: 1px solid var(--ws-rule); }
 .ws-about-envs > li:first-child { padding-top: 12px; }
+.ws-about-envs > li:last-child { border-bottom: 0; }
 .ws-about-envs .ws-pair { grid-area: pair; font-size: 2.4rem; }
 .ws-about-envs h3 { grid-area: name; font-weight: 700; font-size: clamp(1.3rem, 1rem + .9vw, 1.9rem); line-height: 1.1; letter-spacing: -.03em; font-stretch: var(--ws-width-heading); }
 .ws-about-envs h3 a { text-decoration: none; }
@@ -19,8 +22,10 @@
 .ws-about-verb { grid-area: verb; font-size: 15px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-stretch: var(--ws-width-action); }
 .ws-about-env-line { grid-area: line; max-width: 40ch; font-size: 15px; line-height: 1.5; color: var(--ws-ink-2); }
 
-.ws-about-participation .ws-about-envs > li.ws-about-envs-end { border-bottom: 0; }
-.ws-about-organisation { margin-top: clamp(28px, 4vw, 48px); padding-inline: clamp(16px, 2vw, 28px); border-top: 2px solid var(--ws-ink-rule); }
+.ws-about-participation .ws-about-envs > li:last-child { padding-bottom: 24px; }
+/* The plane's edge is the group rule: an ink rule is invisible on ink, and any
+   lighter rule would draw a second line along the edge. */
+.ws-about-organisation { padding-inline: clamp(16px, 2vw, 28px); border-top: 0; }
 .ws-about-organisation .ws-about-group-head { padding: 24px clamp(24px, 3vw, 48px) 20px 0; }
 .ws-about-organisation .ws-about-group-lead { color: var(--ws-ink-text); }
 .ws-about-organisation .ws-about-envs > li { padding-block: 24px; border-bottom: 0; }

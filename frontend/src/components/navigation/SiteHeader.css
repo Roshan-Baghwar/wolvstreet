@@ -28,10 +28,11 @@
   .ws-menu-button { grid-area: 1 / 3; justify-self: end; } /* a fixed column: Menu → Close cannot move Access */
   .ws-nav { display: none; grid-area: 2 / 1 / 3 / -1; }
   .ws-nav.is-open { display: block; }
-  .ws-nav ul { flex-direction: column; gap: 0; }
-  .ws-nav li { border-bottom: 1px solid var(--ws-rule); }
-  .ws-nav .ws-nav-group-end { border-bottom: 0; }
-  .ws-nav .ws-nav-group-start { margin: 12px 0 0; border-top: 2px solid var(--ws-ink); } /* Desk starts the organisation group */
+  /* Each row's rule is its top edge, so a group start's ink rule replaces the
+     row rule: one line at every boundary, with the rows' own 14px either side. */
+  .ws-nav ul { flex-direction: column; gap: 0; border-bottom: 1px solid var(--ws-rule); }
+  .ws-nav li + li { border-top: 1px solid var(--ws-rule); }
+  .ws-nav .ws-nav-group-start { margin: 0; border-top: 2px solid var(--ws-ink); } /* Desk starts the organisation group */
   .ws-nav li a { display: flex; padding: 14px 0; }
   .ws-menu-button { display: inline-flex; }
 }
