@@ -82,7 +82,26 @@ test('under 900px the open menu is a second header row, so the top row never ref
     assert.match(mobile, new RegExp(`\\.ws-${item} \\{[^}]*grid-area: ${area};`), item)
   }
   assert.doesNotMatch(header, /flex-wrap|order: 3|flex-basis: 100%/, 'the navigation never joins the top row')
-  assert.match(mobile, /\.ws-nav \.ws-nav-group-start \{[^}]*border-top: 2px solid var\(--ws-ink\);/, 'the organisation group stays apart in the menu')
+  assert.match(header, /@media \(min-width: 901px\) \{\s*\.ws-nav \.ws-ledger > li \{ padding-block: 0; border-top: 0; \}/, 'in one row the navigation draws no rules')
+})
+
+// One separator model: every list of the environments is a ledger, whose rows
+// own only their top rule, and Desk's row owns the one strong rule. No page
+// may draw its own row-closing rule or its own Desk boundary again.
+test('the Mind → Desk boundary has one owner: the ledger group start', async () => {
+  const base = await readFile(new URL('styles/base.css', src), 'utf8')
+  assert.match(base, /\.ws-ledger > \* \+ \* \{ border-top: 1px solid var\(--ws-rule\); \}/, 'rows own only their top rule')
+  assert.match(base, /\.ws-ledger > \.ws-ledger-group-start \{ padding-top: var\(--ws-group-space\); border-top: 2px solid var\(--ws-ink\); \}/, 'the group start owns the strong rule')
+  assert.match(base, /\.ws-ledger > :has\(\+ \.ws-ledger-group-start\) \{ padding-bottom: var\(--ws-group-space\); \}/, 'the same space either side')
+  const { ledgerRow } = await import(new URL('components/ledger/ledger.js', src))
+  assert.deepEqual(ENVIRONMENTS.map(item => ledgerRow(item.id)), [undefined, undefined, undefined, undefined, 'ws-ledger-group-start'])
+  assert.equal(ledgerRow('/desk'), 'ws-ledger-group-start')
+  for (const file of [...await files(src, '.css'), ...await files(src, '.jsx')]) {
+    if (file.href.endsWith('styles/base.css')) continue
+    const code = await readFile(file, 'utf8')
+    assert.doesNotMatch(code, /ws-ledger-group-start[^{}]*\{[^}]*border/, `${file.pathname} draws its own group boundary`)
+    assert.doesNotMatch(code, /-desk\s*\{[^}]*border|=== 'desk' \?/, `${file.pathname} sets Desk apart outside the ledger`)
+  }
 })
 
 test('motion is one-time and yields to reduced motion', async () => {

@@ -34,7 +34,8 @@ test('the header is one tier: WOLVSTREET | Academy Lab Floor Mind | Desk About |
   const markup = header(render('/'))
   assert.equal(text(markup), 'WOLVSTREET Academy Lab Floor Mind Desk About Access Menu')
   assert.match(markup, /<nav id="ws-navigation" class="ws-nav" aria-label="Primary">/)
-  assert.match(markup, /<li class="ws-nav-group-start"><a[^>]*href="\/desk"/, 'Desk starts the organisation group')
+  assert.match(markup, /<ul class="ws-ledger"><li><a[^>]*href="\/academy"/, 'the navigation is a ledger')
+  assert.match(markup, /<li class="ws-ledger-group-start"><a[^>]*href="\/desk"/, 'Desk starts the organisation group')
   assert.match(markup, /<button type="button" class="ws-menu-button" aria-expanded="false" aria-controls="ws-navigation">Menu<\/button>/)
   assert.doesNotMatch(text(markup), /sign ?up|log ?in|register/i, 'no global Sign Up or Log In')
 })
@@ -178,7 +179,8 @@ test('about keeps Desk apart from the four public environments and states the cu
   assert.deepEqual(names(group('organisation')), [['/desk', 'Desk']])
   assert.match(html, /<div class="ws-about-group ws-about-organisation ws-on-ink">/, 'Desk is the ink plane')
   assert.match(text(group('organisation')), /Organisation · Internal .* not a fifth environment/)
-  const state = html.match(/<dl class="ws-facts ws-about-state">([\s\S]*?)<\/dl>/)[1]
+  const state = html.match(/<dl class="ws-facts ws-ledger ws-about-state">([\s\S]*?)<\/dl>/)[1]
+  assert.match(state, /<div class="ws-ledger-group-start"><dt[^>]*>Desk</, 'Desk starts its group in the status ledger')
   assert.deepEqual([...state.matchAll(/<dt[^>]*>([^<]+)<\/dt><dd>([^<]+)<\/dd>/g)].map(([, name, status]) => [name, status]), [
     ['Academy', 'Publicly active'], ['Lab', 'In development'], ['Floor', 'Planned · concept stage'], ['Mind', 'Planned · concept defined'], ['Desk', 'Planned · internal'],
   ])
@@ -214,7 +216,7 @@ test('access makes the Academy the participant example and states that sign-in i
 
 test('access states each environment as the architecture does and keeps Desk internal', () => {
   const html = render('/access')
-  const ledger = html.match(/<ul class="ws-access-envs"[^>]*>([\s\S]*?)<\/ul>/)[1]
+  const ledger = html.match(/<ul class="ws-access-envs ws-ledger"[^>]*>([\s\S]*?)<\/ul>/)[1]
   assert.deepEqual([...ledger.matchAll(/<li[^>]*><h3><a href="([^"]+)"[^>]*>(\w+)<\/a><\/h3><p class="ws-access-env-model">([^<]+)<\/p><p class="ws-access-env-entry ws-info">([^<]+)<\/p><\/li>/g)].map(([, href, name, model, entry]) => [href, name, model, entry]), [
     ['/academy', 'Academy', 'Public discovery; participant access when operational.', 'Register for an event'],
     ['/lab', 'Lab', 'In development.', 'Not yet open'],
@@ -222,7 +224,7 @@ test('access states each environment as the architecture does and keeps Desk int
     ['/mind', 'Mind', 'Planned.', 'Not yet open'],
     ['/desk', 'Desk', 'Internal · restricted.', 'No public access'],
   ])
-  assert.match(ledger, /<li class="ws-access-env-desk">/, 'Desk is set apart in the ledger')
+  assert.match(ledger, /<li class="ws-ledger-group-start"><h3><a href="\/desk"/, 'Desk starts its group in the ledger')
   assert.match(html, /<section class="ws-section ws-home-section ws-split ws-on-ink" aria-labelledby="access-internal-title">/, 'Desk is the ink plane')
   assert.match(text(html), /It is not a product and not a place to take part: it has no participants, no clients and no public sign-in\./)
 })

@@ -73,7 +73,7 @@ export function EventPage({ status, event, retry, now }) {
 
       <div className="ws-event-grid">
         <div className="ws-event-aside">
-          <dl className="ws-facts ws-event-facts">
+          <dl className="ws-facts ws-ledger ws-event-facts">
             {facts.map(([term, value]) => <div key={term}><dt className="ws-info">{term}</dt><dd>{value}</dd></div>)}
           </dl>
           <p className="ws-event-zone-note ws-info">{COPY.timezoneNote}</p>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { ACCESS, PRIMARY_NAVIGATION } from '../../content/site'
+import { ledgerRow } from '../ledger/ledger'
 import '../actions/actions.css'
 import './SiteHeader.css'
 
@@ -27,9 +28,9 @@ export default function SiteHeader() {
     <header className="ws-header">
       <Link className="ws-mark" to="/" onClick={close}>WOLVSTREET</Link>
       <nav id="ws-navigation" className={`ws-nav${open ? ' is-open' : ''}`} aria-label="Primary">
-        <ul>
-          {PRIMARY_NAVIGATION.flatMap(group => group.links.map(([to, label], index) => (
-            <li key={to} className={index === 0 && group.id !== 'environments' ? 'ws-nav-group-start' : undefined}>
+        <ul className="ws-ledger">
+          {PRIMARY_NAVIGATION.flatMap(group => group.links.map(([to, label]) => (
+            <li key={to} className={ledgerRow(to)}>
               <NavLink to={to} onClick={close}>{label}</NavLink>
             </li>
           )))}

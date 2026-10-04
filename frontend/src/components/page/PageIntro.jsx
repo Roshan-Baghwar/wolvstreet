@@ -22,7 +22,7 @@ export default function PageIntro({ label, title, status, line, onInk = false, c
 
 export function Facts({ items }) {
   return (
-    <dl className="ws-facts">
+    <dl className="ws-facts ws-ledger">
       {items.map(([term, value]) => <div key={term}><dt className="ws-info">{term}</dt><dd>{value}</dd></div>)}
     </dl>
   )

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { ENVIRONMENTS } from '../../content/site'
 import { CAPABILITY, CURRENT, OPERATES, STATEMENT_SECTION, STRUCTURE } from '../../content/about'
 import { TextLink } from '../actions/Actions'
+import { ledgerRow } from '../ledger/ledger'
 import './AboutSections.css'
 
 const byId = Object.fromEntries(ENVIRONMENTS.map(item => [item.id, item]))
@@ -28,7 +29,7 @@ function Group({ group }) {
         <p className="ws-info" id={`about-${group.id}`}>{group.label}</p>
         <p className="ws-about-group-lead">{group.lead}</p>
       </div>
-      <ol className="ws-about-envs" aria-labelledby={`about-${group.id}`}>
+      <ol className="ws-about-envs ws-ledger" aria-labelledby={`about-${group.id}`}>
         {group.ids.map(id => byId[id]).map(item => (
           <li key={item.id} data-reveal>
             <span className="ws-pair" aria-hidden="true">{item.pair}</span>
@@ -118,9 +119,9 @@ export function CurrentStateSection() {
       </div>
       <div className="ws-split-body" data-reveal style={{ '--d': '90ms' }}>
         <p className="ws-home-lead ws-about-lead">{CURRENT.lead}</p>
-        <dl className="ws-facts ws-about-state">
+        <dl className="ws-facts ws-ledger ws-about-state">
           {CURRENT.rows.map(([id, name, status]) => (
-            <div key={id} className={id === 'desk' ? 'ws-about-state-desk' : undefined}><dt className="ws-info">{name}</dt><dd>{status}</dd></div>
+            <div key={id} className={ledgerRow(id)}><dt className="ws-info">{name}</dt><dd>{status}</dd></div>
           ))}
         </dl>
         <TextLink to={CURRENT.link.to}>{CURRENT.link.label}</TextLink>

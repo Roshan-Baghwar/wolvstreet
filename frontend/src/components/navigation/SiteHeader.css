@@ -3,7 +3,7 @@
 .ws-mark:hover { color: var(--ws-blue); }
 
 .ws-nav ul { display: flex; gap: 26px; }
-.ws-nav .ws-nav-group-start { margin-left: 24px; }
+.ws-nav .ws-ledger-group-start { margin-left: 24px; }
 .ws-nav a, .ws-menu-button {
   display: inline-flex; align-items: center; min-height: 44px;
   font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-stretch: var(--ws-width-information); text-decoration: none;
@@ -28,13 +28,16 @@
   .ws-menu-button { grid-area: 1 / 3; justify-self: end; } /* a fixed column: Menu → Close cannot move Access */
   .ws-nav { display: none; grid-area: 2 / 1 / 3 / -1; }
   .ws-nav.is-open { display: block; }
-  /* Each row's rule is its top edge, so a group start's ink rule replaces the
-     row rule: one line at every boundary, with the rows' own 14px either side. */
-  .ws-nav ul { flex-direction: column; gap: 0; border-bottom: 1px solid var(--ws-rule); }
-  .ws-nav li + li { border-top: 1px solid var(--ws-rule); }
-  .ws-nav .ws-nav-group-start { margin: 0; border-top: 2px solid var(--ws-ink); } /* Desk starts the organisation group */
+  /* The folded menu is a ledger (styles/base.css): Desk starts its group.
+     The links carry 14px of their own, so the group space adds the rest. */
+  .ws-nav ul { --ws-group-space: 10px; flex-direction: column; gap: 0; border-bottom: 1px solid var(--ws-rule); }
+  .ws-nav .ws-ledger-group-start { margin: 0; }
   .ws-nav li a { display: flex; padding: 14px 0; }
   .ws-menu-button { display: inline-flex; }
+}
+/* In one row the navigation is not a ledger: no rules, only the group gap. */
+@media (min-width: 901px) {
+  .ws-nav .ws-ledger > li { padding-block: 0; border-top: 0; }
 }
 @media (max-width: 720px) {
   .ws-header { column-gap: clamp(14px, 5vw, 24px); }
