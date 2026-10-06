@@ -145,7 +145,7 @@ def test_each_login_creates_its_own_session(client):
     assert client.get(ME, headers=first).status_code == client.get(ME, headers=second).status_code == 200
 
 
-def test_only_login_issues_and_only_logout_clears_the_cookie():
+def test_only_login_and_password_change_issue_and_only_logout_clears_the_cookie():
     """No other code path hands a session token to a browser or clears it."""
     callers = {"set_session_cookie": set(), "clear_session_cookie": set()}
     for path in (BACKEND / "app").rglob("*.py"):
@@ -155,7 +155,8 @@ def test_only_login_issues_and_only_logout_clears_the_cookie():
                 name = getattr(call.func, "id", getattr(call.func, "attr", None))
                 if name in callers:
                     callers[name].add((path.relative_to(BACKEND).as_posix(), function.name))
-    assert callers == {"set_session_cookie": {("app/api/routes/auth.py", "login")},
+    assert callers == {"set_session_cookie": {("app/api/routes/auth.py", "login"),
+                                              ("app/api/routes/auth.py", "change_password")},
                        "clear_session_cookie": {("app/api/routes/auth.py", "logout")}}
 
 

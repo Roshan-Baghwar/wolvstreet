@@ -39,7 +39,8 @@ from app.services.credentials.policy import (
 
 __all__ = [
     "PASSWORD_MAX_LENGTH", "PASSWORD_MIN_LENGTH", "PasswordRejected", "assess_new_password",
-    "default_breach_checker", "set_password", "stage_credential_upgrade", "verify_credential",
+    "default_breach_checker", "hash_new_password", "set_password", "stage_credential_upgrade",
+    "store_new_password", "verify_credential",
 ]
 
 
@@ -84,6 +85,20 @@ def set_password(user: UserAccount, password: str) -> None:
     """Store a new credential on ``user`` (staged, not committed). The caller
     must have run ``assess_new_password`` for any user-chosen password."""
     user.hashed_password = hash_password(password)
+
+
+def hash_new_password(password: str) -> str:
+    """The Argon2id credential for a new password, computed ahead of the
+    transaction that stores it, so no lock is held while hashing (D-39).
+    The caller must have run ``assess_new_password``; ``store_new_password``
+    stores the result."""
+    return hash_password(password)
+
+
+def store_new_password(user: UserAccount, new_hash: str) -> None:
+    """Store a credential from ``hash_new_password`` on ``user`` (staged,
+    not committed)."""
+    user.hashed_password = new_hash
 
 
 def verify_credential(password: str, stored_hash: Optional[str]) -> PasswordCheck:

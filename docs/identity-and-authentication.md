@@ -26,7 +26,7 @@ retired in the Phase 2 Task 10 clean-slate reset.
 | `legal_consent` (`LegalConsent`) | Append-only record of accepted legal document versions | `id` UUID PK, `user_id` → `useraccount.id` (no `ON DELETE`), `document_type` (`legaldocumenttype`: TERMS_OF_SERVICE, PRIVACY_POLICY), `document_version` (≤ 64, not blank), `accepted_at`; index (`user_id`, `document_type`, `accepted_at`) |
 | `email_verification_token` (`EmailVerificationToken`) | Single-use email-ownership secrets | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`, indexed), `token_hash` (hex SHA-256, unique), `created_at`, `expires_at` (`ck_email_verification_token_expiry`: after `created_at`), `consumed_at` (nullable) |
 | `auth_session` (`AuthSession`) | Server-managed browser sessions (Phase 03A, active since 03B; see *Server-side sessions*) | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`), `token_hash` (lowercase hex SHA-256, unique, `ck_auth_session_token_hash_sha256_hex`), `created_at`, `last_seen_at`, `absolute_expires_at`, `revoked_at` + `revoked_reason` (both NULL or both set; reason is a constrained VARCHAR); partial index on `user_id` where unrevoked; index on `absolute_expires_at` |
-| `login_throttle` (`LoginThrottle`) | Login abuse-control counters (Phase 03B, D-41) | `key_hash` PK (64 lowercase hex: HMAC-SHA256 of the throttle key, `ck_login_throttle_key_hash_hmac_hex`), `window_started_at` (indexed), `attempts` (≥ 1). No email address or IP is stored |
+| `login_throttle` (`LoginThrottle`) | Abuse-control counters: login (Phase 03B, D-41) and the current-password check of password change (Phase 03C) | `key_hash` PK (64 lowercase hex: HMAC-SHA256 of the throttle key, `ck_login_throttle_key_hash_hmac_hex`), `window_started_at` (indexed), `attempts` (≥ 1). No email address or IP is stored |
 
 ### Status
 
@@ -175,7 +175,8 @@ POST /api/v1/auth/verify-email  {token}                      → 200 {email_veri
 - **Email delivery** and a **resend-verification** flow. Until then an address
   squatted by an unverified registration cannot be reclaimed through the API.
   Resend and password reset are the intended remedy.
-- **Password reset**, **MFA**, **OAuth/social login**: not implemented.
+- **Password reset**, **MFA**, **OAuth/social login**: not implemented
+  (authenticated password change is, Phase 03C).
 - **Token purge job** for consumed/expired `email_verification_token` rows.
 - **Email change** does not exist. If added, it must withdraw outstanding
   tokens and re-verify the new address.
@@ -197,6 +198,9 @@ POST /api/v1/auth/login   {email, password} → 204 + Set-Cookie
                           401 generic · 403 email_verification_required · 403 request_origin_rejected · 429 login_throttled
 POST /api/v1/auth/logout  → 204, cookie cleared (idempotent; revokes the presented session, valid or not)
 GET  /api/v1/auth/me      → {id, email, full_name, status, roles}   (roles = ResolvedSession.roles) · 401
+POST /api/v1/auth/change-password  {current_password, new_password} → 204 + Set-Cookie (Phase 03C)
+                          401 no valid session / changed meanwhile · 403 current_password_incorrect
+                          422 request or password policy · 429 password_change_throttled
 ```
 
 - **Request origin (D-44):** `app/core/request_security.py` refuses, before
@@ -223,6 +227,16 @@ GET  /api/v1/auth/me      → {id, email, full_name, status, roles}   (roles = R
   `ResolvedSession`. Missing, malformed, unknown, revoked or expired sessions
   and inactive identities are `401 Authentication required.`; no 401 clears
   the cookie.
+- **Password change (Phase 03C, D-29):** see the
+  [Phase 03C record](WOLVSTREET_Layer1_Phase03C_Password_Change.md). The
+  current-password check is counted per identity and committed first
+  (`record_password_change_attempt`, the D-41 pattern; default 5 per window);
+  `prepare_password_change` verifies the current password and screens and
+  hashes the new one with nothing open; `apply_password_change` locks the
+  identity `FOR UPDATE`, re-checks it, stores the credential, revokes every
+  session (`PASSWORD_CHANGE`) and creates exactly one new one; the cookie is
+  set only after that commit. Identity state, roles, participation and email
+  verification are untouched.
 - Emails are matched case-insensitively (normalised to lower case).
 - Every response under `/auth/`, and every response to a request carrying the
   session cookie, is `Cache-Control: no-store`.
@@ -272,7 +286,8 @@ session layer of [the Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Ide
 - **Cookie** (`set_session_cookie` / `clear_session_cookie`):
   `__Host-wolvstreet_session`, `Secure`, `HttpOnly`, `SameSite=Strict`,
   `Path=/`, no `Domain`, `Max-Age` up to the absolute expiry; set only by
-  login, cleared only by logout, never refreshed on renewal.
+  login and password change, cleared only by logout, never refreshed on
+  renewal.
 
 Race behaviour is tested against PostgreSQL in
 `tests/test_postgres_auth_sessions.py` and `tests/test_postgres_auth_cutover.py`
@@ -292,9 +307,10 @@ password ─► canonical (NFKC) ─► local policy ─► breached-password ch
   same form.
 
 All password handling goes through `app/services/credentials/`
-(`assess_new_password`, `set_password`, `verify_credential`,
-`stage_credential_upgrade`). Registration and login use these, and future
-reset and password-change flows will; none touches hashes directly.
+(`assess_new_password`, `set_password`, `hash_new_password`,
+`store_new_password`, `verify_credential`, `stage_credential_upgrade`).
+Registration, login and password change use these, and the future reset flow
+will; none touches hashes directly.
 
 - **Policy** (`credentials/policy.py`, authoritative, local): 12–128
   characters of the canonical form (code points; never trimmed or truncated —

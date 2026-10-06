@@ -17,14 +17,23 @@ from sqlmodel import Session, select
 from app.core.passwords import hash_password
 from app.core.time import utc_now_naive
 from app.models import AccountStatus, EmailVerificationToken, IdentityRole, SessionRevocationReason, UserAccount, UserRole
-from app.services.auth_sessions import IssuedSession, create_session, lock_identity, revoke_all_sessions
+from app.services.auth_sessions import (
+    IssuedSession,
+    create_session,
+    lock_identity,
+    revoke_all_sessions,
+    revoke_session,
+)
 from app.services.credentials import (
     PasswordRejected,
     assess_new_password,
+    hash_new_password,
     set_password,
     stage_credential_upgrade,
+    store_new_password,
     verify_credential,
 )
+from app.services.credentials.breach import BreachedPasswordChecker
 
 
 _EMAIL = TypeAdapter(EmailStr)
@@ -214,6 +223,103 @@ def establish_session(session: Session, verified: VerifiedLogin, *, now: Optiona
     credential = stage_credential_upgrade(session, verified.user_id, verified_hash=verified.verified_hash,
                                           replacement_hash=verified.replacement_hash)
     return create_session(session, user_id=verified.user_id, verified_password_hash=credential, now=now)
+
+
+# --- Authenticated password change (D-10, D-29, D-36, D-39) ----------------------
+#
+#   prepare_password_change  read the identity, END the read transaction, then
+#                            verify the current password, screen the new one
+#                            (policy, breached passwords) and hash it -- with
+#                            no transaction or lock open
+#   apply_password_change    one short transaction on the serialization anchor:
+#                            lock the identity FOR UPDATE, re-check it, store
+#                            the credential, revoke EVERY session (the current
+#                            one included) and create exactly one new session;
+#                            caller commits
+#
+# The route counts the attempt first (record_password_change_attempt, committed
+# on its own, D-41) and sets the new session's cookie only after
+# apply_password_change's transaction has committed. Identity state, roles,
+# participation and email verification are never touched.
+
+
+class CurrentPasswordIncorrect(Exception):
+    """The current password presented with a password change is wrong."""
+
+
+class PasswordChangeRefused(Exception):
+    """The identity no longer permits the change: it is gone, not ACTIVE,
+    unverified, its credential or profile changed since the current password
+    was verified, or the session making the change has ended meanwhile.
+    Nothing is changed. Deliberately one error for every case."""
+
+
+@dataclass(frozen=True)
+class PreparedPasswordChange:
+    """A verified current password and a screened, hashed new one, as of the
+    read that preceded verification; ``apply_password_change`` re-checks it."""
+
+    user_id: uuid.UUID
+    email: str
+    full_name: str
+    verified_hash: str = field(repr=False)
+    new_hash: str = field(repr=False)
+
+
+def prepare_password_change(session: Session, user_id: uuid.UUID, current_password: str, new_password: str,
+                            *, breach_checker: Optional[BreachedPasswordChecker] = None) -> PreparedPasswordChange:
+    """Verify ``current_password`` and prepare ``new_password`` for the
+    identity ``user_id``. Raises ``CurrentPasswordIncorrect``,
+    ``PasswordRejected`` (policy, D-08/D-21) or ``PasswordChangeRefused``;
+    writes nothing.
+
+    As in ``verify_login``, the identity is read and the read transaction ended
+    *before* any Argon2id computation or breached-password lookup, so nothing
+    is open or locked meanwhile: call it with nothing uncommitted (the route has
+    already committed its throttle counter).
+    """
+    user = session.exec(
+        select(UserAccount).where(UserAccount.id == user_id).execution_options(populate_existing=True)
+    ).first()
+    snapshot = None if user is None else (user.hashed_password, user.status, user.email_verified_at,
+                                          user.email, user.full_name)
+    session.rollback()  # ends the read; nothing is staged
+    check = verify_credential(current_password, snapshot[0] if snapshot else None)
+    if snapshot is None or snapshot[1] != AccountStatus.ACTIVE or snapshot[2] is None:
+        raise PasswordChangeRefused()
+    if not check.valid:
+        raise CurrentPasswordIncorrect()
+    stored_hash, _, _, email, full_name = snapshot
+    assess_new_password(new_password, email=email, full_name=full_name, breach_checker=breach_checker)
+    return PreparedPasswordChange(user_id=user_id, email=email, full_name=full_name, verified_hash=stored_hash,
+                                  new_hash=hash_new_password(new_password))
+
+
+def apply_password_change(session: Session, prepared: PreparedPasswordChange, *, current_session_id: uuid.UUID,
+                          now: Optional[datetime] = None) -> IssuedSession:
+    """Stage the password change and the one session that survives it; the
+    caller commits at once and only then hands the token to the browser (D-29).
+
+    Locks the identity ``FOR UPDATE`` (D-36) and re-checks that it is still
+    ACTIVE and verified, with the credential that was verified and the email
+    and name the new password was screened against. Then revokes the session
+    making the change -- which must still be unrevoked, so a concurrent logout
+    or revocation wins -- and every other session (``PASSWORD_CHANGE``),
+    stores the new credential and creates exactly one new session. Raises
+    ``PasswordChangeRefused`` otherwise; the caller rolls back.
+    """
+    user = lock_identity(session, prepared.user_id)
+    if (user is None or user.status != AccountStatus.ACTIVE or user.email_verified_at is None
+            or not secrets.compare_digest(user.hashed_password.encode(), prepared.verified_hash.encode())
+            or (user.email, user.full_name) != (prepared.email, prepared.full_name)):
+        raise PasswordChangeRefused()
+    if not revoke_session(session, current_session_id, SessionRevocationReason.PASSWORD_CHANGE, now=now):
+        raise PasswordChangeRefused()
+    revoke_all_sessions(session, user.id, SessionRevocationReason.PASSWORD_CHANGE, now=now)
+    store_new_password(user, prepared.new_hash)
+    session.add(user)
+    session.flush()
+    return create_session(session, user_id=user.id, verified_password_hash=prepared.new_hash, now=now)
 
 
 # --- Public registration --------------------------------------------------------

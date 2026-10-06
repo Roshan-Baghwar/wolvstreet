@@ -24,10 +24,18 @@ window simply ends. Counters are named by an HMAC-SHA256 under
 ``LOGIN_THROTTLE_SECRET`` of a canonical key; the client IP comes from
 trusted-proxy handling (app/core/client_ip.py), IPv6 grouped by /64. Each
 counter is one atomic upsert. Cleanup is housekeeping only.
+
+Authenticated password change (Phase 03C) reuses the same counters table,
+secret, window and transaction boundary for its current-password check: one
+counter per identity (``record_password_change_attempt``), counted and
+committed before Argon2id and never under the identity lock. Only a holder of
+a valid session for the identity can count against it, and a window ends, so
+it cannot become a permanent lockout.
 """
 import hashlib
 import hmac
 import math
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional
@@ -72,6 +80,12 @@ def login_throttle_counters(settings: Settings, *, client_ip: str, identifier: s
     ]
 
 
+def password_change_throttle_key(settings: Settings, *, user_id: uuid.UUID) -> str:
+    """The per-identity current-password counter key (its own namespace,
+    distinct from every login key)."""
+    return throttle_key_digest(settings.LOGIN_THROTTLE_SECRET, "password-change", "identity", str(user_id))
+
+
 def _upsert(db: Session):
     return postgresql.insert if db.get_bind().dialect.name == "postgresql" else sqlite.insert
 
@@ -92,6 +106,10 @@ def _increment(db: Session, key_hash: str, *, now: datetime, window: timedelta) 
     return attempts, started
 
 
+def _refused(started: datetime, window: timedelta, now: datetime) -> ThrottleDecision:
+    return ThrottleDecision(allowed=False, retry_after_seconds=max(math.ceil((started + window - now).total_seconds()), 1))
+
+
 def record_login_attempt(db: Session, *, client_ip: str, identifier: str, now: Optional[datetime] = None,
                          settings: Optional[Settings] = None) -> ThrottleDecision:
     """Count this attempt and decide whether it may proceed to password
@@ -109,13 +127,26 @@ def record_login_attempt(db: Session, *, client_ip: str, identifier: str, now: O
     # attacker-controlled identifier row for this window.
     attempts, started = _increment(db, ip_key, now=now, window=window)
     if attempts > ip_limit:
-        retry_after = max(math.ceil((started + window - now).total_seconds()), 1)
-        return ThrottleDecision(allowed=False, retry_after_seconds=retry_after)
+        return _refused(started, window, now)
 
     attempts, started = _increment(db, identifier_key, now=now, window=window)
     if attempts > identifier_limit:
-        retry_after = max(math.ceil((started + window - now).total_seconds()), 1)
-        return ThrottleDecision(allowed=False, retry_after_seconds=retry_after)
+        return _refused(started, window, now)
+    return ThrottleDecision(allowed=True)
+
+
+def record_password_change_attempt(db: Session, *, user_id: uuid.UUID, now: Optional[datetime] = None,
+                                   settings: Optional[Settings] = None) -> ThrottleDecision:
+    """Count one current-password check for ``user_id`` and decide whether
+    it may proceed to verification. Like ``record_login_attempt``: stages the
+    counter, and the caller commits at once, in a transaction of its own,
+    whatever the decision. Successful attempts count too."""
+    settings = settings or get_settings()
+    now = now or utc_now_naive()
+    window = timedelta(seconds=settings.LOGIN_THROTTLE_WINDOW_SECONDS)
+    attempts, started = _increment(db, password_change_throttle_key(settings, user_id=user_id), now=now, window=window)
+    if attempts > settings.PASSWORD_CHANGE_THROTTLE_MAX_ATTEMPTS:
+        return _refused(started, window, now)
     return ThrottleDecision(allowed=True)
 
 

@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     LOGIN_THROTTLE_WINDOW_SECONDS: int = Field(default=15 * 60, gt=0, le=24 * 3600)
     LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IDENTIFIER: int = Field(default=10, gt=0)  # per client IP + identifier
     LOGIN_THROTTLE_MAX_ATTEMPTS_PER_IP: int = Field(default=100, gt=0)
+    # Current-password verification on authenticated password change (Phase
+    # 03C): counted per identity with the same secret, window and independent
+    # transaction as login (D-41), so a stolen session is not an unthrottled
+    # password oracle.
+    PASSWORD_CHANGE_THROTTLE_MAX_ATTEMPTS: int = Field(default=5, gt=0)
 
     # Breached-password screening of new passwords (architecture D-21): the
     # keyless Pwned Passwords k-anonymity range API, fail-open. "disabled"

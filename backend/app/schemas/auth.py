@@ -14,6 +14,17 @@ class LoginRequest(BaseModel):
     password: str = Field(max_length=1024)
 
 
+class PasswordChangeRequest(BaseModel):
+    """Authenticated password change. The current password is verified, not
+    policy-checked, so it is only bounded (as at sign-in); the new password is
+    judged by the credential policy in the identity service."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=1024)
+    new_password: str = Field(min_length=1, max_length=256)
+
+
 class RegistrationRequest(BaseModel):
     """Public self-registration. Unknown fields (e.g. ``roles``) are rejected,
     not ignored. The password policy is enforced by the identity service."""
