@@ -1,8 +1,8 @@
 # WOLVSTREET — Layer 1 Authentication & Identity Architecture
 
-> Status: **READY FOR IMPLEMENTATION** — Architecture Council review complete (decisions D-01 to D-22; session decisions D-29, D-35 to D-39; browser cutover decisions D-40 to D-46). Phase 03A session infrastructure (§7.5) activated by the Phase 03B browser authentication cutover (§7.6, [cutover record](WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md))
+> Status: **READY FOR IMPLEMENTATION** — Architecture Council review complete (decisions D-01 to D-22; session decisions D-29, D-35 to D-39; browser cutover decisions D-40 to D-46; transactional security email decisions D-47 to D-51). Phase 03A session infrastructure (§7.5) activated by the Phase 03B browser authentication cutover (§7.6, [cutover record](WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md))
 > Scope: Internal — Layer 1 only
-> Last Updated: 2026-10-02
+> Last Updated: 2026-10-06
 > Source of Truth: Yes — for the **target** Layer 1 authentication and identity architecture. Not for the current implementation, which [identity-and-authentication.md](identity-and-authentication.md) describes (§13.1)
 > Maturity: Target architecture. **Nothing in §3–§11 is implemented** unless §13.1 says so
 
@@ -39,7 +39,9 @@ separately scoped tasks, after this document is reviewed and merged.
 Numeric values that the Council locked (session lifetimes, pending-identity
 cleanup, reset-link expiry) are stated as LOCKED. Other numeric parameters
 (rate-limit thresholds, Argon2id costs, verification-link expiry) are
-implementation details.
+implementation details. *(Verification-link timing was later locked by D-49,
+§6.8; the verification resend budget remains operational configuration under
+D-50.)*
 
 ---
 
@@ -379,7 +381,8 @@ register (email, password, full name, Terms + Privacy acceptance)
 
 - Resend is controlled and rate-limited; expiry and error states are clear.
 - **IMPLEMENTATION DETAIL:** the exact verification-link expiry (the current
-  mechanism uses 24 hours, §13.1).
+  mechanism uses 24 hours, §13.1). *(Settled by D-49, §6.8: 30-minute token
+  lifetime, 60-second resend cooldown, 10-minute previous-token overlap.)*
 
 ### 6.3 Password policy and storage (LOCKED — D-08, D-21)
 
@@ -467,7 +470,100 @@ security/account notifications.
 - **Not an architecture decision:** the concrete vendor. Provider selection is
   an implementation, deployment and procurement decision.
 - **IMPLEMENTATION DETAIL:** the adapter, templates, send timing and
-  bounce/failure handling.
+  bounce/failure handling. *(Send timing and failure semantics refined by
+  D-51, §6.8.)*
+
+### 6.8 Transactional security email (LOCKED — D-47 to D-51)
+
+These decisions refine D-22 (§6.7) and the verification flow of D-07, D-17
+and D-18 (§5.2, §6.2). The abstraction, sender domain and token-secrecy
+requirements of §6.7 are unchanged.
+
+**Identity security subsystem (D-47).** Transactional security email is part
+of the identity security subsystem, not a general notification feature.
+Verification, password-reset and other security-sensitive emails belong to the
+identity/security architecture and follow its security, lifecycle,
+abuse-control and observability requirements (§11).
+
+**Verification token overlap (D-48).** Verification tokens use **bounded
+overlap** semantics. When a newer verification token is issued:
+
+- the newest token is preferred;
+- a recently issued previous token may remain valid for a bounded overlap
+  period, so that delayed email delivery does not trap a legitimate user;
+- the overlap is always bounded and never creates indefinite validity.
+
+The single-use, hashed and time-limited requirements of §6.2 still apply to
+every token, including one inside the overlap period.
+
+**Verification timing (D-49).** The initial Layer 1 v1 policy:
+
+| Parameter | Value |
+|---|---|
+| Verification token lifetime | 30 minutes |
+| Resend cooldown | 60 seconds |
+| Previous-token validity overlap | 10 minutes |
+
+The resend budget is not part of D-49; it is governed by D-50.
+
+**Resend abuse control (D-50).** Verification-email resends are protected by
+bounded, layered controls at both the pending-identity level and the
+client/network/infrastructure level. The controls must:
+
+- limit repeated verification-email generation for a pending identity with a
+  **rolling budget**;
+- retain the 60-second resend cooldown (D-49);
+- protect the endpoint against request, client and network abuse
+  independently of the identity-level email budget;
+- protect transactional email-provider capacity and sender/domain reputation;
+- apply temporary retry restrictions, never a permanent lock of the identity;
+- preserve anti-enumeration behaviour through generic external responses;
+- recover automatically as rate-limit windows expire;
+- remain compatible with the pending-identity cleanup policy (D-17, §5.2).
+
+**Not an architecture invariant:** the resend budget value. It is operational
+configuration. The starting point discussed by the Council — 5 successful
+verification-email sends per pending identity per rolling hour — is an initial
+operational setting, not a locked number.
+
+**Failure and delivery semantics (D-51).** Security-email delivery is
+asynchronous to identity-state transactions and uses a **durable
+PostgreSQL-backed outbox**.
+
+```text
+one database transaction:
+  identity state + security artifact (e.g. token hash) + email-delivery intent
+  → commit
+background worker:
+  outbox intent → provider abstraction (D-22) → sent | retry | failed
+```
+
+- Identity state, security artifacts and the corresponding email-delivery
+  intent are committed **atomically** in the same transaction. Once that
+  transaction commits, email-provider availability never rolls back or
+  invalidates the identity state.
+- Delivery is performed by a background worker, through the transactional
+  email provider abstraction of D-22.
+- The worker distinguishes failure classes:
+
+  | Class | Examples | Handling |
+  |---|---|---|
+  | Transient | Provider timeout, connection failure, provider 5xx, temporary provider throttling/rate limiting, similar temporary conditions | Retried with bounded backoff |
+  | Permanent | Invalid recipient, invalid provider configuration, permanent provider rejection, similar non-recoverable conditions | Not retried indefinitely |
+
+- Internal delivery semantics are **at-least-once**, not exactly-once. Where
+  the selected provider supports idempotency, the provider abstraction may use
+  it to reduce duplicate delivery. Exactly-once delivery of external email is
+  never claimed.
+- Provider-specific errors and details are internal observability information
+  and are never exposed through normal API responses.
+- **Not required for Layer 1 v1:** Kafka, RabbitMQ, Redis Streams or any other
+  distributed messaging platform; multi-provider active/active delivery;
+  automatic multi-provider failover. A PostgreSQL-backed outbox plus a
+  deliberately simple worker is the intended v1 direction.
+- **IMPLEMENTATION DETAIL:** outbox schema, worker scheduling, backoff
+  parameters, retry limits, and the provider-error-to-class mapping, within
+  the rules above.
 
 ---
 
@@ -764,7 +860,9 @@ review, provided §11.1 holds.
 - Generic RBAC or permission engine; environment-specific roles.
 - Device/session management UI; risk engine; CAPTCHA before evidence of abuse.
 - Broader re-authentication policy for sensitive operations.
-- Redis; outbox or event bus.
+- Redis; outbox or event bus. *(A PostgreSQL-backed outbox for transactional
+  security email is adopted by D-51, §6.8; Redis and distributed event buses
+  remain deferred.)*
 - External or mobile API authentication; refresh tokens; `api.wolvstreet.com`.
 - Layers 2, 3 and 4 authentication.
 - Detailed Academy/Lab/Floor/Mind participation or membership schemas.
@@ -778,10 +876,13 @@ expose a genuine architectural conflict:
 - exact session table columns and token column naming;
 - exact Argon2id parameters, after host benchmarking;
 - exact rate-limit implementation and thresholds;
-- exact transactional email adapter, templates and failure handling;
+- exact transactional email adapter, templates and failure handling (failure
+  semantics within D-51; outbox schema, backoff and retry limits remain
+  implementation detail);
 - exact return-intent format and intent-state storage;
 - exact mechanism for restarting a pending registration (within D-17);
-- exact verification-link expiry;
+- exact verification-link expiry *(settled by D-49)*;
+- exact verification resend budget (operational configuration within D-50);
 - exact migration mechanics (forward migration only; §13.2);
 - exact frontend build and deployment configuration;
 - exact error wording;
@@ -886,8 +987,8 @@ Academy participation owned by Academy's own participant record.
 
 Numbering is this document's own. D-01 to D-12 preserve the conceptual order
 of the initial architecture discussion. D-13 to D-22 were finalised by the
-Architecture Council after the Completion Audit. All entries were recorded on
-2026-10-02. Earlier entries are not rewritten; where a later decision refines
+Architecture Council after the Completion Audit. D-01 to D-46 were recorded on
+2026-10-02; D-47 to D-51 on 2026-10-06. Earlier entries are not rewritten; where a later decision refines
 one, the later entry says so.
 
 | # | Decision | Section | Refines / relates to |
@@ -927,6 +1028,11 @@ one, the later entry says so.
 | D-44 | Origin + Fetch Metadata boundary: unsafe methods require an `Origin` exactly equal to `APP_ORIGIN` (never `null`); `Sec-Fetch-Site` `same-origin` allowed, `same-site`/`cross-site` refused for the app API, `none` only for safe navigation-style requests; applies to unauthenticated state-changing endpoints (login CSRF); JSON is not the defence; no synchronizer token in v1; enforced before body validation | §7.6 | Settles §11.1 item 5; supersedes §11.2 CSRF guidance |
 | D-45 | Pending identity login: correct password on `PENDING_VERIFICATION` → `403 email_verification_required` and no session; unknown, invalid, suspended and deactivated keep the generic failure | §7.6 | Refines D-17 |
 | D-46 | Public/application navigation separation: `www` and `app` are freely navigable; navigation is not authentication; the boundary is authenticated API access | §7.6 | Relates to D-02, D-18 |
+| D-47 | Transactional email as identity security: verification, password-reset and other security-sensitive emails are part of the identity security subsystem, not a general notification feature, and follow its security, lifecycle, abuse-control and observability requirements | §6.8 | Refines D-22 |
+| D-48 | Verification token bounded overlap: the newest token is preferred; a recently issued previous token may stay valid for a bounded overlap period so delayed delivery does not trap a legitimate user; overlap is always bounded, never indefinite; timing set by D-49 | §6.8 | Refines D-07, D-17 |
+| D-49 | Verification token timing (initial Layer 1 v1 policy): token lifetime 30 minutes; resend cooldown 60 seconds; previous-token overlap 10 minutes; resend budget governed separately by D-50 | §6.2, §6.8 | Refines D-07, D-48 |
+| D-50 | Verification resend abuse control: bounded, layered controls at pending-identity and client/network/infrastructure levels; rolling per-identity budget; 60-second cooldown retained; endpoint protection independent of the identity budget; protects provider capacity and sender/domain reputation; temporary restrictions, no permanent lock; generic responses; automatic recovery as windows expire; compatible with pending-identity cleanup; the budget value is operational configuration, not an architectural invariant | §6.8 | Refines D-17, §11.1 item 8 |
+| D-51 | Transactional email failure and delivery semantics: asynchronous delivery via a durable PostgreSQL-backed outbox; identity state, security artifacts and delivery intent committed atomically; provider availability never rolls back committed identity state; background worker retries transient failures with bounded backoff and does not retry permanent failures indefinitely; at-least-once, never claimed exactly-once (provider idempotency may be used); provider details internal only; uses the D-22 abstraction; no Kafka, RabbitMQ, Redis Streams, other distributed messaging, or multi-provider active/active or failover in v1 | §6.8 | Refines D-22; relates to §12.1 |
 
 ### 14.1 Revision log
 
@@ -936,10 +1042,12 @@ one, the later entry says so.
 | 2 | 2026-10-02 | Architecture Council review of the Completion Audit: D-13 to D-22 appended; document restructured into §1–§14; earlier open questions marked resolved or deferred (§12.3); conflicts C-13 to C-21 added and C-03, C-07 to C-09, C-12 given a direction; the "Section" column of D-01 to D-12 updated to the new section numbers (decision text unchanged); legacy-flavoured "enrollment lifecycle" wording removed |
 | 3 | 2026-10-02 | Phase 03A (server-side sessions, inert): Architecture Council session decisions D-29 and D-35 to D-39 recorded with the Council's numbering; §6.6, §7.3 and §11.1 item 11 follow D-29; §7.5 records the session implementation; §13.1 updated. Council numbers D-23 to D-28 and D-30 to D-34 are not recorded in this document |
 | 4 | 2026-10-02 | Phase 03B (browser authentication cutover): Architecture Council decisions D-40 to D-46 recorded; §7.6 added, with the canonical record in [WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md](WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md); §7.5 marked activated; §11.2 CSRF guidance annotated as settled by D-44; §13.1 rows for authentication, lifetime, logout, hashing, rate limiting, browser API and CORS updated; C-04, C-13, C-14, C-15 and C-18 resolved |
+| 5 | 2026-10-06 | Architecture Council transactional security email decisions D-47 to D-51 recorded (documentation only; nothing implemented); §6.8 added; §6.2, §6.7, "How to read", §12.1 and §12.2 annotated where D-49 and D-51 settle earlier implementation-detail or deferred items; D-01 to D-46 unchanged |
 
 ### 14.2 Changing this document
 
 - A new decision is added as the next `D-nn` row and in the relevant section.
+  This is a living record; the next decision number is **D-52**.
 - A change to a locked decision adds a new row that names the decision it
   refines or supersedes. Earlier rows are not rewritten.
 - An implementation detail (§12.2) that turns out to expose an architectural
