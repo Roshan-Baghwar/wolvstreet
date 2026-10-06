@@ -29,7 +29,15 @@ from app.services.credentials.policy import (
     is_contextual_password,
     validate_password_policy,
 )
-from app.services.identity import EmailVerificationRequired, LoginRefused, establish_session, register_account, verify_login
+from app.services.identity import (
+    EmailVerificationRequired,
+    LoginRefused,
+    RegistrationOutcome,
+    apply_registration,
+    establish_session,
+    prepare_registration,
+    verify_login,
+)
 from tests.auth_helpers import app_client, login
 
 GOOD = "tulip orbit canyon lantern"
@@ -289,14 +297,21 @@ def test_breach_check_is_configurable(monkeypatch):
 
 
 def test_registration_rejects_breached_and_survives_provider_outage(db, monkeypatch):
+    settings = credentials.get_settings()
+
+    def register_account(**fields):
+        return prepare_registration(accepted_terms_of_service_version=settings.TERMS_OF_SERVICE_VERSION,
+                                    accepted_privacy_policy_version=settings.PRIVACY_POLICY_VERSION, **fields)
+
     monkeypatch.setattr(credentials, "default_breach_checker", lambda: RangeLookupChecker(RecordingFetcher(breached=(GOOD,))))
     from app.services.identity import RegistrationError
     with pytest.raises(RegistrationError, match="data breach"):
-        register_account(db, email=EMAIL, password=GOOD, full_name=NAME)
+        register_account(email=EMAIL, password=GOOD, full_name=NAME)
     monkeypatch.setattr(credentials, "default_breach_checker", lambda: RangeLookupChecker(RecordingFetcher(fail=True)))
-    assert register_account(db, email=EMAIL, password=GOOD, full_name=NAME).user is not None
+    assert apply_registration(db, register_account(email=EMAIL, password=GOOD, full_name=NAME)) == \
+        RegistrationOutcome.CREATED
     with pytest.raises(RegistrationError, match="your name"):
-        register_account(db, email="other@example.com", password="AshaRao2026!!", full_name=NAME)
+        register_account(email="other@example.com", password="AshaRao2026!!", full_name=NAME)
 
 
 # --- Argon2id hashing -----------------------------------------------------------

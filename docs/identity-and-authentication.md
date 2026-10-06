@@ -1,7 +1,8 @@
 # Identity and Authentication
 
 Implementation-state note for Layer 1 identity and authentication (first
-written for Phase 2 Task 02; reconciled 2026-10-06, `dev` after PR #82). It
+written for Phase 2 Task 02; reconciled 2026-10-06, `dev` after PR #82;
+updated 2026-10-07 for slice 1 of the V2 pending-registration lifecycle). It
 describes **what the code does today**. The target architecture is the
 [Layer 1 Authentication & Identity Architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md),
 whose locked decisions D-01 to D-53 win wherever this note differs; its §13.1
@@ -12,9 +13,8 @@ maps current vs target. Product intent lives in
 
 | Label | Scope | Sections below |
 |---|---|---|
-| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections | *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives* |
-| **CURRENT PRE-D-53 IMPLEMENTATION** | Registration and email verification. Works, but does **not** implement the locked target lifecycle | *Email verification*, *Current registration and verification* |
-| **ARCHITECTURE / TARGET** | The pending-identity lifecycle constrained by D-06, D-17, D-20 and D-47 to D-53 (credential-proven activation, restart, resend, outbox-backed security email, cleanup) — the next implementation seam | *Target registration and verification lifecycle* |
+| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture, registration restart, the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification and its throttle | *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification* |
+| **ARCHITECTURE / TARGET** | The rest of the pending-identity lifecycle (D-17, D-47 to D-53): the security-email worker and provider with send-time token generation, resend with its cooldown and budget (also applied to restart), registration request throttling, pending cleanup | *Remaining target lifecycle* |
 | **DEFERRED / OPEN** | Password recovery (separate, later), MFA, passkeys, social login, email change and others | *Deferred and separate* |
 | **LEGACY / RETIRED** | JWT, bearer tokens, `/auth/token`, CORS, bcrypt, `ACTIVE`/`DISABLED`, the `MEMBER` role, ACTIVE-unverified self-registration | Mentioned only where they explain a migration |
 
@@ -39,7 +39,8 @@ Task 10 clean-slate reset.
 | `useraccount` (`UserAccount`) | The single WOLVSTREET identity and its v1 profile | Identity: `id` UUID PK, `email` (unique, stored lower-case, `ck_useraccount_email_lowercase`), `hashed_password` (Argon2id PHC string, the only scheme — see *Password credentials*), `status` (`accountstatus`: PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED), `email_verified_at` (nullable; NULL = unverified; `ck_useraccount_status_email_verification`), `created_at`, `updated_at`. Profile: `full_name` |
 | `userrole` (`UserRole`) | Global operator roles held by a user | PK (`user_id` → `useraccount.id`, `role` `identityrole`: STAFF, MENTOR, ADMIN), `created_at` |
 | `legal_consent` (`LegalConsent`) | Append-only record of accepted legal document versions | `id` UUID PK, `user_id` → `useraccount.id` (no `ON DELETE`), `document_type` (`legaldocumenttype`: TERMS_OF_SERVICE, PRIVACY_POLICY), `document_version` (≤ 64, not blank), `accepted_at`; index (`user_id`, `document_type`, `accepted_at`) |
-| `email_verification_token` (`EmailVerificationToken`) | Single-use email-ownership secrets | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`, indexed), `token_hash` (hex SHA-256, unique), `created_at`, `expires_at` (`ck_email_verification_token_expiry`: after `created_at`), `consumed_at` (nullable) |
+| `security_email_intent` (`SecurityEmailIntent`) | Durable security-email outbox: one row per committed decision to send a security email (D-51, D-52) | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`), `purpose` (constrained VARCHAR: `EMAIL_VERIFICATION`), `state` (constrained VARCHAR: `PENDING`, `SENT`, `FAILED`, `CANCELLED`), `created_at`, `send_deadline` (after `created_at`), `attempt_count` (≥ 0), `next_attempt_at` (set exactly while `PENDING`), `finished_at` (set exactly when terminal, not before `created_at`), `failure_class` (`PERMANENT`/`RETRIES_EXHAUSTED`, set exactly when `FAILED`); partial unique index `uq_security_email_intent_unsent` on (`user_id`, `purpose`) where `PENDING`; index (`user_id`, `purpose`, `created_at`). No token, URL, body, recipient or credential column |
+| `email_verification_token` (`EmailVerificationToken`) | Single-use email-ownership secrets, generated at send time | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`, indexed), `intent_id` → `security_email_intent.id` (`ON DELETE CASCADE`, indexed; the issuance, D-52.3), `token_hash` (hex SHA-256, unique), `created_at`, `expires_at` (`ck_email_verification_token_expiry`: after `created_at`), `consumed_at` (nullable) |
 | `auth_session` (`AuthSession`) | Server-managed browser sessions (Phase 03A, active since 03B; see *Server-side sessions*) | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`), `token_hash` (lowercase hex SHA-256, unique, `ck_auth_session_token_hash_sha256_hex`), `created_at`, `last_seen_at`, `absolute_expires_at`, `revoked_at` + `revoked_reason` (both NULL or both set; reason is a constrained VARCHAR); partial index on `user_id` where unrevoked; index on `absolute_expires_at` |
 | `login_throttle` (`LoginThrottle`) | Abuse-control counters: login (Phase 03B, D-41) and the current-password check of password change (Phase 03C) | `key_hash` PK (64 lowercase hex: HMAC-SHA256 of the throttle key, `ck_login_throttle_key_hash_hmac_hex`), `window_started_at` (indexed), `attempts` (≥ 1). No email address or IP is stored |
 
@@ -60,12 +61,7 @@ revoke every session in the same transaction; `restore_identity`
 (SUSPENDED → ACTIVE) revives no session. Other transitions raise
 `IdentityTransitionError`.
 
-### Email verification (CURRENT PRE-D-53 IMPLEMENTATION)
-
-The verification *state* below (`email_verified_at`, its CHECK and the
-lifecycle link) is the target model. The *token flow* is the current pre-D-53
-mechanism, not the target: see *Target registration and verification
-lifecycle*.
+### Email verification (IMPLEMENTED V2 — credential-bound, D-53)
 
 `email_verified_at` records when the address was proven, and the lifecycle
 state follows it: `ck_useraccount_status_email_verification` keeps a
@@ -79,26 +75,39 @@ verified.
 - Self-registered identities start PENDING_VERIFICATION. Identities
   provisioned by an operator (`create_user`, `create_admin`) are vouched for
   by that operator and start verified and ACTIVE
-  (`create_user(..., email_verified=False)` opts out).
+  (`create_user(..., email_verified=False)` stages a bare pending identity for
+  fixtures; public registration goes through `apply_registration`).
   Revision `3ae223a8368d` marked every pre-existing account verified as of its
   `created_at`, since none could have self-registered.
-- Tokens (`issue_email_verification_token`) are `secrets.token_urlsafe(32)`
-  (256 bits). Only the SHA-256 digest is stored; with that much entropy an
-  unsalted digest cannot be reversed. They expire after
-  `EMAIL_VERIFICATION_TTL` (24 hours). Issuing a new token deletes the
-  account's unconsumed ones, so only the newest works.
-- `verify_email` consumes the token (`consumed_at`) under a lock on the token
-  row only (not the `UserAccount` anchor) and sets `email_verified_at`. The
-  token alone identifies the account **and activates it: no credential proof
-  is required** (pre-D-53; architecture C-22). Other outstanding tokens are
-  not invalidated on success. Unknown,
-  expired and consumed tokens all raise the same `EmailVerificationFailed` and
-  write nothing. Verification moves a PENDING_VERIFICATION identity to
-  ACTIVE and leaves any other state unchanged; it grants no role, creates no
-  session and creates no product record.
-- Retention: token rows are disposable. They go with their account, and
-  consumed or expired rows may be purged (no purge job exists yet). The
-  durable record is `email_verified_at`.
+- **Tokens are not generated by registration** (D-52.1). Registration commits
+  a verification-email *intent*; the security-email worker (not built yet)
+  will generate each token at send time — `secrets.token_urlsafe(32)`, only
+  the SHA-256 digest stored, linked to its intent (`intent_id`, one issuance
+  per intent, D-52.3), 30-minute lifetime (D-49). Until the worker exists, no
+  production code path creates tokens; tests stand in for it with
+  `tests/identity_helpers.py::issue_verification_token`.
+- **Two proofs (D-53).** Activation needs a valid, unconsumed, unexpired token
+  **and** the identity's current candidate password. `prepare_email_verification`
+  reads the token and identity, ends the read transaction and runs Argon2id
+  with nothing open (also for unknown tokens, so every failure costs the
+  same). `apply_email_verification` then locks the `UserAccount` row `FOR
+  UPDATE` (the D-36 anchor) **before** the token row, re-checks that the
+  identity is still PENDING_VERIFICATION with the very hash that was verified,
+  locks and re-checks the token, consumes it, sets `email_verified_at` and
+  ACTIVE, deletes the identity's other unconsumed tokens and cancels its
+  unsent verification intents (D-52.2) — one transaction. Every failure
+  (unknown, expired, consumed or superseded token; wrong or superseded
+  password; identity not pending) is the same `EmailVerificationFailed` and
+  writes nothing. A SUSPENDED or DEACTIVATED identity is never changed.
+  Verification grants no role, creates **no session** (D-18) and no product
+  record; the user signs in through normal login.
+- **Throttle.** Each attempt is counted per client IP
+  (`record_email_verification_attempt`, `EMAIL_VERIFICATION_THROTTLE_MAX_ATTEMPTS_PER_IP`,
+  default 20 per `LOGIN_THROTTLE_WINDOW_SECONDS`) in its own committed
+  transaction before any verification, reusing the D-41 counter table.
+- Retention: token rows are disposable. They go with their identity or
+  intent, and consumed or expired rows may be purged (no purge job exists
+  yet). The durable record is `email_verified_at`.
 
 ### Roles
 
@@ -143,11 +152,7 @@ or provisioned by `python -m app.scripts.create_admin` (ADMIN) or
 `app/services/identity.py` (`create_user`, `grant_role`, `revoke_role`). ADMIN,
 STAFF and MENTOR are never obtainable through the API.
 
-## Current registration and verification (CURRENT PRE-D-53 IMPLEMENTATION)
-
-> Everything in this section describes the code as it is. It is **not** the
-> target lifecycle and must not be extended as if it were. The target is in
-> *Target registration and verification lifecycle* below.
+## Registration and verification (IMPLEMENTED V2 — pending-lifecycle slice 1)
 
 WOLVSTREET provides system-wide identity acquisition for authenticated product
 workflows. `POST /auth/register` is an identity-domain **capability**: the
@@ -164,79 +169,92 @@ prompted it. Registration creates a `UserAccount` and nothing else: Academy
 participation still starts with the first Academy registration, and Lab
 membership with Lab admission. This resolves Academy OQ-1 at the
 architectural/identity level (option (a): identity-domain self-registration).
-Self-service launch still depends on the target lifecycle below (the V2
-Pending Identity Lifecycle) and on the legal pages (architecture C-21).
+Self-service launch still depends on the remaining target lifecycle below
+(email delivery above all) and on the legal pages (architecture C-21).
 
 ```
-POST /api/v1/auth/register      {email, password, full_name} → 202 {verification_required: true, detail}
-POST /api/v1/auth/verify-email  {token}                      → 200 {email_verified: true}
-                                                               400 Invalid or expired verification token
+POST /api/v1/auth/register      {email, password, full_name,
+                                 accepted_terms_of_service_version,
+                                 accepted_privacy_policy_version}   → 202 {verification_required: true, detail}
+POST /api/v1/auth/verify-email  {token, password}                    → 200 {email_verified: true}
+                                                                       400 one generic failure
+                                                                       429 email_verification_throttled
 ```
 
-- `register_account` (`app/services/identity.py`) creates a
-  PENDING_VERIFICATION identity holding no role and stages one verification
-  token. It does not yet record Terms/Privacy acceptance: `legal_consent`
-  exists, but capturing consent at registration is a later phase. Unknown request fields (`roles`, `status`, …) are
-  rejected with 422, not ignored.
-- **Credential:** the submitted password is screened and stored as the
-  Argon2id hash on the pending identity at registration. A pending identity
-  cannot sign in (D-45) and cannot use password change (no session).
-- **No account enumeration:** an address that already has an account gets the
-  same 202 body after the same password-hashing cost. The existing account is not
-  modified and no token is issued — **including a `PENDING_VERIFICATION`
-  account: registration restart is not implemented** (architecture C-09). A
-  registration that loses a race to the unique email index gets the same
-  answer.
-- The response carries no token, identifier or role, and does not suggest the
-  account can sign in. Input errors are 422 and describe only the input.
-- **Password policy:** see *Password credentials* below. It applies to
-  self-registration and to `create_admin` alike. `full_name` is 1–200
-  characters after trimming.
-- **No email is sent.** The token is generated **synchronously** inside the
-  registration transaction, and `register_account` returns its plaintext in
-  `Registration.verification_token`. The route discards it. It is never
-  returned, logged or stored in plaintext. Tests and operators obtain tokens
-  through the service (`register_account` /
-  `issue_email_verification_token`), never through the public API. (The code
-  comments call this the hand-off point for future delivery; under D-52.1 the
-  target instead generates tokens at asynchronous send time — C-22.)
-- **No throttling** of registration or verification exists yet.
+- **Two steps, D-39 pattern.** `prepare_registration` validates and normalises
+  the request, checks the consent versions, screens the candidate password
+  (policy, breached passwords) and hashes it with Argon2id — no database
+  access. `apply_registration` then runs one short transaction: it reads the
+  identity for the address `FOR UPDATE` (the D-36 anchor) and
+  - **no identity** → creates a PENDING_VERIFICATION identity holding the
+    candidate hash, no role;
+  - **PENDING_VERIFICATION** → **registration restart** (D-53): replaces the
+    candidate credential (`hashed_password`) and `full_name`, deletes the
+    identity's unconsumed verification tokens and cancels its unsent
+    verification intents (D-52.2); `created_at` — the start of the 7-day
+    pending lifetime, `pending_cleanup_deadline` — is **not** changed;
+  - **any other state** → changes nothing (not a restart).
 
+  The first two also append two `legal_consent` rows (D-20) and commit one new
+  `PENDING` verification-email intent, in the same transaction. The candidate
+  credential, consent, token invalidation and intent therefore commit or roll
+  back together; there is never an identity change without its intent.
+- **Legal consent (D-20, C-10).** The request must carry the currently
+  published versions (`TERMS_OF_SERVICE_VERSION`, `PRIVACY_POLICY_VERSION`
+  settings); a mismatch is 422. While either setting is empty (the default:
+  no legal page is published yet, C-21) no registration is accepted. Every
+  accepted registration, including a restart, records its acceptance.
+- **No account enumeration:** new, restarted and unchanged registrations get
+  the same 202 body after the same screening and hashing cost. A registration
+  that loses the insert race to the unique email index is rolled back and
+  applied once more, which finds the winner's identity (so it becomes a
+  restart); a second integrity failure is a server error with nothing changed.
+- **No token, no email, no session.** Registration generates no token (D-52.1)
+  and sends nothing synchronously; the intent is the hand-off to the future
+  worker. The response carries no token, identifier or role. Input errors are
+  422 and describe only the input. Unknown request fields (`roles`, `status`,
+  …) are rejected, not ignored.
+- **Password policy:** see *Password credentials* below. It applies to every
+  candidate credential, restarts included, and to `create_admin`. `full_name`
+  is 1–200 characters after trimming.
+- **Intent rows** (`app/services/security_email.py`): `create_intent` stages a
+  `PENDING` intent with `send_deadline = created_at +
+  SECURITY_EMAIL_SEND_DEADLINE_SECONDS` (default 1 hour, operational) and
+  `next_attempt_at = created_at`; `cancel_unsent_intents` moves `PENDING` rows
+  to `CANCELLED` (rows are kept: the future D-50 budget counts committed
+  intents, D-52.5). Timestamps are taken after the identity lock is acquired,
+  and `finished_at` is clamped to never precede `created_at`.
+- **Not yet:** restart is not subject to the D-49 cooldown or the D-50/D-52.5
+  budget, and registration has no request-level throttle (*Remaining target
+  lifecycle*).
 - Academy's admin "register a user on their behalf" checks `is_active`
   (`app/services/academy_participants.py`). Unverified registrants are
   PENDING_VERIFICATION, not ACTIVE, so they are refused (architecture C-12).
 
-## Target registration and verification lifecycle (ARCHITECTURE / TARGET — not implemented)
+## Remaining target lifecycle (ARCHITECTURE / TARGET — not implemented)
 
 The target is defined by the
 [Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md),
-not here: D-06 (registration fields), D-17 (pending ownership, 7-day
-cleanup), D-20 (legal consent) and D-47 to D-53 (security email, verification
-timing and overlap, resend abuse control, outbox delivery, intent and token
-custody, pending credential binding), in §5.2, §6.1, §6.2 and §6.8–§6.10.
-D-53 is the latest locked clarification. In outline, what the current code
-lacks:
+not here (§5.2, §6.1, §6.2, §6.8–§6.10). What the code still lacks:
 
-- **Credential-proven activation (D-53):** activation needs a valid
-  verification token **and** proof of the pending identity's current
-  candidate credential; a token alone never activates. No session is created
-  (D-18).
-- **Registration restart (D-17, D-53):** an accepted restart of a pending
-  registration atomically replaces the candidate credential, invalidates
-  earlier verification proofs and commits a new verification intent, subject
-  to the abuse controls; it does not extend the 7-day pending lifetime.
-  Resend is distinct from restart.
-- **Security email (D-47 to D-52):** verification email through a durable
-  PostgreSQL-backed outbox and worker, tokens generated at send time with only
-  hashes stored, 30-minute token lifetime, 60-second resend cooldown, bounded
-  overlap, rolling resend budget.
-- **Pending cleanup** after 7 days (D-17), consent capture at registration
-  (D-20), and registration/verification throttling (§11.1, D-50).
+- **Security-email worker and provider (D-22, D-51, D-52):** process `PENDING`
+  intents, re-check validity under the identity lock at send time (D-52.2),
+  generate tokens and store their digests before the plaintext leaves the
+  process (D-52.1, D-52.3), retry with bounded backoff, record `SENT`/`FAILED`.
+  Until it exists no verification email is sent, so self-registered users
+  cannot complete verification.
+- **Resend (D-48 to D-50, D-52.5, D-53):** resend endpoint, 60-second cooldown,
+  rolling per-identity budget counted in committed intents, bounded token
+  overlap between issuances; the cooldown and budget must also gate
+  registration restarts (D-53). Resend never changes the candidate credential.
+- **Registration request throttling** (§11.1, D-50) and **pending cleanup**
+  after 7 days (D-17; `pending_cleanup_deadline`). Cleanup must also settle how
+  a pending identity's `legal_consent` rows are handled, since they do not
+  cascade (retention is deferred).
+- **Frontend** verification and registration screens.
 
-Exact API schemas, database schema, lock ordering, email provider, templates,
-worker implementation and throttle numbers are implementation detail unless a
-decision constrains them. This is the next implementation seam (the **V2
-Pending Identity Lifecycle**; see
+Exact provider, templates, worker scheduling, backoff and throttle numbers are
+implementation detail unless a decision constrains them (see
 [WOLVSTREET_Phase2_Engineering_State.md](WOLVSTREET_Phase2_Engineering_State.md) §7.2).
 
 ## Deferred and separate

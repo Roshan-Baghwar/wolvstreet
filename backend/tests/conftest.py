@@ -20,4 +20,6 @@ os.environ.update({
     'TRUSTED_HOSTS': '',
     'TRUSTED_PROXIES': '',
     'BREACHED_PASSWORD_CHECK': 'disabled',
+    'TERMS_OF_SERVICE_VERSION': 'terms-test-1',
+    'PRIVACY_POLICY_VERSION': 'privacy-test-1',
 })

@@ -26,28 +26,39 @@ class PasswordChangeRequest(BaseModel):
 
 
 class RegistrationRequest(BaseModel):
-    """Public self-registration. Unknown fields (e.g. ``roles``) are rejected,
-    not ignored. The password policy is enforced by the identity service."""
+    """Public self-registration (D-06, D-20). Unknown fields (e.g. ``roles``)
+    are rejected, not ignored. The password policy and the accepted Terms of
+    Service and Privacy Policy versions -- which must be the currently
+    published ones -- are checked by the identity service."""
 
     model_config = ConfigDict(extra="forbid")
 
     email: EmailStr
     password: str = Field(max_length=256)
     full_name: str = Field(min_length=1, max_length=200)
+    accepted_terms_of_service_version: str = Field(min_length=1, max_length=64)
+    accepted_privacy_policy_version: str = Field(min_length=1, max_length=64)
 
 
 class RegistrationAcceptedResponse(BaseModel):
-    """Identical for new and already-registered addresses, and carries no
-    token, identifier or role: the account cannot sign in until verified."""
+    """Identical for a new address, a restarted pending registration and an
+    address whose identity is left unchanged, and carries no token,
+    identifier or role: the identity cannot sign in until verified."""
 
     verification_required: Literal[True] = True
     detail: str = "Registration received. Verify your email address before signing in."
 
 
 class EmailVerificationRequest(BaseModel):
+    """Two proofs (D-53): the token from the verification link, and the
+    password most recently registered for the address -- the pending
+    identity's current candidate credential. The password is verified, not
+    policy-checked, so it is only bounded (as at sign-in)."""
+
     model_config = ConfigDict(extra="forbid")
 
     token: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=1, max_length=1024)
 
 
 class EmailVerificationResponse(BaseModel):

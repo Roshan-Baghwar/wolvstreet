@@ -121,8 +121,10 @@ def test_request_refusal_matrix(case, method):
 
 UNAUTHENTICATED_WRITES = [
     (LOGIN, {"email": "person@example.com", "password": PASSWORD}),
-    ("/api/v1/auth/register", {"email": "new@example.com", "password": "tulip orbit canyon lantern", "full_name": "N"}),
-    ("/api/v1/auth/verify-email", {"token": "x"}),
+    ("/api/v1/auth/register", {"email": "new@example.com", "password": "tulip orbit canyon lantern", "full_name": "N",
+                               "accepted_terms_of_service_version": "terms-test-1",
+                               "accepted_privacy_policy_version": "privacy-test-1"}),
+    ("/api/v1/auth/verify-email", {"token": "x", "password": "tulip orbit canyon lantern"}),
     (LOGOUT, None),
 ]
 REFUSED = [case for case, (_, _, unsafe_allowed, _) in MATRIX.items() if not unsafe_allowed]

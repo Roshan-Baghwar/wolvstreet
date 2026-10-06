@@ -148,7 +148,8 @@ IDENTITY_LAYER = ("app/core/deps.py", "app/services/identity.py", "app/models/id
                   "app/api/routes/auth.py", "app/core/passwords.py", "app/services/credentials/__init__.py",
                   "app/services/credentials/policy.py", "app/services/credentials/breach.py",
                   "app/services/auth_sessions.py", "app/core/session_cookie.py", "app/core/request_security.py",
-                  "app/core/client_ip.py", "app/services/login_throttle.py")
+                  "app/core/client_ip.py", "app/services/login_throttle.py",
+                  "app/services/security_email.py")  # D-47: security email is part of the identity layer
 
 # The only application modules the identity/platform-authorisation layer may
 # depend on. Product domains are layered on top of it, never underneath.
@@ -158,6 +159,7 @@ IDENTITY_LAYER_DEPENDENCIES = {
     "app.models", "app.models.enums", "app.models.identity",
     "app.schemas.auth", "app.services.identity", "app.services.auth_sessions", "app.core.session_cookie",
     "app.services.credentials", "app.services.credentials.breach", "app.services.credentials.policy",
+    "app.services.security_email",
 }
 
 

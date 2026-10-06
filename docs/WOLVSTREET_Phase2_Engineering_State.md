@@ -2,7 +2,7 @@
 
 **Status:** Engineering checkpoint (not a product specification)
 **Checkpoint baseline:** `dev` at `e23dc0f` (merge of PR #82, Layer 1 decision D-53 recorded), 2026-10-06. Earlier checkpoints: `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
-**Alembic head at this checkpoint:** `d27a193d68ca` (login throttle). Active lineage: `67d220efa493` (V2 foundation baseline) → `36509b07b02c` → `15cfe65f434a` → `3ae223a8368d` → `38eeed05f0b0` → `643cc0a017ba` → `d27a193d68ca` (§6.1, §7.2)
+**Alembic head:** `fbf22b5d1b4c` (pending-registration lifecycle slice 1, after this checkpoint). Active lineage: `67d220efa493` (V2 foundation baseline) → `36509b07b02c` → `15cfe65f434a` → `3ae223a8368d` → `38eeed05f0b0` → `643cc0a017ba` → `d27a193d68ca` → `fbf22b5d1b4c` (§6.1, §7.2)
 
 > **Where WOLVSTREET v2 stands (2026-10-06).** v2 is a clean architectural
 > reset; legacy implementation and documentation are **not** compatibility
@@ -11,10 +11,13 @@
 > **D-01 to D-53** in the
 > [Layer 1 Authentication & Identity Architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md).
 > The identity, credential, session, browser-authentication and
-> password-change substrate is **IMPLEMENTED V2**. Registration and email
-> verification are still the **CURRENT PRE-D-53 IMPLEMENTATION** and are the
-> next implementation seam (§7.2, §10). Frontend authentication waits for that
-> backend lifecycle. Password recovery is separate and comes later. No D-54
+> password-change substrate is **IMPLEMENTED V2**, and so is slice 1 of the
+> V2 Pending Identity Lifecycle (2026-10-07: registration with consent,
+> registration restart, the durable verification-email intent and
+> credential-bound verification, D-53). Its remaining slices — security-email
+> worker and send-time tokens, resend and abuse controls, pending cleanup —
+> are the next implementation seam (§7.2, §10). Frontend authentication waits
+> for that backend lifecycle. Password recovery is separate and comes later. No D-54
 > exists; a new decision is recorded only if a genuine architectural ambiguity
 > appears (§9 rule 13).
 
@@ -69,8 +72,9 @@ complete. Since then:
 - the public frontend was reset to the C3 foundation (§6.4).
 
 **No V2 Lab domain has been implemented.** Participant sign-in is not yet open
-on the public site, because the pending-identity lifecycle (registration,
-verification, email delivery) is not yet built to D-53 (§7.2).
+on the public site, because the pending-identity lifecycle is only partly
+built: registration, restart and credential-bound verification exist, but no
+verification email can be delivered yet (§7.2).
 
 | Task | Title | Status | Commit | Merge |
 |---|---|---|---|---|
@@ -98,7 +102,7 @@ Engineering tasks after the specification foundation:
 |---|---|---|---|
 | 10 | Clean-Slate Schema Reset (legacy retirement + fresh V2 migration baseline) | **COMPLETED** | PR #49 → `16382b2`; §6 |
 | Phase 3, 01–08 | V2 Academy domain: foundation, event/session services, registration services, attendance and resources, API, test hygiene, attendance audit, operational reporting | **COMPLETED** | PRs #52–#59; §4.1–§4.3 |
-| Phase 3, 09 | Identity public account acquisition (`POST /auth/register`, `POST /auth/verify-email`) | **COMPLETED**, since reworked by the Layer 1 identity foundation; now CURRENT PRE-D-53 | PR #60; §7.2 |
+| Phase 3, 09 | Identity public account acquisition (`POST /auth/register`, `POST /auth/verify-email`) | **COMPLETED**, since reworked by the Layer 1 identity foundation and replaced by pending-lifecycle slice 1 | PR #60; §7.2 |
 
 Layer 1 authentication tasks (canonical record:
 [Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md) §13.1):
@@ -114,7 +118,8 @@ Layer 1 authentication tasks (canonical record:
 | — | Security email intent and token custody, D-52 | **LOCKED** (not implemented) | PR #80 → `9be0a2a` |
 | 03C | Authenticated password change | **IMPLEMENTED V2** | PR #81 → `da402fb`; [record](WOLVSTREET_Layer1_Phase03C_Password_Change.md) |
 | — | Pending-registration credential binding, D-53 | **LOCKED** (not implemented) | PR #82 → `e23dc0f` |
-| **Next** | **V2 Pending Identity Lifecycle** | **NOT STARTED** | §7.2, §10 |
+| 04 | V2 Pending Identity Lifecycle, slice 1: registration + consent, restart, verification-email intent, credential-bound verification (revision `fbf22b5d1b4c`) | **IMPLEMENTED V2** | §7.2 |
+| **Next** | **V2 Pending Identity Lifecycle**, remaining slices: security-email worker and send-time tokens, resend and abuse controls, pending cleanup | **NOT STARTED** | §7.2, §10 |
 
 ---
 
@@ -174,8 +179,8 @@ This section is a summary; the specification governs Academy product behaviour.
   acknowledgement (OQ-4); notifications (OQ-5); STAFF operations (OQ-16).
   Account acquisition (OQ-1) is resolved at the architectural/identity level
   (§4.4), but self-service launch still needs the V2 Pending Identity
-  Lifecycle (§7.2: D-53 registration and verification, email delivery,
-  resend, abuse controls) and the legal pages (Layer 1 C-21). The participant model (OQ-13) and the
+  Lifecycle's remaining slices (§7.2: email delivery, resend, abuse
+  controls, cleanup) and the legal pages (Layer 1 C-21). The participant model (OQ-13) and the
   legacy paid-course cut-over (OQ-17) are resolved by the Clean-Slate Decisions.
 
 ### 4.1 Academy API (Phase 3 Task 05)
@@ -264,9 +269,10 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
   `PENDING_VERIFICATION` `UserAccount` holding **no role** and no Academy
   participant, Lab member or other product record. Only an `ACTIVE`, verified
   identity can sign in.
-- The registration and verification code that exists today is the **CURRENT
-  PRE-D-53 IMPLEMENTATION** (§7.2). It is not the target. The target
-  lifecycle is governed by Layer 1 D-06, D-17, D-20 and D-47 to D-53.
+- Registration, registration restart and credential-bound verification
+  implement Layer 1 D-06, D-17, D-20 and D-53 with the D-51/D-52 intent
+  boundary (pending-lifecycle slice 1, §7.2); email delivery, resend and
+  cleanup are still to come.
 - *(Historical: Phase 3 Task 09 first created ACTIVE, unverified accounts
   holding `MEMBER`. Revision `38eeed05f0b0` replaced that model: four identity
   states, `MEMBER` retired.)*
@@ -465,7 +471,7 @@ subsection only summarises.
 
 | Area | State | Decisions |
 |---|---|---|
-| Identity foundation | `UserAccount` (identity + `full_name` profile), four lifecycle states, `email_verified_at`, `legal_consent` table; revision `38eeed05f0b0` | D-01, D-11, D-13, D-19, D-20 (table only) |
+| Identity foundation | `UserAccount` (identity + `full_name` profile), four lifecycle states, `email_verified_at`, `legal_consent` table; revision `38eeed05f0b0` | D-01, D-11, D-13, D-19, D-20 |
 | Roles | `UserRole` holds STAFF, MENTOR, ADMIN only; an ordinary identity holds none; `MEMBER` retired; ADMIN grant/removal revokes sessions under the identity row lock | D-15, D-19, D-36 |
 | Credentials | Argon2id only (bcrypt removed); 12–128 characters, no composition rules; local blocklist and contextual checks; k-anonymity breached-password check, fail-open | D-08, D-21, D-42 |
 | Sessions | Server-side `auth_session`, hashed tokens, 30-day idle / 90-day absolute (ADMIN 12-hour idle), throttled renewal, revocation, bounded cleanup functions (no scheduler yet) | D-04, D-05, D-15, D-16, D-35 to D-39 |
@@ -476,37 +482,24 @@ subsection only summarises.
 | Password change | `POST /auth/change-password`: current password verified, all sessions revoked, one new session for the changing browser, throttled per identity | D-10, D-29 |
 | Session concurrency | `UserAccount` row as serialization anchor; session creation re-checks state and credential hash under `FOR SHARE`; no lock held during hashing; PostgreSQL race tests in CI | D-36, D-39 |
 | Lifecycle services | `suspend_identity`, `deactivate_identity`, `restore_identity` as services only (no route, no admin UI) | D-11, D-19 |
+| Registration (slice 1) | `POST /auth/register`: fields + accepted Terms/Privacy versions (must match the configured published versions); candidate password screened and Argon2id-hashed before one short transaction on the identity row; identity change + two `legal_consent` rows + one verification-email intent commit together; generic 202 for new, restarted and unchanged; no token, email or session | D-06, D-08, D-17, D-20, D-21, D-51, D-52.1 |
+| Registration restart (slice 1) | Registration for a `PENDING_VERIFICATION` address replaces the candidate credential (`hashed_password`) and name, deletes unconsumed tokens, cancels unsent verification intents and commits a new intent, atomically; `created_at` (7-day pending deadline) unchanged; any other state is left unchanged | D-17, D-52.2, D-53 |
+| Verification-email intent (slice 1) | `security_email_intent` outbox rows (purpose, state PENDING/SENT/FAILED/CANCELLED, send deadline, attempt scheduling, failure class); at most one unsent per identity and purpose; no token, URL, body, recipient or credential; tokens now belong to an intent (`intent_id`); revision `fbf22b5d1b4c` | D-51, D-52.2, D-52.3, D-52.4, D-52.6 |
+| Credential-bound verification (slice 1) | `POST /auth/verify-email {token, password}`: attempt throttled per client IP first; Argon2id with nothing open; then `UserAccount` `FOR UPDATE`, state and credential re-checked, token re-checked and consumed, identity activated, other tokens and unsent intents invalidated; no session; PostgreSQL race tests for registration, restart and verification | D-18, D-36, D-39, D-41, D-53 |
 
-**LOCKED, NOT IMPLEMENTED:** the transactional security-email architecture,
-D-47 to D-52 (identity security subsystem; verification-token overlap and
-timing; resend abuse control; durable PostgreSQL-backed outbox and worker;
-send-time token generation; intent validity and custody), and D-53
-(pending-registration credential binding and credential-proven activation).
-Recording a decision does not implement it.
+**LOCKED, NOT YET IMPLEMENTED** (remaining slices of the pending lifecycle):
 
-**CURRENT PRE-D-53 IMPLEMENTATION** (registration and verification; not the
-target):
-
-- `POST /auth/register` → `register_account` (`app/services/identity.py`)
-  creates a `PENDING_VERIFICATION` identity with no role and stores the
-  Argon2id hash of the submitted password on it. It does not record Terms or
-  Privacy acceptance.
-- A registration for an address that already has an identity, pending or
-  not, changes nothing and issues no token. **Registration restart does not
-  exist**, so an address squatted by an unverified registration cannot be
-  reclaimed (Layer 1 C-09).
-- A verification token is generated **synchronously** in the registration
-  transaction (24-hour expiry, SHA-256 digest stored). The route discards
-  the plaintext: **no email is sent**. Issuing a token deletes the earlier
-  unconsumed ones (no D-48 overlap).
-- `POST /auth/verify-email {token}` activates on the **token alone**
-  (`PENDING_VERIFICATION → ACTIVE`). There is no credential proof, it locks
-  only the token row (not the `UserAccount` anchor), and it does not
-  invalidate other outstanding tokens (Layer 1 C-22). It creates no session.
-- **Not implemented:** credential-proven activation, registration restart,
-  resend, registration/verification throttling, durable asynchronous
-  security-email delivery (outbox, worker, provider; Layer 1 C-20), pending
-  cleanup after 7 days, and consent capture at registration (C-10).
+- the security-email **worker and provider** (D-22, D-51): processing PENDING
+  intents, send-time validity re-check (D-52.2), **token generation at send
+  time** with the digest committed before the plaintext leaves (D-52.1,
+  D-52.3), retries, SENT/FAILED. Until it exists **no verification email is
+  sent** and no production path creates tokens (Layer 1 C-20);
+- **resend** with the D-49 cooldown, the D-50/D-52.5 rolling budget (which
+  must also gate registration restarts, D-53) and D-48 overlap between
+  issuances;
+- registration request throttling (§11.1, D-50);
+- **pending cleanup** after 7 days (D-17, D-52.6), including how a pending
+  identity's non-cascading `legal_consent` rows are handled.
 
 **LOCKED TARGET.** The pending-registration lifecycle is governed by D-06
 (registration fields), D-17 (pending ownership, 7-day cleanup), D-20 (legal
@@ -516,20 +509,21 @@ lock ordering, email provider, templates, worker implementation and throttle
 numbers remain implementation detail unless a decision already constrains
 them.
 
-**NEXT IMPLEMENTATION SEAM: V2 Pending Identity Lifecycle.** Every item below
-is already constrained by a locked decision:
+**V2 Pending Identity Lifecycle.** Every item below is already constrained
+by a locked decision; the Slice column records what slice 1 implemented:
 
-| Item | Constrained by |
-|---|---|
-| Registration (fields, password policy, generic responses, consent record) | D-06, D-08, D-17, D-20, D-21 |
-| Candidate credential binding on the pending identity | D-53 |
-| Registration restart (atomic replacement, proof invalidation, new intent, abuse controls, no lifetime extension) | D-17, D-50, D-52.2, D-52.5, D-53 |
-| Verification-email intent (durable, committed with identity state) | D-51, D-52.1, D-52.2, D-52.6 |
-| Email proof (link token in the URL fragment, hashed, single-use, 30-minute lifetime, bounded overlap) | D-07, D-18, D-48, D-49, D-52.3, D-53 |
-| Credential-proven activation (token + current candidate credential, under the identity anchor, no session) | D-18, D-36, D-39, D-41, D-53 |
-| Resend (not restart; cooldown and rolling budget) | D-48, D-49, D-50, D-52.5, D-53 |
-| Pending cleanup after 7 days | D-17, D-52.6 |
-| Asynchronous security-email delivery (outbox, worker, provider abstraction) | D-22, D-47, D-51, D-52 |
+| Item | Constrained by | Slice |
+|---|---|---|
+| Registration (fields, password policy, generic responses, consent record) | D-06, D-08, D-17, D-20, D-21 | **Done (1)** |
+| Candidate credential binding on the pending identity | D-53 | **Done (1)** |
+| Registration restart (atomic replacement, proof invalidation, new intent, no lifetime extension) | D-17, D-52.2, D-53 | **Done (1)** |
+| Restart abuse controls (cooldown, budget) | D-49, D-50, D-52.5, D-53 | With resend |
+| Verification-email intent (durable, committed with identity state) | D-51, D-52.1, D-52.2, D-52.6 | **Done (1)** |
+| Email proof (link token in the URL fragment, hashed, single-use, 30-minute lifetime, bounded overlap) | D-07, D-18, D-48, D-49, D-52.3, D-53 | Token model reshaped (1); generation with the worker; overlap with resend |
+| Credential-proven activation (token + current candidate credential, under the identity anchor, no session) | D-18, D-36, D-39, D-41, D-53 | **Done (1)** |
+| Resend (not restart; cooldown and rolling budget) | D-48, D-49, D-50, D-52.5, D-53 | Not started |
+| Pending cleanup after 7 days | D-17, D-52.6 | Not started |
+| Asynchronous security-email delivery (worker, provider abstraction) | D-22, D-47, D-51, D-52 | Not started (outbox table done in 1) |
 
 The email vendor is not locked (D-22). Public registration also needs the
 Terms and Privacy pages (Layer 1 C-21, launch blocker).
@@ -657,11 +651,12 @@ change after product/architecture review, especially as the open decisions in
    Phase 3** (§4.1–§4.3).
 2. ~~Layer 1 identity, credential, session, browser-authentication and
    password-change substrate~~ — **done** (§7.2).
-3. **Next — V2 Pending Identity Lifecycle** (§7.2): registration, candidate
-   credential binding, registration restart, verification intent, email
-   proof, credential-proven activation, resend, pending cleanup and
-   asynchronous security-email delivery, implementing D-06, D-17, D-20 and
-   D-47 to D-53.
+3. **Next — V2 Pending Identity Lifecycle** (§7.2). ~~Slice 1: registration,
+   candidate credential binding, registration restart, verification intent,
+   credential-proven activation~~ — **done**. Remaining: asynchronous
+   security-email delivery with send-time tokens, resend with its abuse
+   controls (also gating restart), pending cleanup — implementing the rest of
+   D-17 and D-47 to D-53.
 4. Frontend authentication lifecycle, following the backend semantics of
    step 3.
 5. Password recovery (D-10), on the same security-email substrate.

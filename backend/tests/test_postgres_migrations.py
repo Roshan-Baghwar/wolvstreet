@@ -55,14 +55,16 @@ from app.models import (
     IdentityRole,
     LegalConsent,
     LegalDocumentType,
+    SecurityEmailIntent,
     SessionRevocationReason,
     UserAccount,
     UserRole,
 )
 from app.services.auth_sessions import create_session, resolve_session
 from app.scripts.bootstrap_database import BACKEND, alembic_config, bootstrap_database, migration_head
-from app.services.identity import create_user, issue_email_verification_token, register_account
+from app.services.identity import apply_registration, create_user, prepare_registration
 from tests.auth_helpers import app_client, sign_in
+from tests.identity_helpers import issue_verification_token
 
 
 POSTGRES_URL = os.getenv("WOLVS_TEST_POSTGRES_URL", "")
@@ -85,6 +87,8 @@ EMAIL_VERIFICATION = "3ae223a8368d"
 IDENTITY_FOUNDATION = "38eeed05f0b0"
 # The server-side session revision (Phase 03A), below the login throttle revision.
 AUTH_SESSIONS = "643cc0a017ba"
+# The login throttle revision (Phase 03B), below the pending-registration lifecycle revision.
+LOGIN_THROTTLE = "d27a193d68ca"
 
 
 @contextmanager
@@ -284,7 +288,7 @@ def test_identity_foundation_schema_is_intact(migrated_url):
 
 
 IDENTITY_TABLES = {"useraccount", "userrole", "email_verification_token", "legal_consent", "auth_session",
-                   "login_throttle"}
+                   "login_throttle", "security_email_intent"}
 ACADEMY_TABLES = {"academy_participant", "academy_event", "academy_event_session", "academy_registration",
                   "academy_session_attendance", "academy_session_attendance_audit", "academy_resource"}
 
@@ -390,17 +394,32 @@ def test_email_verification_upgrade_marks_operator_provisioned_accounts_verified
         assert run(url, "SELECT email_verified_at FROM useraccount") == [(created,)]
 
 
+def _register(session, email, password="a-long-enough-passphrase"):
+    """Public registration, as the route applies it."""
+    apply_registration(session, prepare_registration(
+        email=email, password=password, full_name="Registrant",
+        accepted_terms_of_service_version="terms-test-1", accepted_privacy_policy_version="privacy-test-1"))
+    session.commit()
+    return session.exec(select(UserAccount).where(UserAccount.email == email)).one().id
+
+
+def _remove_identity(url, user_id):
+    # Consent rows are a retention decision and do not cascade; roles do not either.
+    run(url, "DELETE FROM legal_consent WHERE user_id = :id", {"id": user_id})
+    run(url, "DELETE FROM userrole WHERE user_id = :id", {"id": user_id})
+    run(url, "DELETE FROM useraccount WHERE id = :id", {"id": user_id})
+
+
 def test_postgres_enforces_the_email_verification_invariants(migrated_url):
     engine = create_engine(migrated_url)
     now = utc_now_naive()
     try:
         with Session(engine) as session:
-            registration = register_account(session, email="pg-registrant@example.com",
-                                            password="a-long-enough-passphrase", full_name="Registrant")
+            user_id = _register(session, "pg-registrant@example.com")
+            issue_verification_token(session, user_id)
             session.commit()
-            user_id = registration.user.id
-            digest = session.exec(select(EmailVerificationToken.token_hash)
-                                  .where(EmailVerificationToken.user_id == user_id)).one()
+            token = session.exec(select(EmailVerificationToken).where(EmailVerificationToken.user_id == user_id)).one()
+            digest, intent_id = token.token_hash, token.intent_id
 
         def violates(row, constraint):
             with Session(engine) as session:
@@ -408,19 +427,111 @@ def test_postgres_enforces_the_email_verification_invariants(migrated_url):
                 with pytest.raises(IntegrityError, match=constraint):
                     session.commit()
 
-        violates(EmailVerificationToken(user_id=user_id, token_hash=digest, expires_at=now + timedelta(hours=1)),
+        later = now + timedelta(hours=1)
+        violates(EmailVerificationToken(user_id=user_id, intent_id=intent_id, token_hash=digest, expires_at=later),
                  "uq_email_verification_token_token_hash")
-        violates(EmailVerificationToken(user_id=user_id, token_hash="0" * 64, created_at=now, expires_at=now),
+        violates(EmailVerificationToken(user_id=user_id, intent_id=intent_id, token_hash="0" * 64, created_at=now,
+                                        expires_at=now),
                  "ck_email_verification_token_expiry")
-        violates(EmailVerificationToken(user_id=uuid.uuid4(), token_hash="1" * 64, expires_at=now + timedelta(hours=1)),
+        violates(EmailVerificationToken(user_id=uuid.uuid4(), intent_id=intent_id, token_hash="1" * 64,
+                                        expires_at=later),
                  "fk_email_verification_token_user_id_useraccount")
-        # Tokens are disposable: they go with their account (roles do not cascade).
-        run(migrated_url, "DELETE FROM userrole WHERE user_id = :id", {"id": user_id})
-        run(migrated_url, "DELETE FROM useraccount WHERE id = :id", {"id": user_id})
-        assert run(migrated_url, "SELECT count(*) FROM email_verification_token WHERE user_id = :id",
+        violates(EmailVerificationToken(user_id=user_id, intent_id=uuid.uuid4(), token_hash="2" * 64, expires_at=later),
+                 "fk_email_verification_token_intent_id_security_email_intent")
+        violates(EmailVerificationToken(user_id=user_id, intent_id=None, token_hash="3" * 64, expires_at=later),
+                 "intent_id")
+        # Tokens and intents are disposable: they go with their identity.
+        _remove_identity(migrated_url, user_id)
+        for table in ("email_verification_token", "security_email_intent"):
+            assert run(migrated_url, f"SELECT count(*) FROM {table} WHERE user_id = :id", {"id": user_id}) == [(0,)]
+    finally:
+        engine.dispose()
+
+
+def test_postgres_enforces_the_security_email_intent_invariants(migrated_url):
+    engine = create_engine(migrated_url)
+    now = utc_now_naive()
+    try:
+        with Session(engine) as session:
+            user_id = _register(session, "pg-intent@example.com")
+            [pending] = session.exec(select(SecurityEmailIntent).where(SecurityEmailIntent.user_id == user_id)).all()
+            assert (pending.purpose, pending.state) == ("EMAIL_VERIFICATION", "PENDING")
+
+        def intent(**fields):
+            row = {"user_id": user_id, "purpose": "EMAIL_VERIFICATION", "state": "CANCELLED", "created_at": now,
+                   "send_deadline": now + timedelta(hours=1), "attempt_count": 0, "next_attempt_at": None,
+                   "finished_at": now, "failure_class": None}
+            row.update(fields)
+            return SecurityEmailIntent(**row)
+
+        def violates(constraint, **fields):
+            with Session(engine) as session:
+                session.add(intent(**fields))
+                with pytest.raises(IntegrityError, match=constraint):
+                    session.commit()
+
+        with Session(engine) as session:  # terminal intents are kept, any number of them
+            session.add_all([intent(), intent(), intent(state="SENT"),
+                             intent(state="FAILED", failure_class="RETRIES_EXHAUSTED")])
+            session.commit()
+        # At most one unsent intent per identity and purpose.
+        violates("uq_security_email_intent_unsent", state="PENDING", finished_at=None, next_attempt_at=now)
+        violates("ck_security_email_intent_purpose", purpose="PASSWORD_RESET")
+        violates("ck_security_email_intent_state", state="RETRYING")
+        violates("ck_security_email_intent_failure_class", state="FAILED", failure_class="TRANSIENT")
+        violates("ck_security_email_intent_send_deadline", send_deadline=now)
+        violates("ck_security_email_intent_attempt_count", attempt_count=-1)
+        violates("ck_security_email_intent_lifecycle", finished_at=None)
+        violates("ck_security_email_intent_lifecycle", next_attempt_at=now)
+        violates("ck_security_email_intent_lifecycle", state="FAILED")
+        violates("ck_security_email_intent_lifecycle", failure_class="PERMANENT")
+        violates("ck_security_email_intent_finished_at", finished_at=now - timedelta(seconds=1))
+        violates("fk_security_email_intent_user_id_useraccount", user_id=uuid.uuid4())
+        _remove_identity(migrated_url, user_id)
+        assert run(migrated_url, "SELECT count(*) FROM security_email_intent WHERE user_id = :id",
                    {"id": user_id}) == [(0,)]
     finally:
         engine.dispose()
+
+
+def test_pending_registration_schema_is_intact(migrated_url):
+    schema = catalog(migrated_url)
+    indexes = {name: definition for _, name, definition in schema["indexes"]}
+    assert "UNIQUE INDEX uq_security_email_intent_unsent" in indexes["uq_security_email_intent_unsent"]
+    assert "WHERE ((state)::text = 'PENDING'::text)" in indexes["uq_security_email_intent_unsent"]
+    definitions = {name: definition for _, name, _, definition in schema["constraints"]}
+    assert "ON DELETE CASCADE" in definitions["fk_security_email_intent_user_id_useraccount"]
+    assert "ON DELETE CASCADE" in definitions["fk_email_verification_token_intent_id_security_email_intent"]
+    columns = {column for table, column, *_ in schema["columns"] if table == "security_email_intent"}
+    assert columns == {"id", "user_id", "purpose", "state", "created_at", "send_deadline", "attempt_count",
+                       "next_attempt_at", "finished_at", "failure_class"}  # no token, recipient or credential
+
+
+def test_pending_registration_upgrade_discards_only_undeliverable_tokens():
+    """Pre-D-53 tokens were generated synchronously and their plaintext was
+    discarded, so nobody holds one: the upgrade deletes them, keeps every
+    identity, and the downgrade removes only the intent table and column."""
+    with temporary_database() as url:
+        assert alembic(url, "upgrade", LOGIN_THROTTLE).returncode == 0
+        built = catalog(url)
+        at, user_id = datetime(2026, 10, 1, 8, 0), uuid4()
+        run(url, "INSERT INTO useraccount (id, email, hashed_password, full_name, status, created_at, updated_at) "
+                 "VALUES (:id, 'pending@example.com', 'x', 'Pending', 'PENDING_VERIFICATION', :at, :at)",
+            {"id": user_id, "at": at})
+        run(url, "INSERT INTO email_verification_token (id, user_id, token_hash, created_at, expires_at) "
+                 "VALUES (:id, :user, :hash, :at, :expires)",
+            {"id": uuid4(), "user": user_id, "hash": "a" * 64, "at": at, "expires": at + timedelta(days=1)})
+        accounts = run(url, "SELECT * FROM useraccount")
+        upgrade_head(url)
+        assert run(url, "SELECT count(*) FROM email_verification_token") == [(0,)]
+        assert run(url, "SELECT * FROM useraccount") == accounts
+        assert run(url, "SELECT count(*) FROM security_email_intent") == [(0,)]
+        head = catalog(url)
+        result = alembic(url, "downgrade", LOGIN_THROTTLE)
+        assert result.returncode == 0, result.stderr[-4000:]
+        assert catalog(url) == built
+        upgrade_head(url)
+        assert catalog(url) == head
 
 
 def test_downgrade_of_the_identity_foundation_restores_the_previous_identity_schema():
@@ -431,7 +542,8 @@ def test_downgrade_of_the_identity_foundation_restores_the_previous_identity_sch
         assert result.returncode == 0, result.stderr[-4000:]
         schema = catalog(url)
         assert {table for (table,) in schema["tables"]} == \
-            ACADEMY_TABLES | IDENTITY_TABLES - {"legal_consent", "auth_session", "login_throttle"} | {"alembic_version"}
+            ACADEMY_TABLES | IDENTITY_TABLES - {"legal_consent", "auth_session", "login_throttle",
+                                                "security_email_intent"} | {"alembic_version"}
         enums = dict(schema["enums"])
         assert enums["accountstatus"] == "ACTIVE,DISABLED"
         assert enums["identityrole"] == "MEMBER,STAFF,MENTOR,ADMIN"
@@ -591,18 +703,19 @@ def test_auth_session_schema_is_intact(migrated_url):
 
 def test_downgrade_of_auth_sessions_removes_only_its_table():
     with temporary_database() as url:
-        upgrade_head(url)
+        assert alembic(url, "upgrade", LOGIN_THROTTLE).returncode == 0
         built = catalog(url)
         result = alembic(url, "downgrade", IDENTITY_FOUNDATION)
         assert result.returncode == 0, result.stderr[-4000:]
         schema = catalog(url)
         assert {table for (table,) in schema["tables"]} == \
-            ACADEMY_TABLES | IDENTITY_TABLES - {"auth_session", "login_throttle"} | {"alembic_version"}
+            ACADEMY_TABLES | IDENTITY_TABLES - {"auth_session", "login_throttle", "security_email_intent"} | \
+            {"alembic_version"}
         assert {key: value for key, value in schema.items() if key != "version"} == {
             key: [row for row in value if "auth_session" not in row and "login_throttle" not in row]
             for key, value in built.items() if key != "version"}
         assert schema["version"] == IDENTITY_FOUNDATION
-        upgrade_head(url)
+        assert alembic(url, "upgrade", LOGIN_THROTTLE).returncode == 0
         assert catalog(url) == built
 
 
@@ -640,7 +753,8 @@ def test_auth_session_upgrade_keeps_a_populated_database_intact():
                     for table in ("useraccount", "userrole", "email_verification_token", "legal_consent")}
 
         before = contents()
-        upgrade_head(url)
+        result = alembic(url, "upgrade", LOGIN_THROTTLE)
+        assert result.returncode == 0, result.stderr[-4000:]
         assert contents() == before
         assert run(url, "SELECT count(*) FROM auth_session") == [(0,)]
 
@@ -936,17 +1050,21 @@ def test_application_runs_against_the_migrated_database():
                 assert client.post("/api/v1/auth/login", json={"email": "disabled@example.com", "password": "disabled-password"}).status_code == 401
 
                 # Public account acquisition: registered, unable to sign in until verified.
-                registrant = {"email": "Registrant@Example.com", "password": "registrant-passphrase", "full_name": "Registrant"}
+                registrant = {"email": "Registrant@Example.com", "password": "registrant-passphrase",
+                              "full_name": "Registrant", "accepted_terms_of_service_version": "terms-test-1",
+                              "accepted_privacy_policy_version": "privacy-test-1"}
                 assert client.post("/api/v1/auth/register", json=registrant).status_code == 202
-                assert client.post("/api/v1/auth/register", json=registrant).status_code == 202  # duplicate: same answer
+                assert client.post("/api/v1/auth/register", json=registrant).status_code == 202  # restart: same answer
                 assert client.post("/api/v1/auth/login", json={"email": "registrant@example.com",
                                                                 "password": "registrant-passphrase"}).status_code == 403
                 with Session(engine) as session:
                     registered = session.exec(select(UserAccount).where(UserAccount.email == "registrant@example.com")).one()
-                    verification = issue_email_verification_token(session, registered)
+                    verification = issue_verification_token(session, registered.id)  # the worker's step
                     session.commit()
-                assert client.post("/api/v1/auth/verify-email", json={"token": verification}).status_code == 200
-                assert client.post("/api/v1/auth/verify-email", json={"token": verification}).status_code == 400
+                proofs = {"token": verification, "password": "registrant-passphrase"}
+                assert client.post("/api/v1/auth/verify-email", json={"token": verification}).status_code == 422
+                assert client.post("/api/v1/auth/verify-email", json=proofs).status_code == 200
+                assert client.post("/api/v1/auth/verify-email", json=proofs).status_code == 400
                 registrant_token = token("registrant@example.com", "registrant-passphrase")
                 assert client.get("/api/v1/auth/me", headers=registrant_token).json()["roles"] == []
 
@@ -1007,17 +1125,17 @@ def test_postgres_enforces_the_login_throttle_invariants(migrated_url):
 
 def test_downgrade_of_the_login_throttle_removes_only_its_table():
     with temporary_database() as url:
-        upgrade_head(url)
+        assert alembic(url, "upgrade", LOGIN_THROTTLE).returncode == 0
         built = catalog(url)
         result = alembic(url, "downgrade", AUTH_SESSIONS)
         assert result.returncode == 0, result.stderr[-4000:]
         schema = catalog(url)
         assert {table for (table,) in schema["tables"]} == \
-            ACADEMY_TABLES | IDENTITY_TABLES - {"login_throttle"} | {"alembic_version"}
+            ACADEMY_TABLES | IDENTITY_TABLES - {"login_throttle", "security_email_intent"} | {"alembic_version"}
         assert {key: value for key, value in schema.items() if key != "version"} == {
             key: [row for row in value if "login_throttle" not in row] for key, value in built.items() if key != "version"}
         assert schema["version"] == AUTH_SESSIONS
-        upgrade_head(url)
+        assert alembic(url, "upgrade", LOGIN_THROTTLE).returncode == 0
         assert catalog(url) == built
 
 

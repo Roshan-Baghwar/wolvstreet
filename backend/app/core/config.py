@@ -66,6 +66,22 @@ class Settings(BaseSettings):
     # transaction as login (D-41), so a stolen session is not an unthrottled
     # password oracle.
     PASSWORD_CHANGE_THROTTLE_MAX_ATTEMPTS: int = Field(default=5, gt=0)
+    # Email verification proves the current candidate credential (D-53), so
+    # each attempt costs an Argon2id verification: counted per client IP with
+    # the same secret, window and independent transaction as login (D-41).
+    EMAIL_VERIFICATION_THROTTLE_MAX_ATTEMPTS_PER_IP: int = Field(default=20, gt=0)
+
+    # Security-email intents (D-51, D-52): how long after an intent is
+    # committed it may still produce an email (D-52.2). Operational setting.
+    SECURITY_EMAIL_SEND_DEADLINE_SECONDS: int = Field(default=60 * 60, gt=0, le=7 * 24 * 3600)
+
+    # The currently published Terms of Service and Privacy Policy versions
+    # (D-20, §9): stable identifiers a registration must accept and that are
+    # recorded in legal_consent. Empty means no version is published, so no
+    # registration can be accepted (public registration is not launch-ready
+    # until the legal pages exist, C-21).
+    TERMS_OF_SERVICE_VERSION: str = Field(default="", max_length=64)
+    PRIVACY_POLICY_VERSION: str = Field(default="", max_length=64)
 
     # Breached-password screening of new passwords (architecture D-21): the
     # keyless Pwned Passwords k-anonymity range API, fail-open. "disabled"

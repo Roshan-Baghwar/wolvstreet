@@ -31,23 +31,31 @@ from app.services.identity import (
     LoginRefused,
     PasswordChangeRefused,
     RegistrationError,
+    apply_email_verification,
     apply_password_change,
+    apply_registration,
     establish_session,
     normalise_email,
+    prepare_email_verification,
     prepare_password_change,
-    register_account,
-    verify_email,
+    prepare_registration,
     verify_login,
 )
-from app.services.login_throttle import record_login_attempt, record_password_change_attempt
+from app.services.login_throttle import (
+    record_email_verification_attempt,
+    record_login_attempt,
+    record_password_change_attempt,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 settings = get_settings()
 logger = logging.getLogger("wolvstreet.auth")
 
-# Public registration creates a PENDING_VERIFICATION identity only; it grants no
-# role and no Academy/Lab/Floor/Mind participation. Administrators are
-# still provisioned by app/scripts/create_admin.py, never through the API.
+# Public registration creates or restarts a PENDING_VERIFICATION identity only
+# (D-17, D-53); it grants no role and no Academy/Lab/Floor/Mind participation,
+# and verification activates an identity without signing it in (D-18).
+# Administrators are still provisioned by app/scripts/create_admin.py, never
+# through the API.
 #
 # Login is identity-only: any active, email-verified account may obtain a
 # session. What that session may do is decided by role checks
@@ -58,12 +66,18 @@ logger = logging.getLogger("wolvstreet.auth")
 # /auth is Cache-Control: no-store.
 
 _INCORRECT_CREDENTIALS = "Incorrect email or password"
+_VERIFICATION_FAILED = "Invalid or expired verification link, or incorrect password"
 _AUTHENTICATION_REQUIRED = "Authentication required."  # the answer of current_session (app/core/deps.py)
 _LOGIN_RESPONSES = {
     401: {"model": MessageError, "description": "Unknown identity, wrong password, suspended or deactivated (one answer)"},
     403: {"model": CodedError, "description": "`email_verification_required` (correct password, unverified identity), "
                                               "or `request_origin_rejected`"},
     429: {"model": CodedError, "description": "`login_throttled`; see `Retry-After`"},
+}
+_VERIFICATION_RESPONSES = {
+    400: {"model": MessageError, "description": "Unusable token, wrong or superseded password, or an identity that "
+                                                "is not pending verification (one answer; nothing changed)"},
+    429: {"model": CodedError, "description": "`email_verification_throttled`; see `Retry-After`"},
 }
 _PASSWORD_CHANGE_RESPONSES = {
     401: {"model": MessageError, "description": "No valid session, or the session ended or the identity changed "
@@ -81,30 +95,70 @@ def _require_application_host(request: Request) -> None:
 
 @router.post("/register", response_model=RegistrationAcceptedResponse, status_code=status.HTTP_202_ACCEPTED)
 def register(payload: RegistrationRequest, session: Session = Depends(get_session)) -> RegistrationAcceptedResponse:
-    """The response is the same whether or not the address already has an
-    account, so it cannot be used to discover accounts."""
+    """Register, or restart a pending registration (D-17, D-53).
+
+    The response is the same whether the address is new, belongs to a
+    pending identity (whose candidate credential is then replaced) or to any
+    other identity (left unchanged), so it cannot be used to discover
+    accounts. The candidate password is screened and hashed before the
+    identity transaction, which then commits the identity change, the consent
+    records and the verification-email intent together. No token is
+    generated and no email is sent here (D-51, D-52.1).
+    """
     try:
-        # The returned verification token is the hand-off point for the future
-        # email-delivery task. It is never returned, logged or stored in plaintext.
-        register_account(session, email=payload.email, password=payload.password, full_name=payload.full_name)
-        session.commit()
+        prepared = prepare_registration(
+            email=payload.email, password=payload.password, full_name=payload.full_name,
+            accepted_terms_of_service_version=payload.accepted_terms_of_service_version,
+            accepted_privacy_policy_version=payload.accepted_privacy_policy_version,
+        )
     except RegistrationError as exc:
-        session.rollback()
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc))
-    except IntegrityError:
-        # A concurrent registration claimed the address first: answer as for any existing address.
-        session.rollback()
+    for attempt in (1, 2):
+        try:
+            apply_registration(session, prepared)
+            session.commit()
+            break
+        except IntegrityError:
+            # A concurrent registration claimed the address first: applying
+            # again finds that identity and treats this request accordingly.
+            # Failing again is not that race; nothing was changed.
+            session.rollback()
+            if attempt == 2:
+                raise
     return RegistrationAcceptedResponse()
 
 
-@router.post("/verify-email", response_model=EmailVerificationResponse)
-def confirm_email(payload: EmailVerificationRequest, session: Session = Depends(get_session)) -> EmailVerificationResponse:
+@router.post("/verify-email", response_model=EmailVerificationResponse, responses=_VERIFICATION_RESPONSES)
+def confirm_email(payload: EmailVerificationRequest, request: Request,
+                  session: Session = Depends(get_session)) -> EmailVerificationResponse:
+    """Activate a pending identity with both proofs (D-53): the verification
+    token and the identity's current candidate password. Creates no session:
+    the user then signs in (D-18).
+
+    1. The attempt is counted and committed in its own transaction, before
+       any verification (D-41 pattern); over the limit is 429.
+    2. The token is read and the password verified with no transaction open.
+    3. One short transaction on the identity row re-checks both, consumes the
+       token and activates the identity.
+    """
+    decision = record_email_verification_attempt(session, client_ip=client_ip(request, settings.trusted_proxy_networks))
+    session.commit()  # independent of everything that follows: a failure below cannot roll it back
+    if not decision.allowed:
+        logger.warning("Email verification throttled")
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"code": "email_verification_throttled",
+                    "message": "Too many verification attempts. Try again later."},
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+        )
     try:
-        verify_email(session, payload.token)
+        prepared = prepare_email_verification(session, payload.token, payload.password)
+        apply_email_verification(session, prepared)
         session.commit()
     except EmailVerificationFailed:
         session.rollback()
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired verification token")
+        logger.warning("Email verification rejected")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_VERIFICATION_FAILED)
     return EmailVerificationResponse()
 
 

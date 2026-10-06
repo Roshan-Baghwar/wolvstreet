@@ -5,7 +5,15 @@ from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Index, UniqueConst
 from sqlmodel import Field, Relationship, SQLModel
 
 from app.core.time import utc_now_naive
-from app.models.enums import AccountStatus, IdentityRole, LegalDocumentType, SessionRevocationReason
+from app.models.enums import (
+    AccountStatus,
+    IdentityRole,
+    LegalDocumentType,
+    SecurityEmailFailureClass,
+    SecurityEmailIntentState,
+    SecurityEmailPurpose,
+    SessionRevocationReason,
+)
 
 
 class UserAccount(SQLModel, table=True):
@@ -85,14 +93,85 @@ class UserRole(SQLModel, table=True):
     user: UserAccount = Relationship(back_populates="role_grants")
 
 
-class EmailVerificationToken(SQLModel, table=True):
-    """A single-use proof-of-ownership secret for one account's email address.
+def _one_of(column: str, values) -> str:
+    return f"{column} IN (" + ", ".join(f"'{value.value}'" for value in values) + ")"
 
-    Only the SHA-256 digest of the (high-entropy, random) secret is stored; the
-    plaintext exists only in memory when it is issued. A token is usable while
-    ``consumed_at`` is NULL and ``expires_at`` is in the future. Verifying an
-    address grants no role and no product access. Rows are disposable: they
-    are deleted with their account and may be purged once consumed or expired.
+
+_UNSENT_INTENT = text("state = 'PENDING'")
+
+
+class SecurityEmailIntent(SQLModel, table=True):
+    """A durable, committed decision to send one security email (architecture
+    D-51, D-52): the PostgreSQL outbox row.
+
+    It is committed in the same transaction as the identity change that calls
+    for it (registration, registration restart), so the identity state and
+    the intent to email it exist together or not at all. The email is sent
+    later and asynchronously by a worker (not built yet), which re-checks the
+    intent's validity at send time (D-52.2), generates the token, stores only
+    its digest and hands the plaintext to the provider (D-52.1, D-52.3).
+
+    Deliberately holds no token, token digest, URL, email body, recipient
+    address or provider response (D-52.6): the recipient is resolved from the
+    identity at send time, and nothing about the candidate credential is
+    stored here (D-53). ``PENDING`` is the only unsent state, and at most one
+    ``PENDING`` intent exists per identity and purpose
+    (``uq_security_email_intent_unsent``). Terminal rows, cancelled ones
+    included, are kept: the verification-email budget (D-50, D-52.5) counts
+    committed intents. Rows are deleted with their identity, so no unsent
+    intent outlives it.
+    """
+
+    __tablename__ = "security_email_intent"
+    __table_args__ = (
+        ForeignKeyConstraint(["user_id"], ["useraccount.id"], ondelete="CASCADE",
+                             name="fk_security_email_intent_user_id_useraccount"),
+        CheckConstraint(_one_of("purpose", SecurityEmailPurpose), name="ck_security_email_intent_purpose"),
+        CheckConstraint(_one_of("state", SecurityEmailIntentState), name="ck_security_email_intent_state"),
+        CheckConstraint("failure_class IS NULL OR " + _one_of("failure_class", SecurityEmailFailureClass),
+                        name="ck_security_email_intent_failure_class"),
+        CheckConstraint("send_deadline > created_at", name="ck_security_email_intent_send_deadline"),
+        CheckConstraint("attempt_count >= 0", name="ck_security_email_intent_attempt_count"),
+        # Unsent work has a schedule, finished work a finish time, and only FAILED work a classification.
+        CheckConstraint("(state = 'PENDING') = (finished_at IS NULL) "
+                        "AND (state = 'PENDING') = (next_attempt_at IS NOT NULL) "
+                        "AND (state = 'FAILED') = (failure_class IS NOT NULL)",
+                        name="ck_security_email_intent_lifecycle"),
+        CheckConstraint("finished_at IS NULL OR finished_at >= created_at",
+                        name="ck_security_email_intent_finished_at"),
+        Index("uq_security_email_intent_unsent", "user_id", "purpose", unique=True,
+              postgresql_where=_UNSENT_INTENT, sqlite_where=_UNSENT_INTENT),
+        Index("ix_security_email_intent_user_id_purpose_created_at", "user_id", "purpose", "created_at"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID
+    purpose: str = Field(max_length=32)              # a SecurityEmailPurpose value
+    state: str = Field(max_length=16)                # a SecurityEmailIntentState value
+    created_at: datetime
+    send_deadline: datetime                          # no email is sent after this (D-52.2)
+    attempt_count: int = 0                           # provider attempts so far (D-51)
+    next_attempt_at: datetime | None = None          # when the worker may next try; NULL once finished
+    finished_at: datetime | None = None              # when it became SENT, FAILED or CANCELLED
+    failure_class: str | None = Field(default=None, max_length=32)  # a SecurityEmailFailureClass; FAILED only
+
+
+class EmailVerificationToken(SQLModel, table=True):
+    """A single-use proof of control of one identity's email address.
+
+    Tokens are generated at asynchronous send time by the security-email
+    worker (D-52.1), never in the registration transaction, and each belongs
+    to the verification-email intent whose processing generated it: the
+    tokens of one intent form one issuance (D-52.3). Only the SHA-256 digest
+    of the (high-entropy, random) secret is stored; the plaintext exists only
+    in memory on its way to the email provider. A token is usable while
+    ``consumed_at`` is NULL and ``expires_at`` is in the future.
+
+    A token alone never activates an identity: verification also proves the
+    identity's current candidate credential (D-53). A registration restart
+    and a successful verification delete the identity's unconsumed tokens in
+    the same transaction (D-52.2). Rows are deleted with their identity or
+    intent and may be purged once consumed or expired.
     """
 
     __tablename__ = "email_verification_token"
@@ -100,12 +179,16 @@ class EmailVerificationToken(SQLModel, table=True):
         UniqueConstraint("token_hash", name="uq_email_verification_token_token_hash"),
         ForeignKeyConstraint(["user_id"], ["useraccount.id"], ondelete="CASCADE",
                              name="fk_email_verification_token_user_id_useraccount"),
+        ForeignKeyConstraint(["intent_id"], ["security_email_intent.id"], ondelete="CASCADE",
+                             name="fk_email_verification_token_intent_id_security_email_intent"),
         CheckConstraint("expires_at > created_at", name="ck_email_verification_token_expiry"),
         Index("ix_email_verification_token_user_id", "user_id"),
+        Index("ix_email_verification_token_intent_id", "intent_id"),
     )
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     user_id: uuid.UUID
+    intent_id: uuid.UUID                     # the issuance (verification-email intent) it belongs to
     token_hash: str = Field(max_length=64)   # hex SHA-256 of the secret
     created_at: datetime = Field(default_factory=utc_now_naive)
     expires_at: datetime
