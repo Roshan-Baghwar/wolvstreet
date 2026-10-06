@@ -1,8 +1,22 @@
 # Identity and Authentication
 
-Technical note for Phase 2 Task 02. Product intent lives in
-[WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md](WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md);
-this document only describes how identity is implemented.
+Implementation-state note for Layer 1 identity and authentication (first
+written for Phase 2 Task 02; reconciled 2026-10-06, `dev` after PR #82). It
+describes **what the code does today**. The target architecture is the
+[Layer 1 Authentication & Identity Architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md),
+whose locked decisions D-01 to D-53 win wherever this note differs; its §13.1
+maps current vs target. Product intent lives in
+[WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md](WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md).
+
+## Implementation state at a glance
+
+| Label | Scope | Sections below |
+|---|---|---|
+| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections | *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives* |
+| **CURRENT PRE-D-53 IMPLEMENTATION** | Registration and email verification. Works, but does **not** implement the locked target lifecycle | *Email verification*, *Current registration and verification* |
+| **ARCHITECTURE / TARGET** | The pending-identity lifecycle constrained by D-06, D-17, D-20 and D-47 to D-53 (credential-proven activation, restart, resend, outbox-backed security email, cleanup) — the next implementation seam | *Target registration and verification lifecycle* |
+| **DEFERRED / OPEN** | Password recovery (separate, later), MFA, passkeys, social login, email change and others | *Deferred and separate* |
+| **LEGACY / RETIRED** | JWT, bearer tokens, `/auth/token`, CORS, bcrypt, `ACTIVE`/`DISABLED`, the `MEMBER` role, ACTIVE-unverified self-registration | Mentioned only where they explain a migration |
 
 ## Rule
 
@@ -14,8 +28,9 @@ added to the identity table or to the auth primitives.
 How a product domain attaches its own participant record to an identity
 (a `user_id` foreign key on the domain's own table) is described in
 [identity-product-participant-boundary.md](identity-product-participant-boundary.md).
-No product domain is attached yet: the legacy Academy `Student` link was
-retired in the Phase 2 Task 10 clean-slate reset.
+The V2 Academy domain is attached through its own `AcademyParticipant`
+record (Phase 3); the legacy Academy `Student` link was retired in the Phase 2
+Task 10 clean-slate reset.
 
 ## Model
 
@@ -45,7 +60,12 @@ revoke every session in the same transaction; `restore_identity`
 (SUSPENDED → ACTIVE) revives no session. Other transitions raise
 `IdentityTransitionError`.
 
-### Email verification
+### Email verification (CURRENT PRE-D-53 IMPLEMENTATION)
+
+The verification *state* below (`email_verified_at`, its CHECK and the
+lifecycle link) is the target model. The *token flow* is the current pre-D-53
+mechanism, not the target: see *Target registration and verification
+lifecycle*.
 
 `email_verified_at` records when the address was proven, and the lifecycle
 state follows it: `ck_useraccount_status_email_verification` keeps a
@@ -67,8 +87,11 @@ verified.
   unsalted digest cannot be reversed. They expire after
   `EMAIL_VERIFICATION_TTL` (24 hours). Issuing a new token deletes the
   account's unconsumed ones, so only the newest works.
-- `verify_email` consumes the token (`consumed_at`) under a row lock and sets
-  `email_verified_at`. The token alone identifies the account. Unknown,
+- `verify_email` consumes the token (`consumed_at`) under a lock on the token
+  row only (not the `UserAccount` anchor) and sets `email_verified_at`. The
+  token alone identifies the account **and activates it: no credential proof
+  is required** (pre-D-53; architecture C-22). Other outstanding tokens are
+  not invalidated on success. Unknown,
   expired and consumed tokens all raise the same `EmailVerificationFailed` and
   write nothing. Verification moves a PENDING_VERIFICATION identity to
   ACTIVE and leaves any other state unchanged; it grants no role, creates no
@@ -83,7 +106,7 @@ verified.
 |---|---|
 | STAFF | Operational authority where an endpoint explicitly accepts it. No route uses it yet. |
 | MENTOR | Mentoring/instructor capability where an endpoint explicitly requires it. No route uses it yet. |
-| ADMIN | Platform-wide administrative authority (every admin route; none is mounted in the foundation yet). |
+| ADMIN | Platform-wide administrative authority; authorises every admin route (today the Academy admin API, `get_current_admin`) and the future admin console. |
 
 Full semantics and the authorisation layering are in
 [authorization-boundaries.md](authorization-boundaries.md).
@@ -120,7 +143,11 @@ or provisioned by `python -m app.scripts.create_admin` (ADMIN) or
 `app/services/identity.py` (`create_user`, `grant_role`, `revoke_role`). ADMIN,
 STAFF and MENTOR are never obtainable through the API.
 
-## Identity acquisition for product workflows
+## Current registration and verification (CURRENT PRE-D-53 IMPLEMENTATION)
+
+> Everything in this section describes the code as it is. It is **not** the
+> target lifecycle and must not be extended as if it were. The target is in
+> *Target registration and verification lifecycle* below.
 
 WOLVSTREET provides system-wide identity acquisition for authenticated product
 workflows. `POST /auth/register` is an identity-domain **capability**: the
@@ -137,7 +164,8 @@ prompted it. Registration creates a `UserAccount` and nothing else: Academy
 participation still starts with the first Academy registration, and Lab
 membership with Lab admission. This resolves Academy OQ-1 at the
 architectural/identity level (option (a): identity-domain self-registration).
-Self-service launch still depends on the deferred items below.
+Self-service launch still depends on the target lifecycle below (the V2
+Pending Identity Lifecycle) and on the legal pages (architecture C-21).
 
 ```
 POST /api/v1/auth/register      {email, password, full_name} → 202 {verification_required: true, detail}
@@ -150,39 +178,80 @@ POST /api/v1/auth/verify-email  {token}                      → 200 {email_veri
   token. It does not yet record Terms/Privacy acceptance: `legal_consent`
   exists, but capturing consent at registration is a later phase. Unknown request fields (`roles`, `status`, …) are
   rejected with 422, not ignored.
+- **Credential:** the submitted password is screened and stored as the
+  Argon2id hash on the pending identity at registration. A pending identity
+  cannot sign in (D-45) and cannot use password change (no session).
 - **No account enumeration:** an address that already has an account gets the
   same 202 body after the same password-hashing cost. The existing account is not
-  modified and no token is issued. A registration that loses a race to the
-  unique email index gets the same answer.
+  modified and no token is issued — **including a `PENDING_VERIFICATION`
+  account: registration restart is not implemented** (architecture C-09). A
+  registration that loses a race to the unique email index gets the same
+  answer.
 - The response carries no token, identifier or role, and does not suggest the
   account can sign in. Input errors are 422 and describe only the input.
 - **Password policy:** see *Password credentials* below. It applies to
   self-registration and to `create_admin` alike. `full_name` is 1–200
   characters after trimming.
-- **Email delivery is deferred.** `register_account` returns the plaintext
-  token in `Registration.verification_token` as the hand-off point for a
-  future notification task. The route discards it. It is never returned,
-  logged or stored in plaintext. Until delivery exists, tests and operators
-  obtain tokens through the service (`register_account` /
-  `issue_email_verification_token`), never through the public API.
+- **No email is sent.** The token is generated **synchronously** inside the
+  registration transaction, and `register_account` returns its plaintext in
+  `Registration.verification_token`. The route discards it. It is never
+  returned, logged or stored in plaintext. Tests and operators obtain tokens
+  through the service (`register_account` /
+  `issue_email_verification_token`), never through the public API. (The code
+  comments call this the hand-off point for future delivery; under D-52.1 the
+  target instead generates tokens at asynchronous send time — C-22.)
+- **No throttling** of registration or verification exists yet.
 
-### Deferred security and product follow-ups
-
-- **Abuse protection:** no rate limiting, CAPTCHA, disposable-address checks
-  or signup throttling. Registration abuse is **not** solved by this change,
-  and these must land before any self-service workflow (e.g. Academy
-  registration) launches.
-- **Email delivery** and a **resend-verification** flow. Until then an address
-  squatted by an unverified registration cannot be reclaimed through the API.
-  Resend and password reset are the intended remedy.
-- **Password reset**, **MFA**, **OAuth/social login**: not implemented
-  (authenticated password change is, Phase 03C).
-- **Token purge job** for consumed/expired `email_verification_token` rows.
-- **Email change** does not exist. If added, it must withdraw outstanding
-  tokens and re-verify the new address.
 - Academy's admin "register a user on their behalf" checks `is_active`
-  (`app/services/academy_participants.py`). Unverified registrants are now
+  (`app/services/academy_participants.py`). Unverified registrants are
   PENDING_VERIFICATION, not ACTIVE, so they are refused (architecture C-12).
+
+## Target registration and verification lifecycle (ARCHITECTURE / TARGET — not implemented)
+
+The target is defined by the
+[Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md),
+not here: D-06 (registration fields), D-17 (pending ownership, 7-day
+cleanup), D-20 (legal consent) and D-47 to D-53 (security email, verification
+timing and overlap, resend abuse control, outbox delivery, intent and token
+custody, pending credential binding), in §5.2, §6.1, §6.2 and §6.8–§6.10.
+D-53 is the latest locked clarification. In outline, what the current code
+lacks:
+
+- **Credential-proven activation (D-53):** activation needs a valid
+  verification token **and** proof of the pending identity's current
+  candidate credential; a token alone never activates. No session is created
+  (D-18).
+- **Registration restart (D-17, D-53):** an accepted restart of a pending
+  registration atomically replaces the candidate credential, invalidates
+  earlier verification proofs and commits a new verification intent, subject
+  to the abuse controls; it does not extend the 7-day pending lifetime.
+  Resend is distinct from restart.
+- **Security email (D-47 to D-52):** verification email through a durable
+  PostgreSQL-backed outbox and worker, tokens generated at send time with only
+  hashes stored, 30-minute token lifetime, 60-second resend cooldown, bounded
+  overlap, rolling resend budget.
+- **Pending cleanup** after 7 days (D-17), consent capture at registration
+  (D-20), and registration/verification throttling (§11.1, D-50).
+
+Exact API schemas, database schema, lock ordering, email provider, templates,
+worker implementation and throttle numbers are implementation detail unless a
+decision constrains them. This is the next implementation seam (the **V2
+Pending Identity Lifecycle**; see
+[WOLVSTREET_Phase2_Engineering_State.md](WOLVSTREET_Phase2_Engineering_State.md) §7.2).
+
+## Deferred and separate
+
+- **Password recovery (reset):** not implemented. Its policy is locked (D-10,
+  architecture §6.5), but it is a separate, later task from the pending
+  lifecycle. Authenticated password change is implemented (Phase 03C).
+- **MFA, passkeys, OAuth/social login, magic-link and email-OTP login**:
+  DEFERRED (architecture §12.1).
+- **Email change** does not exist (DEFERRED). If added, it must withdraw
+  outstanding tokens and re-verify the new address.
+- **Token purge job** for consumed/expired `email_verification_token` rows:
+  not built (implementation detail of the target lifecycle).
+- **Admin lifecycle routes / admin UI** for suspend, restore and deactivate:
+  the services exist; no route or screen.
 
 ## Authentication (Phase 03B)
 
@@ -275,9 +344,10 @@ session layer of [the Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Ide
   `revoke_all_sessions` (bulk UPDATE) are terminal and keep the first time and
   reason. Reasons: LOGOUT, SIGN_OUT_ALL, PASSWORD_RESET, PASSWORD_CHANGE,
   SUSPENDED, DEACTIVATED, PRIVILEGE_CHANGE.
-- **Serialization anchor** (`lock_identity`, D-36): password change/reset,
+- **Serialization anchor** (`lock_identity`, D-36): password change,
   suspend, deactivate and ADMIN grant/removal lock the `UserAccount` row
-  `FOR UPDATE` and revoke sessions in the same transaction.
+  `FOR UPDATE` and revoke sessions in the same transaction (password reset
+  will too when built; `verify_email` does not yet, C-22).
 - **Cleanup** (`delete_stale_sessions`, D-38): bounded batches (`SKIP LOCKED`)
   of sessions revoked, absolutely expired or idle-expired more than 30 days
   ago; the caller commits each batch. No scheduler yet; validity never
@@ -355,8 +425,8 @@ def view(user: UserAccount = Depends(require_any_role(IdentityRole.MENTOR, Ident
 ```
 
 Product checks ("is this user a Lab member?") belong in the product's own
-access module, layered after these dependencies (none is built yet; the
-V2 Academy and Lab domains add their own). Do not add `require_lab_user`-style
+access module, layered after these dependencies (Academy:
+`app/core/academy_access.py`; the Lab will add its own). Do not add `require_lab_user`-style
 primitives to `deps.py`. See [authorization-boundaries.md](authorization-boundaries.md).
 
 ## Schema
