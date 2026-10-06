@@ -4,7 +4,7 @@
 > Scope: Internal — Layer 1 only
 > Last Updated: 2026-10-06
 > Source of Truth: Yes — for the **target** Layer 1 authentication and identity architecture. Not for the current implementation, which [identity-and-authentication.md](identity-and-authentication.md) describes (§13.1)
-> Maturity: Target architecture. **Nothing in §3–§11 is implemented** unless §13.1 says so
+> Maturity: Target architecture, **partly implemented**. The identity foundation, credentials, sessions, browser authentication and password change are implemented; registration and email verification are still the pre-D-53 implementation; the security-email decisions D-47 to D-53 are not yet implemented. §13.1 is the authoritative current-vs-target map; nothing in §3–§11 should be read as implemented unless §13.1 says so
 
 **Derives from:** [WOLVSTREET_ARCHITECTURE.md](WOLVSTREET_ARCHITECTURE.md),
 [Product Architecture v2 §48.1](WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md#481-public-surface-identity-and-the-portal).
@@ -1266,17 +1266,34 @@ resolution:
 
 ### 13.1 Current implementation vs target
 
-**CURRENT** describes the repository after Phase 03B (2026-10-02), as
-recorded in [identity-and-authentication.md](identity-and-authentication.md)
-and verified against `backend/app` and `frontend/src`. Rows not touched by
-Phase 03B keep the state recorded at `476aadc`.
+**CURRENT** describes the repository on `dev` after Phase 03C and the
+recording of D-53 (2026-10-06, `e23dc0f`), as recorded in
+[identity-and-authentication.md](identity-and-authentication.md) and verified
+against `backend/app` and `frontend/src`.
+
+Summary of the current state against this architecture:
+
+- **IMPLEMENTED:** the identity foundation (four states, roles without
+  `MEMBER`, `legal_consent` table), credentials (D-08, D-21, D-42), server-side
+  sessions and their concurrency protections (§7.5), browser authentication
+  with login, logout and `/auth/me` (§7.6), login throttling (D-41), the
+  Origin + Fetch Metadata guard (D-44), pending-identity login refusal (D-45)
+  and authenticated password change (D-29).
+- **CURRENT PRE-D-53:** registration and email verification exist but predate
+  D-47 to D-53: token-only activation, no restart, no resend, synchronous
+  token generation, no email delivery (rows below; C-09, C-20, C-22).
+- **TARGET, NOT IMPLEMENTED:** the pending-registration lifecycle constrained
+  by D-06, D-17, D-20 and D-47 to D-53 (§5.2, §6.1, §6.2, §6.8–§6.10); password
+  reset (D-10); admin lifecycle routes and UI; the frontend authentication
+  lifecycle. Exact API, schema, locking, provider and worker details remain
+  implementation detail (§12.2) unless a decision constrains them.
 
 | Area | Current implementation | Target |
 |---|---|---|
-| Registration endpoint | `POST /api/v1/auth/register` | To be defined in implementation |
+| Registration endpoint | `POST /api/v1/auth/register` (pre-D-53: creates a pending identity, issues a token, sends nothing) | Lifecycle semantics locked by D-06, D-17, D-20, D-47 to D-53 (§5.2, §6.1, §6.10); endpoint path and request/response shape are implementation detail |
 | State after registration | `PENDING_VERIFICATION`, no role (Phase 01, revision `38eeed05f0b0`) | `PENDING_VERIFICATION`; no role (D-19) |
 | Repeat registration, existing address | Issues no token; changes nothing, including for a `PENDING_VERIFICATION` address (no restart) | Single pending identity, restartable through email ownership (D-17); an accepted restart atomically replaces the candidate credential, invalidates earlier verification proofs and commits a new verification intent, without extending the 7-day pending lifetime (D-53) |
-| Identity states | Four states persisted (Phase 01); `DISABLED` migrated to `DEACTIVATED`; no suspend/restore/deactivate operation yet | Four states (D-11) |
+| Identity states | Four states persisted (Phase 01); `DISABLED` migrated to `DEACTIVATED`; suspend/restore/deactivate exist as services that lock the identity and revoke sessions, with no route or admin UI | Four states (D-11); ADMIN-only operations (D-19) |
 | Terms / Privacy acceptance | `legal_consent` table exists (Phase 01); not yet captured at registration | Required; append-only consent record (D-20) |
 | Verification token | `secrets.token_urlsafe(32)`; SHA-256 hash; ~24 h; single-use; generated synchronously in the registration transaction; issuing a token deletes every earlier unconsumed one (no overlap) | Link with fragment token; no session (D-18); 30 min lifetime, bounded overlap within one candidate-credential state (D-48, D-49, D-53); generated at asynchronous send time (D-52.1) |
 | Verification delivery | **Not implemented** (token discarded by the route) | Transactional email (D-22) |
@@ -1287,8 +1304,8 @@ Phase 03B keep the state recorded at `476aadc`.
 | Lifetime | 30 d idle / 90 d absolute; ADMIN 12 h idle; renewal at most every 5 min (Phase 03A/03B) | 30 d idle / 90 d absolute; ADMIN 12 h idle (D-16) — **implemented** |
 | Logout / revocation | `POST /auth/logout` revokes the presented session and clears the cookie (idempotent); suspend/deactivate and ADMIN changes revoke all sessions | Immediate server-side revocation — **implemented** |
 | Password hashing | Argon2id only; bcrypt removed (Phase 03B, D-42) | Argon2id (D-08) — **implemented** |
-| Password length | ≥ 12 characters, ≤ 72 UTF-8 bytes | 12–128 characters |
-| Breached-password check | Not implemented | Blocklist + k-anonymity (D-21) |
+| Password length | 12–128 characters of the NFKC canonical form, never truncated (credentials foundation, PR #75) | 12–128 characters (D-08) — **implemented** |
+| Breached-password check | Local blocklist and contextual checks; Pwned Passwords k-anonymity range lookup, fail-open (PR #75) | Blocklist + k-anonymity (D-21) — **implemented** |
 | Password reset / change | Change implemented: `POST /auth/change-password` (Phase 03C, [record](WOLVSTREET_Layer1_Phase03C_Password_Change.md)). Reset not implemented (blocked by C-20) | D-10, D-29 |
 | Rate limiting | Login: per client IP + identifier and per client IP, independent transaction before Argon2id (Phase 03B, D-41). Password change: current-password check per identity, same pattern (Phase 03C). Registration, resend and reset not yet | Required (§11.1) |
 | Browser API | Relative same-origin `/api/v1`; no API URL configuration (Phase 03B) | Relative `/api/v1` (D-14) — **implemented** |
@@ -1314,21 +1331,21 @@ that now settles the target; the repository change still has to happen.
 | C-02 | Name of Layer 4 | WOLVSTREET_ARCHITECTURE.md §3.4, §10: **Future Financial Network** | Naming only; Layer 4 out of scope | Upstream naming decision needed |
 | C-03 | Authenticated environment location | Product Architecture v2 §48.1 and PD-8, WOLVSTREET_ARCHITECTURE.md §9.3, frontend FQ-01/§16.4 list the Portal location as **open** | D-02, D-14, D-15 lock `app.wolvstreet.com` (and `/admin`) | Adopt into Product Architecture v2 and close FQ-01, after confirming `app.wolvstreet.com` is the conceptual "Portal" |
 | C-04 | Password hashing | `core/security.py`, identity note: bcrypt via passlib (`bcrypt` pinned to 4.0.1) | D-08: Argon2id | **Resolved (Phase 03B, D-42):** bcrypt removed without a migration path (no real credentials existed) |
-| C-05 | Password maximum | `services/identity.py`, identity note: ≤ 72 UTF-8 bytes | D-08: 128 characters | Implementation |
-| C-06 | Breached-password screening | Identity note: "not part of the policy" | D-21 | Implementation; update note |
-| C-07 | Identity states | `AccountStatus` = `ACTIVE`/`DISABLED`; identity note: "Email verification is a separate identity fact, **not** an account status"; Academy spec describes identity as `ACTIVE / DISABLED` | D-11; D-19: `DISABLED` → `DEACTIVATED` | Forward migration. **Hazard:** PostgreSQL cannot drop enum values; the existing `accountstatus` type and history must not be rewritten destructively |
-| C-08 | Role at registration | `register_account` grants `MEMBER`; identity note prescribes `MEMBER` for onboarding | D-19: `MEMBER` retired | Implementation and data migration |
+| C-05 | Password maximum | `services/identity.py`, identity note: ≤ 72 UTF-8 bytes | D-08: 128 characters | **Resolved (credentials foundation, PR #75):** 12–128 characters |
+| C-06 | Breached-password screening | Identity note: "not part of the policy" | D-21 | **Resolved (credentials foundation, PR #75):** blocklist + k-anonymity check; identity note updated |
+| C-07 | Identity states | `AccountStatus` = `ACTIVE`/`DISABLED`; identity note: "Email verification is a separate identity fact, **not** an account status"; Academy spec describes identity as `ACTIVE / DISABLED` | D-11; D-19: `DISABLED` → `DEACTIVATED` | **Resolved in code (revision `38eeed05f0b0`):** four states, `DISABLED` mapped forward. The Academy specification still describes `ACTIVE / DISABLED` (documentation only) |
+| C-08 | Role at registration | `register_account` grants `MEMBER`; identity note prescribes `MEMBER` for onboarding | D-19: `MEMBER` retired | **Resolved in code (revision `38eeed05f0b0`):** registration grants no role, `MEMBER` removed from `identityrole`; identity notes updated. `WOLVSTREET_ARCHITECTURE.md`, the Academy and the Lab specifications still mention `MEMBER` (documentation only) |
 | C-09 | Restarting a pending registration | Repeat registration issues no token; an address squatted by an unverified registration cannot be reclaimed | D-17, D-53 (accepted restart replaces the candidate credential atomically; pending lifetime not extended) | Implementation |
 | C-10 | Terms / Privacy acceptance | `RegistrationRequest` accepts only email, password, full name | D-20 | Implementation |
 | C-11 | Out-of-date frontend references | Identity note refers to `frontend/src/auth/adminSession.js`; frontend design spec §2 and §16.4 describe `localStorage` tokens and an admin `/login`. None exist in `frontend/src` | — | Correct those documents |
-| C-12 | Admin registration of unverified identities | Academy admin "register on behalf" checks only `is_active` | Once pending identities are not `ACTIVE`, that check excludes them | Resolved by D-11/D-17 at implementation; confirm with a test |
+| C-12 | Admin registration of unverified identities | Academy admin "register on behalf" checks only `is_active` | Once pending identities are not `ACTIVE`, that check excludes them | **Resolved:** pending identities are refused; covered by `tests/test_academy_participant_services.py` |
 | C-13 | Bearer JWT authentication | `core/deps.py` (`OAuth2PasswordBearer`), `/auth/login` and `/auth/token` return tokens, `python-jose`, `JWT_SECRET_KEY` validation | D-04, D-15 | **Resolved (Phase 03B, D-43):** removed; cookie sessions only |
 | C-14 | CORS | `config.py` requires `CORS_ORIGINS` in production; `main.py` enables `CORSMiddleware` with credentials | D-14 | **Resolved (Phase 03B):** removed; `APP_ORIGIN` + D-44 guard |
 | C-15 | Absolute API URL | `frontend/vite.config.js` requires an absolute HTTPS `VITE_API_BASE_URL`; `api/client.js` defaults to `http://localhost:8000/api/v1` | D-14: relative `/api/v1` | **Resolved (Phase 03B):** relative `/api/v1`; dev proxy keeps `Host` |
-| C-16 | Out-of-date technical notes | `identity-product-participant-boundary.md` says no participant record exists (`AcademyParticipant` exists); `authorization-boundaries.md` says layer 3 is empty (`core/academy_access.py` exists); `UserAccount` docstring says there is no public signup endpoint | — | Correct those documents/docstring |
+| C-16 | Out-of-date technical notes | `identity-product-participant-boundary.md` says no participant record exists (`AcademyParticipant` exists); `authorization-boundaries.md` says layer 3 is empty (`core/academy_access.py` exists); `UserAccount` docstring says there is no public signup endpoint | — | **Partly resolved (2026-10-06):** the boundary note and the docstring are corrected; the introductory note of `authorization-boundaries.md` still says layer 3 is empty |
 | C-17 | Legacy placeholders | `apps/wolvs/README.md` describes the retired social trading network; `apps/web/README.md` links an archived architecture, a "lead flow" and a protected admin app | Legacy context; not a design input | Correct or retire separately |
 | C-18 | Tests encoding the current model | `test_auth.py` (OAuth2 form, bearer, OpenAPI scheme), `test_identity_auth.py` (token claims and revocation), `test_identity_registration.py` (ACTIVE unverified MEMBER, duplicate address unchanged, 72-byte policy), `test_production_readiness.py` (CORS, token claims), `test_academy_api.py` (bearer headers) | Target architecture | **Resolved (Phase 03B):** rewritten around cookie sessions; JWT, CORS and bcrypt tests removed |
-| C-19 | Admin provisioning script | `scripts/create_admin.py` accepts 8-character passwords outside staging/production and enforces the 72-byte bcrypt limit | D-08, D-15 | Align with the password policy |
+| C-19 | Admin provisioning script | `scripts/create_admin.py` accepts 8-character passwords outside staging/production and enforces the 72-byte bcrypt limit | D-08, D-15 | **Resolved (credentials foundation, PR #75):** `create_admin` applies the shared password policy |
 | C-20 | Email delivery | No transactional email capability exists | D-22 | Implementation and procurement |
 | C-21 | Legal pages | No Terms or Privacy pages exist (`frontend/src/content/site.js`: "there are no legal pages yet") | D-20 | **Launch blocker** for public registration |
 | C-22 | Verification and registration token handling | `verify_email` (`services/identity.py`) activates on the token alone, locks only the token row (not the `UserAccount` anchor) and leaves other outstanding tokens valid; `issue_email_verification_token` generates the token synchronously in the registration transaction and deletes earlier unconsumed tokens; `register_account` and the `/auth/register` route describe that synchronous token as the hand-off point for future email delivery | D-36, D-48, D-49, D-52.1, D-52.2, D-53 | Implementation; correct the code comments when implemented |
@@ -1412,6 +1429,7 @@ one, the later entry says so.
 | 5 | 2026-10-06 | Architecture Council transactional security email decisions D-47 to D-51 recorded (documentation only; nothing implemented); §6.8 added; §6.2, §6.7, "How to read", §12.1 and §12.2 annotated where D-49 and D-51 settle earlier implementation-detail or deferred items; D-01 to D-46 unchanged |
 | 6 | 2026-10-06 | Architecture Council decision D-52 (D-52.1 to D-52.7, security email intent and token custody) recorded (documentation only; nothing implemented); §6.9 added; §6.8 annotated with the D-50 budget-wording clarification ("committed verification-email intents") and the D-51 originating-transaction clarification; §6.7, §12.1 and §12.2 annotated; D-01 to D-51 rows unchanged |
 | 7 | 2026-10-06 | Architecture Council decision D-53 (pending-registration credential binding and credential-proven activation) recorded (documentation only; nothing implemented); §6.10 added; §3.3, §5.2, §5.6, §6.1, §6.2 and §12.2 annotated; §13.1 current-vs-target rows for repeat registration, verification token, verification activation, pending candidate credential and resend updated; C-09 given D-53 direction; C-22 added; D-01 to D-52 rows unchanged |
+| 8 | 2026-10-06 | Documentation reconciliation (no decision added or changed): Maturity line, §13.1 introduction and rows (registration endpoint, identity states, password length, breached-password check) and the closing status updated to the implemented state; C-05, C-06, C-19 marked resolved by the credentials foundation, C-07, C-08 resolved in code, C-12 resolved, C-16 partly resolved; D-01 to D-53 unchanged |
 
 ### 14.2 Changing this document
 
@@ -1435,6 +1453,8 @@ The Layer 1 authentication architecture has completed Architecture Council
 review; locked decisions run through D-53. Remaining work is implementation-level unless implementation reveals a
 genuine architectural conflict.
 
-Authentication implementation must begin only after this architecture PR is
-reviewed and merged. The authentication described here is **not** implemented;
-the current implementation is described in §13.1.
+Implementation follows the locked decisions in separately scoped tasks. The
+identity, credential, session, browser-authentication and password-change
+parts are implemented; registration and verification are still pre-D-53, and
+the V2 Pending Identity Lifecycle (D-06, D-17, D-20, D-47 to D-53) is the next
+implementation seam. §13.1 describes the current implementation.

@@ -1,8 +1,22 @@
 # WOLVSTREET — Phase 2 Engineering State
 
 **Status:** Engineering checkpoint (not a product specification)
-**Checkpoint baseline:** `dev` at `527eea4` (merge of PR #45, Phase 2 Task 06), amended in Task 09 (`dev` at `051c52d`) and Task 10 (branch `task/phase2-10-clean-slate-schema-reset` from `dev` at `68bf5ad`)
-**Alembic head at this checkpoint:** `67d220efa493` — V2 foundation baseline, the single revision of the active lineage (§6.1)
+**Checkpoint baseline:** `dev` at `e23dc0f` (merge of PR #82, Layer 1 decision D-53 recorded), 2026-10-06. Earlier checkpoints: `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
+**Alembic head at this checkpoint:** `d27a193d68ca` (login throttle). Active lineage: `67d220efa493` (V2 foundation baseline) → `36509b07b02c` → `15cfe65f434a` → `3ae223a8368d` → `38eeed05f0b0` → `643cc0a017ba` → `d27a193d68ca` (§6.1, §7.2)
+
+> **Where WOLVSTREET v2 stands (2026-10-06).** v2 is a clean architectural
+> reset; legacy implementation and documentation are **not** compatibility
+> requirements, and old tests or documents that encode retired semantics may
+> be rewritten or removed. Layer 1 authentication is governed by decisions
+> **D-01 to D-53** in the
+> [Layer 1 Authentication & Identity Architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md).
+> The identity, credential, session, browser-authentication and
+> password-change substrate is **IMPLEMENTED V2**. Registration and email
+> verification are still the **CURRENT PRE-D-53 IMPLEMENTATION** and are the
+> next implementation seam (§7.2, §10). Frontend authentication waits for that
+> backend lifecycle. Password recovery is separate and comes later. No D-54
+> exists; a new decision is recorded only if a genuine architectural ambiguity
+> appears (§9 rule 13).
 
 > **Clean-slate amendment (Task 09).** WOLVSTREET is **pre-production** and **V2
 > is authoritative**. Obsolete legacy business architecture may be removed
@@ -44,10 +58,19 @@ planned sequence, or when an open decision (§8) is resolved.
 
 ## 2. Current Phase 2 status
 
-Phase 2 is at the **end of the architectural / product-specification foundation
-stage**. The technical foundation (database baseline, identity, authorisation
-boundaries) and the Academy and Lab product specifications are complete. **No
-v2 Academy or v2 Lab domain has been implemented yet.**
+The architectural / product-specification foundation (Tasks 01–10) is
+complete. Since then:
+
+- the **V2 Academy domain** has been implemented in Phase 3 (Tasks 01–09:
+  models, services, API, attendance audit, reporting; §4.1–§4.3);
+- the **Layer 1 authentication architecture** was recorded (D-01 to D-53) and
+  its identity, credential, session, browser-authentication and
+  password-change substrate implemented (§7.2);
+- the public frontend was reset to the C3 foundation (§6.4).
+
+**No V2 Lab domain has been implemented.** Participant sign-in is not yet open
+on the public site, because the pending-identity lifecycle (registration,
+verification, email delivery) is not yet built to D-53 (§7.2).
 
 | Task | Title | Status | Commit | Merge |
 |---|---|---|---|---|
@@ -73,7 +96,25 @@ Engineering tasks after the specification foundation:
 
 | Task | Title | Status | Reference |
 |---|---|---|---|
-| 10 | Clean-Slate Schema Reset (legacy retirement + fresh V2 migration baseline) | **COMPLETED** on branch `task/phase2-10-clean-slate-schema-reset` (PR pending) | §6 |
+| 10 | Clean-Slate Schema Reset (legacy retirement + fresh V2 migration baseline) | **COMPLETED** | PR #49 → `16382b2`; §6 |
+| Phase 3, 01–08 | V2 Academy domain: foundation, event/session services, registration services, attendance and resources, API, test hygiene, attendance audit, operational reporting | **COMPLETED** | PRs #52–#59; §4.1–§4.3 |
+| Phase 3, 09 | Identity public account acquisition (`POST /auth/register`, `POST /auth/verify-email`) | **COMPLETED**, since reworked by the Layer 1 identity foundation; now CURRENT PRE-D-53 | PR #60; §7.2 |
+
+Layer 1 authentication tasks (canonical record:
+[Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md) §13.1):
+
+| Task | Title | Status | Reference |
+|---|---|---|---|
+| — | Layer 1 authentication architecture, D-01 to D-22 (D-29 and D-35 to D-39 recorded with 03A, D-40 to D-46 with 03B) | **LOCKED** | PR #73 → `4ff3991` |
+| — | Layer 1 identity database foundation (four identity states, `MEMBER` retired, `legal_consent`; revision `38eeed05f0b0`) | **IMPLEMENTED V2** | PR #74 → `35c6595` |
+| — | Credentials foundation (Argon2id, password policy, breached-password check) | **IMPLEMENTED V2** | PR #75 → `2c7452b` |
+| 03A | Server-side sessions (revision `643cc0a017ba`) | **IMPLEMENTED V2** | PR #76 → `af1fccb` |
+| 03B | Browser authentication cutover (cookie sessions, login/logout/me, login throttle, Origin + Fetch Metadata; JWT, CORS and bcrypt removed) | **IMPLEMENTED V2** | PR #77 → `a9c88ac`; [record](WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md) |
+| — | Transactional security email decisions D-47 to D-51 | **LOCKED** (not implemented) | PR #79 → `c868bdd` |
+| — | Security email intent and token custody, D-52 | **LOCKED** (not implemented) | PR #80 → `9be0a2a` |
+| 03C | Authenticated password change | **IMPLEMENTED V2** | PR #81 → `da402fb`; [record](WOLVSTREET_Layer1_Phase03C_Password_Change.md) |
+| — | Pending-registration credential binding, D-53 | **LOCKED** (not implemented) | PR #82 → `e23dc0f` |
+| **Next** | **V2 Pending Identity Lifecycle** | **NOT STARTED** | §7.2, §10 |
 
 ---
 
@@ -84,14 +125,16 @@ lives in the documents referenced.
 
 | Decision | Source |
 |---|---|
-| `UserAccount` is the single canonical WOLVSTREET identity. | [identity-and-authentication.md](identity-and-authentication.md) |
-| Platform roles (`UserRole`: `MEMBER`, `STAFF`, `MENTOR`, `ADMIN`) are separate from product participation; roles are non-hierarchical and imply no product membership. | [authorization-boundaries.md](authorization-boundaries.md) |
+| Layer 1 authentication and identity: decisions **D-01 to D-53** are authoritative (sessions, credentials, lifecycle, verification, security email, pending-registration credential binding). Decision numbers are not a progress counter; there is no D-54. | [Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md) §14 |
+| `UserAccount` is the single canonical WOLVSTREET identity: one person → one identity → many environment relationships. There are no Academy, Lab, Floor or Mind accounts. | Layer 1 D-01; [identity-and-authentication.md](identity-and-authentication.md) |
+| Identity lifecycle states are `PENDING_VERIFICATION`, `ACTIVE`, `SUSPENDED`, `DEACTIVATED`; only `ACTIVE` may authenticate. | Layer 1 D-11, D-17, D-19 |
+| Platform roles (`UserRole`: `STAFF`, `MENTOR`, `ADMIN`) are global operator roles, non-hierarchical, separate from product participation, and imply no product membership. An ordinary identity holds **no** role. The generic `MEMBER` role is retired. `ADMIN` authorises the admin console. | Layer 1 D-15, D-19; [authorization-boundaries.md](authorization-boundaries.md) |
 | Identity ≠ product membership ≠ authorisation. | [authorization-boundaries.md](authorization-boundaries.md), [identity-product-participant-boundary.md](identity-product-participant-boundary.md) |
 | Academy participation is owned by the Academy domain. | [WOLVS_Academy_Product_Specification.md](WOLVS_Academy_Product_Specification.md) §12, §21 |
 | Lab membership is owned by the Lab domain, keyed to `user_id`, and independent of Academy. | [WOLVS_Lab_Product_Specification.md](WOLVS_Lab_Product_Specification.md) §4, §9, §24 |
 | There is no generic `ProductMembership` table and no `require_product_membership()` dependency. | [identity-product-participant-boundary.md](identity-product-participant-boundary.md), [authorization-boundaries.md](authorization-boundaries.md) |
 | No new generic or product-specific platform role is introduced; product relationships are domain records. | Academy spec §4.2; Lab spec §7 |
-| Domain access is enforced by each domain's own access module layered after authentication and role checks (Academy and Lab: future domain-owned modules; the legacy `academy_access.py` was retired in Task 10). No policy engine or permission tables. | [authorization-boundaries.md](authorization-boundaries.md) |
+| Domain access is enforced by each domain's own access module layered after authentication and role checks (Academy: the V2 `app/core/academy_access.py`, Phase 3, over `AcademyParticipant`; Lab: future. The legacy `Student`-based module was retired in Task 10). No policy engine or permission tables. | [authorization-boundaries.md](authorization-boundaries.md) |
 | Academy and Lab are separate products with separate data, lifecycles and rules. | Product Architecture v2 §3, §8, §38 |
 | Academy → Lab is an optional progression, not a dependency, entitlement or mandatory funnel. | Product Architecture v2 §7, §28, §40 |
 | WOLVSTREET is pre-production; V2 is authoritative. Obsolete legacy Academy/Lab structures are **retired completely**: not preserved as history, no compatibility layer, no legacy migration compatibility. Valid shared infrastructure is retained. | [Clean-Slate Decisions](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md) D1–D6; Product Architecture v2 §42 |
@@ -130,8 +173,9 @@ This section is a summary; the specification governs Academy product behaviour.
 - **Unresolved questions that matter for upcoming work:** registration terms
   acknowledgement (OQ-4); notifications (OQ-5); STAFF operations (OQ-16).
   Account acquisition (OQ-1) is resolved at the architectural/identity level
-  (§4.4), but self-service launch still needs email delivery, resend
-  verification and abuse protection. The participant model (OQ-13) and the
+  (§4.4), but self-service launch still needs the V2 Pending Identity
+  Lifecycle (§7.2: D-53 registration and verification, email delivery,
+  resend, abuse controls) and the legal pages (Layer 1 C-21). The participant model (OQ-13) and the
   legacy paid-course cut-over (OQ-17) are resolved by the Clean-Slate Decisions.
 
 ### 4.1 Academy API (Phase 3 Task 05)
@@ -173,7 +217,10 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
 - **[deferred]** Academy audit trail for reschedules (§8.4); event unpublish / draft deletion (§18.1); participant
   directory and suspension (§18.4); cross-event reporting (§18.7); hosts and tags; IANA
   timezone validation. Self-service launch still needs the OQ-1 follow-ups
-  (§4.4: email delivery, abuse protection).
+  (§4.4, §7.2: the V2 Pending Identity Lifecycle).
+- Participant routes authenticate through the Layer 1 session
+  (`get_current_user` → `current_session`, cookie on the application host);
+  admin routes through `get_current_admin` (ADMIN role).
 
 ### 4.2 Attendance correction audit (Phase 3 Task 07)
 
@@ -209,26 +256,29 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
   product workflows. Public website navigation remains institution-first:
   there is no global `Sign Up | Log In`, and account creation is contextual
   to actions that require identity (Product Architecture v2 §48.1). Academy
-  event registration is the first consumer; the Portal's location is
-  **[open]**.
-- An identity-domain feature, not an Academy one: `POST /auth/register`
-  creates an ACTIVE, **unverified** `UserAccount` holding only MEMBER, and
-  `POST /auth/verify-email` consumes a single-use token. Login and
-  `get_current_user` require a verified email. Registration creates no
-  Academy participant, Lab member or other product record.
-- Revision `3ae223a8368d`: `useraccount.email_verified_at` (status stays
-  ACTIVE/DISABLED) and `email_verification_token` (SHA-256 digests only,
-  24-hour expiry). Pre-existing, operator-provisioned accounts were marked
-  verified.
-- **[deferred]** Email delivery, resend-verification, rate limiting / CAPTCHA /
-  abuse protection, password reset, MFA and OAuth/social login. Academy
-  self-service is **not** production-ready until these operational pieces
-  land. Details and the security decisions:
-  [identity-and-authentication.md](identity-and-authentication.md).
+  event registration is the first consumer. The Portal's location is
+  **[open]** in Product Architecture v2; Layer 1 D-02/D-14 lock
+  `app.wolvstreet.com` for the authenticated application (adoption pending,
+  Layer 1 C-03).
+- An identity-domain capability, not an Academy one. Registration creates a
+  `PENDING_VERIFICATION` `UserAccount` holding **no role** and no Academy
+  participant, Lab member or other product record. Only an `ACTIVE`, verified
+  identity can sign in.
+- The registration and verification code that exists today is the **CURRENT
+  PRE-D-53 IMPLEMENTATION** (§7.2). It is not the target. The target
+  lifecycle is governed by Layer 1 D-06, D-17, D-20 and D-47 to D-53.
+- *(Historical: Phase 3 Task 09 first created ACTIVE, unverified accounts
+  holding `MEMBER`. Revision `38eeed05f0b0` replaced that model: four identity
+  states, `MEMBER` retired.)*
+- Academy self-service is **not** production-ready until the V2 Pending
+  Identity Lifecycle and the legal pages land.
+  [identity-and-authentication.md](identity-and-authentication.md) describes
+  the implementation.
 - **Frontend principle (for a later task):** `Academy → Register for Event →
   Authentication`, `Lab → Apply → Authentication`, `Floor → Access →
-  Authentication`, not `Homepage → Sign Up / Log In`. The authenticated Portal
-  will become the persistent user environment.
+  Authentication`, not `Homepage → Sign Up / Log In`. The authenticated
+  application at `app.wolvstreet.com` (Layer 1 D-02, D-14) will become the
+  persistent user environment.
 
 ---
 
@@ -283,6 +333,9 @@ This section is a summary; the specification governs Lab product behaviour.
 
 ## 6. Clean-slate reset state (Task 10)
 
+*(This section records the Task 10 reset as executed. Later additive
+revisions and the Layer 1 work are in §2 and §7.2.)*
+
 The legacy business systems that were **settled for retirement** (Clean-Slate
 D1–D10) have been deleted, not migrated or preserved. Git history is the only
 record. The component-level map remains the
@@ -290,9 +343,10 @@ record. The component-level map remains the
 
 ### 6.1 Database and migrations
 
-- **Active lineage:** one revision, `67d220efa493` (V2 foundation baseline).
-  It creates `useraccount`, `userrole` and the `accountstatus` / `identityrole`
-  enum types, in the shape Task 02 established. Nothing else.
+- **Active lineage at Task 10:** one revision, `67d220efa493` (V2 foundation
+  baseline). It creates `useraccount`, `userrole` and the `accountstatus` /
+  `identityrole` enum types, in the shape Task 02 established. Nothing else.
+  It remains the root; later revisions are additive (header, §7.2).
 - **Retired:** the 20-revision legacy lineage (`f38950098cb3` → `b8d3e6f1a2c5`)
   and `alembic/bootstrap_e12a4b6c8d90.sql` were removed from the working tree.
   A database carrying a legacy revision is refused and must be recreated.
@@ -334,8 +388,14 @@ record. The component-level map remains the
 
 ### 6.3 Retained foundation
 
+*(Snapshot at Task 10. Since superseded in part by the Layer 1 work, §7.2:
+`IdentityRole` is now STAFF, MENTOR, ADMIN with `MEMBER` retired, and
+`AccountStatus` has the four Layer 1 states (revision `38eeed05f0b0`);
+`core/security.py`, JWT, `POST /auth/token` and CORS were removed in Phase
+03B.)*
+
 `UserAccount`, `UserRole`, `AccountStatus`, `IdentityRole` (MEMBER, STAFF,
-MENTOR, ADMIN — unchanged); `core/config.py` (deployment validation),
+MENTOR, ADMIN — unchanged at the time); `core/config.py` (deployment validation),
 `core/deps.py`, `core/security.py`, `core/time.py`; `services/identity.py`;
 `routes/auth.py`, `routes/health.py`; the `main.py` app factory, CORS,
 trusted-host and safe-error middleware; Alembic `env.py`;
@@ -367,27 +427,131 @@ Count-based route assertions were replaced by structural guards (D11).
   `backend/*.db`, `*.sqlite`) are legacy test artifacts and can be deleted
   locally; nothing depends on them.
 
-## 7. Completed engineering foundation (Tasks 01–04)
+## 7. Completed engineering foundation
+
+### 7.1 Phase 2 Tasks 01–04
 
 | Task | What was established |
 |---|---|
 | 01 | Alembic is the schema authority. An empty PostgreSQL database is built by `alembic upgrade head` alone. Bootstrap/verification scripts were updated. `tests/test_postgres_migrations.py` was added. The GitHub Actions workflow `.github/workflows/backend-tests.yml` was added with two jobs, SQLite pytest and PostgreSQL migrations, running on pushes to `dev`/`main` and on PRs targeting them. (The legacy root `f38950098cb3` it hardened was replaced by the V2 baseline in Task 10.) See [database-provisioning.md](database-provisioning.md). |
-| 02 | Migration `a3f1c9e7b2d4` renamed `adminuser` → `useraccount` in place, replaced `is_active` with `status` (`ACTIVE`/`DISABLED`), lower-cased emails with a CHECK, and added `userrole` (ADMIN granted to pre-existing accounts). JWT (HS256, `sub` + `exp`) is issued via `/auth/login` and `/auth/token`, with `/auth/me`. Status and roles are re-read on every request. There is no public registration; accounts are provisioned by `create_admin` / `services/identity.py`. See [identity-and-authentication.md](identity-and-authentication.md). |
-| 03 | Established the rule that product participation is owned by each product domain and keyed by `user_id`, with no `ProductMembership`. Its `Student`-based mechanism (`student.user_id`, backfill, `academy_participants.py`, `reconcile_student_identities`) was retired in Task 10; the rule stands. See [identity-product-participant-boundary.md](identity-product-participant-boundary.md). |
+| 02 | Migration `a3f1c9e7b2d4` renamed `adminuser` → `useraccount` in place, replaced `is_active` with `status` (`ACTIVE`/`DISABLED`), lower-cased emails with a CHECK, and added `userrole` (ADMIN granted to pre-existing accounts). JWT (HS256, `sub` + `exp`) is issued via `/auth/login` and `/auth/token`, with `/auth/me`. Status and roles are re-read on every request. There is no public registration; accounts are provisioned by `create_admin` / `services/identity.py`. **LEGACY / RETIRED in part:** JWT, `/auth/token`, `ACTIVE`/`DISABLED` and `MEMBER` were replaced by the Layer 1 work (§7.2); the `useraccount`/`userrole` tables stand. See [identity-and-authentication.md](identity-and-authentication.md). |
+| 03 | Established the rule that product participation is owned by each product domain and keyed by `user_id`, with no `ProductMembership`. Its `Student`-based mechanism (`student.user_id`, backfill, `academy_participants.py`, `reconcile_student_identities`) was retired in Task 10; the rule stands, and Phase 3 rebuilt it on the V2 `AcademyParticipant`. See [identity-product-participant-boundary.md](identity-product-participant-boundary.md). |
 | 04 | Request layering: authentication → platform role → domain participation → resource rules. It added `require_any_role`, `require_role`, `get_current_admin` and a legacy Academy access module (retired in Task 10; the layering pattern stands). Tests cover 401/403 semantics, route-guard inventory and import boundaries (the identity layer imports no product module). No schema change. See [authorization-boundaries.md](authorization-boundaries.md). |
 
-Known foundation debt (Task 04, updated in Task 10):
+Known foundation debt (Task 04, updated in Task 10 and after Phase 03C):
 
-- no individual token revocation (disabling the account is the mechanism);
+- *(resolved in Phase 03A/03B: sessions are server-side and individually
+  revocable; JWT was removed)*;
 - STAFF operations must be opted into route by route;
 - any future public write route (e.g. a V2 enquiry capture) needs rate
-  limiting designed with it.
+  limiting designed with it. Login and password change are throttled;
+  registration and verification are not yet (§7.2).
 
 (The public `POST /leads` / `POST /waitlist` routes and the legacy `*_admin_id`
 audit columns no longer exist.)
 
 CI status of individual runs is not recorded in Git history and is not asserted
 here. The workflow above is the required gate.
+
+### 7.2 Layer 1 identity and authentication
+
+**Authoritative:** [Layer 1 Authentication & Identity Architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md)
+(decisions D-01 to D-53; its §13.1 maps current vs target). The
+implementation is described in
+[identity-and-authentication.md](identity-and-authentication.md). This
+subsection only summarises.
+
+**IMPLEMENTED V2** (in code and tests on `dev`):
+
+| Area | State | Decisions |
+|---|---|---|
+| Identity foundation | `UserAccount` (identity + `full_name` profile), four lifecycle states, `email_verified_at`, `legal_consent` table; revision `38eeed05f0b0` | D-01, D-11, D-13, D-19, D-20 (table only) |
+| Roles | `UserRole` holds STAFF, MENTOR, ADMIN only; an ordinary identity holds none; `MEMBER` retired; ADMIN grant/removal revokes sessions under the identity row lock | D-15, D-19, D-36 |
+| Credentials | Argon2id only (bcrypt removed); 12–128 characters, no composition rules; local blocklist and contextual checks; k-anonymity breached-password check, fail-open | D-08, D-21, D-42 |
+| Sessions | Server-side `auth_session`, hashed tokens, 30-day idle / 90-day absolute (ADMIN 12-hour idle), throttled renewal, revocation, bounded cleanup functions (no scheduler yet) | D-04, D-05, D-15, D-16, D-35 to D-39 |
+| Browser authentication | `__Host-wolvstreet_session` cookie on the application host only; `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`; no JWT, bearer token or CORS | D-04, D-40, D-43 |
+| Login throttling | Independent committed counters before Argon2id; per client IP + identifier and per client IP | D-41 |
+| Request security | Origin + Fetch Metadata guard on unsafe requests, including login | D-44 |
+| Pending login | Correct password on a pending identity → `403 email_verification_required`, no session | D-45 |
+| Password change | `POST /auth/change-password`: current password verified, all sessions revoked, one new session for the changing browser, throttled per identity | D-10, D-29 |
+| Session concurrency | `UserAccount` row as serialization anchor; session creation re-checks state and credential hash under `FOR SHARE`; no lock held during hashing; PostgreSQL race tests in CI | D-36, D-39 |
+| Lifecycle services | `suspend_identity`, `deactivate_identity`, `restore_identity` as services only (no route, no admin UI) | D-11, D-19 |
+
+**LOCKED, NOT IMPLEMENTED:** the transactional security-email architecture,
+D-47 to D-52 (identity security subsystem; verification-token overlap and
+timing; resend abuse control; durable PostgreSQL-backed outbox and worker;
+send-time token generation; intent validity and custody), and D-53
+(pending-registration credential binding and credential-proven activation).
+Recording a decision does not implement it.
+
+**CURRENT PRE-D-53 IMPLEMENTATION** (registration and verification; not the
+target):
+
+- `POST /auth/register` → `register_account` (`app/services/identity.py`)
+  creates a `PENDING_VERIFICATION` identity with no role and stores the
+  Argon2id hash of the submitted password on it. It does not record Terms or
+  Privacy acceptance.
+- A registration for an address that already has an identity, pending or
+  not, changes nothing and issues no token. **Registration restart does not
+  exist**, so an address squatted by an unverified registration cannot be
+  reclaimed (Layer 1 C-09).
+- A verification token is generated **synchronously** in the registration
+  transaction (24-hour expiry, SHA-256 digest stored). The route discards
+  the plaintext: **no email is sent**. Issuing a token deletes the earlier
+  unconsumed ones (no D-48 overlap).
+- `POST /auth/verify-email {token}` activates on the **token alone**
+  (`PENDING_VERIFICATION → ACTIVE`). There is no credential proof, it locks
+  only the token row (not the `UserAccount` anchor), and it does not
+  invalidate other outstanding tokens (Layer 1 C-22). It creates no session.
+- **Not implemented:** credential-proven activation, registration restart,
+  resend, registration/verification throttling, durable asynchronous
+  security-email delivery (outbox, worker, provider; Layer 1 C-20), pending
+  cleanup after 7 days, and consent capture at registration (C-10).
+
+**LOCKED TARGET.** The pending-registration lifecycle is governed by D-06
+(registration fields), D-17 (pending ownership, 7-day cleanup), D-20 (legal
+consent) and D-47 to D-53, with D-53 as the latest locked clarification
+(Layer 1 §5.2, §6.1, §6.2, §6.8–§6.10). Exact API schemas, database schema,
+lock ordering, email provider, templates, worker implementation and throttle
+numbers remain implementation detail unless a decision already constrains
+them.
+
+**NEXT IMPLEMENTATION SEAM: V2 Pending Identity Lifecycle.** Every item below
+is already constrained by a locked decision:
+
+| Item | Constrained by |
+|---|---|
+| Registration (fields, password policy, generic responses, consent record) | D-06, D-08, D-17, D-20, D-21 |
+| Candidate credential binding on the pending identity | D-53 |
+| Registration restart (atomic replacement, proof invalidation, new intent, abuse controls, no lifetime extension) | D-17, D-50, D-52.2, D-52.5, D-53 |
+| Verification-email intent (durable, committed with identity state) | D-51, D-52.1, D-52.2, D-52.6 |
+| Email proof (link token in the URL fragment, hashed, single-use, 30-minute lifetime, bounded overlap) | D-07, D-18, D-48, D-49, D-52.3, D-53 |
+| Credential-proven activation (token + current candidate credential, under the identity anchor, no session) | D-18, D-36, D-39, D-41, D-53 |
+| Resend (not restart; cooldown and rolling budget) | D-48, D-49, D-50, D-52.5, D-53 |
+| Pending cleanup after 7 days | D-17, D-52.6 |
+| Asynchronous security-email delivery (outbox, worker, provider abstraction) | D-22, D-47, D-51, D-52 |
+
+The email vendor is not locked (D-22). Public registration also needs the
+Terms and Privacy pages (Layer 1 C-21, launch blocker).
+
+**DEFERRED / SEPARATE** (not part of the next seam):
+
+- **Password recovery (reset).** Its policy is locked (D-10, Layer 1 §6.5)
+  and it will share the D-51/D-52 email substrate, but it is a separate,
+  later task and is not part of the pending flow (§5.2).
+- **MFA, passkeys, social/federated login, magic-link and email-OTP login,
+  username and phone** — DEFERRED (Layer 1 §12.1).
+- **Layer 2+ identity redesign** — out of scope; Layer 1 is the identity.
+- **Infrastructure for sophistication alone** — no Redis, Kafka, RabbitMQ or
+  event bus; the outbox is PostgreSQL-backed (D-04, D-51, Layer 1 §12.1).
+- Admin lifecycle routes and admin UI, session-management UI and email change
+  are not part of the next seam.
+
+**Frontend.** The frontend authentication lifecycle (registration,
+verification page, sign-in, account screens) follows the backend lifecycle
+semantics, must not become their source of truth, and waits for the V2
+Pending Identity Lifecycle. Today `frontend/src` makes no authentication
+call; the public Access page says participant sign-in is not yet open.
 
 ---
 
@@ -409,8 +573,8 @@ hard-code them as if they were decided (Lab spec §31; Academy spec §26.2).
 
 | Decision | Reference |
 |---|---|
-| Account acquisition: resolved at the identity level (§4.4); self-service launch still needs email delivery, resend verification and abuse protection. Self-serve Lab admission remains open | Academy OQ-1; Lab LOQ-8 |
-| Location (URL / domain / path) of the authenticated WOLVSTREET Portal | Product Architecture v2 §48.1 [open] |
+| Account acquisition: resolved at the identity level (§4.4); the lifecycle is constrained by Layer 1 D-06, D-17, D-20, D-47 to D-53 and only its implementation remains (§7.2). Self-serve Lab admission remains open | Academy OQ-1; Lab LOQ-8 |
+| Location of the authenticated WOLVSTREET Portal: open in Product Architecture v2; Layer 1 D-02/D-14 lock `app.wolvstreet.com` for the authenticated application, adoption into v2 pending | Product Architecture v2 §48.1 [open]; Layer 1 C-03 |
 | Lab billing, tax/GST, payment, renewal and refund model | Lab LOQ-1 |
 | Lab admission / joining model | Lab LOQ-8 |
 | Lab agreement / terms mechanism and text | Lab LOQ-2 |
@@ -420,7 +584,7 @@ hard-code them as if they were decided (Lab spec §31; Academy spec §26.2).
 | Payment provider selection (after the V2 billing model; the legacy Razorpay integration was retired in Task 10) | Clean-Slate D10; Lab LOQ-1 |
 | Relationship of future Floor, Mind and Intelligence to Lab | Lab LOQ-24, LOQ-25, LOQ-26 |
 | STAFF (non-admin) operations for Academy and Lab | Academy OQ-16; Lab LOQ-20 |
-| Notifications capability | Academy OQ-5; Lab §33 D8 |
+| Notifications capability (security email is **not** this: it is part of the Layer 1 identity security subsystem, D-47) | Academy OQ-5; Lab §33 D8 |
 
 This document does not answer these questions.
 
@@ -471,6 +635,14 @@ enquiry model remains open.
     behaviour they pin (Clean-Slate D11).
 12. **Documentation identifies open decisions** instead of silently inventing
     them.
+13. **Locked decisions are not reopened by implementation.** Layer 1 work
+    implements D-01 to D-53 as recorded. Decision numbers are not a progress
+    counter: a new decision (D-54) is recorded only when implementation
+    exposes a genuine architectural ambiguity that the locked decisions
+    cannot resolve, and the work stops to raise it rather than inventing it.
+14. **Legacy is not a compatibility constraint.** Old tests or documents that
+    encode retired semantics (for example `MEMBER` onboarding, JWT, ACTIVE
+    unverified accounts) are rewritten or removed, not preserved.
 
 ---
 
@@ -480,18 +652,25 @@ This is a **working engineering sequence**. It is not a locked roadmap and may
 change after product/architecture review, especially as the open decisions in
 §8.3 are resolved.
 
-0. ~~Clean-slate implementation~~ — **done in Task 10** (§6): legacy domains
-   retired, fresh V2 migration baseline, count-based tests replaced.
-1. **Next — Task 11:** Academy domain model & persistence design (from the
-   Academy spec, on the identity foundation only)
-2. Academy implementation slices
-3. Lab domain model & persistence design (from the Lab spec, including the V2
-   billing design; no legacy migration)
-4. Lab implementation slices
-5. Experience / frontend integration (public Academy and Lab pages, participant
-   and member workspaces, admin screens)
-6. Applied practice capabilities
-7. Later: Phase 3 simulation / trading infrastructure
+0. ~~Clean-slate implementation~~ — **done in Task 10** (§6).
+1. ~~Academy domain model, persistence and implementation slices~~ — **done in
+   Phase 3** (§4.1–§4.3).
+2. ~~Layer 1 identity, credential, session, browser-authentication and
+   password-change substrate~~ — **done** (§7.2).
+3. **Next — V2 Pending Identity Lifecycle** (§7.2): registration, candidate
+   credential binding, registration restart, verification intent, email
+   proof, credential-proven activation, resend, pending cleanup and
+   asynchronous security-email delivery, implementing D-06, D-17, D-20 and
+   D-47 to D-53.
+4. Frontend authentication lifecycle, following the backend semantics of
+   step 3.
+5. Password recovery (D-10), on the same security-email substrate.
+6. Lab domain model & persistence design (from the Lab spec, including the V2
+   billing design; no legacy migration), then Lab implementation slices.
+7. Experience / frontend integration (participant and member workspaces,
+   admin screens).
+8. Applied practice capabilities.
+9. Later: simulation / trading infrastructure.
 
 ---
 
@@ -503,6 +682,12 @@ change after product/architecture review, especially as the open decisions in
 > derive requirements from retired v1 architecture unless a specific
 > historical reference is required. Retired documents are in
 > [docs/archive/](archive/README.md) and are never a source of truth.
+>
+> Order of authority when sources disagree: (1) locked v2 architecture and
+> decisions, (2) current v2 design documents, (3) current v2 implementation,
+> (4) legacy implementation, (5) legacy documentation. Where the current
+> implementation differs from a locked decision, the document says so
+> (CURRENT vs TARGET) instead of treating the code as the target.
 
 | Source | Authority for |
 |---|---|
@@ -510,6 +695,7 @@ change after product/architecture review, especially as the open decisions in
 | [WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md](WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md) | Ecosystem and product-architecture source of truth (v2.1). Changes to product direction happen here first. |
 | [WOLVS_Academy_Product_Specification.md](WOLVS_Academy_Product_Specification.md) | Academy product source of truth |
 | [WOLVS_Lab_Product_Specification.md](WOLVS_Lab_Product_Specification.md) | Lab product source of truth |
+| [WOLVSTREET_Layer1_Authentication_Identity_Architecture.md](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md) | Layer 1 authentication and identity architecture: locked decisions D-01 to D-53; §13.1 maps current vs target. Phase records: [03B](WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md), [03C](WOLVSTREET_Layer1_Phase03C_Password_Change.md) |
 | [WOLVSTREET_PreProduction_Clean_Slate_Decisions.md](WOLVSTREET_PreProduction_Clean_Slate_Decisions.md) | Clean-slate / legacy-retirement decisions (D1–D11); these override preservation language anywhere else |
 | [WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md](archive/WOLVSTREET_PreProduction_Legacy_Retirement_Inventory.md) | Component-level retirement map (superseded by the decisions where they differ) |
 | [WOLVSTREET_Long_Term_Ecosystem_Vision.md](archive/WOLVSTREET_Long_Term_Ecosystem_Vision.md) | **Superseded** by the foundational set (2026-09-30); historical record only |
