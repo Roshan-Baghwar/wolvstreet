@@ -1125,8 +1125,8 @@ Phase 03B keep the state recorded at `476aadc`.
 | Password hashing | Argon2id only; bcrypt removed (Phase 03B, D-42) | Argon2id (D-08) — **implemented** |
 | Password length | ≥ 12 characters, ≤ 72 UTF-8 bytes | 12–128 characters |
 | Breached-password check | Not implemented | Blocklist + k-anonymity (D-21) |
-| Password reset / change | Not implemented | D-10 |
-| Rate limiting | Login only: per client IP + identifier and per client IP, independent transaction before Argon2id (Phase 03B, D-41). Registration, resend and reset not yet | Required (§11.1) |
+| Password reset / change | Change implemented: `POST /auth/change-password` (Phase 03C, [record](WOLVSTREET_Layer1_Phase03C_Password_Change.md)). Reset not implemented (blocked by C-20) | D-10, D-29 |
+| Rate limiting | Login: per client IP + identifier and per client IP, independent transaction before Argon2id (Phase 03B, D-41). Password change: current-password check per identity, same pattern (Phase 03C). Registration, resend and reset not yet | Required (§11.1) |
 | Browser API | Relative same-origin `/api/v1`; no API URL configuration (Phase 03B) | Relative `/api/v1` (D-14) — **implemented** |
 | CORS | Removed; replaced by the Origin / Fetch Metadata guard (Phase 03B, D-44) | Not part of the architecture (D-14) — **implemented** |
 | Admin UI | None in the current frontend | `app.wolvstreet.com/admin` (D-15) |

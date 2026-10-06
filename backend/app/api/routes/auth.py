@@ -18,22 +18,28 @@ from app.schemas.auth import (
     EmailVerificationResponse,
     LoginRequest,
     MessageError,
+    PasswordChangeRequest,
     RegistrationAcceptedResponse,
     RegistrationRequest,
 )
 from app.services.auth_sessions import ResolvedSession, SessionNotCreated, revoke_session_by_token
+from app.services.credentials import PasswordRejected
 from app.services.identity import (
+    CurrentPasswordIncorrect,
     EmailVerificationFailed,
     EmailVerificationRequired,
     LoginRefused,
+    PasswordChangeRefused,
     RegistrationError,
+    apply_password_change,
     establish_session,
     normalise_email,
+    prepare_password_change,
     register_account,
     verify_email,
     verify_login,
 )
-from app.services.login_throttle import record_login_attempt
+from app.services.login_throttle import record_login_attempt, record_password_change_attempt
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 settings = get_settings()
@@ -52,11 +58,19 @@ logger = logging.getLogger("wolvstreet.auth")
 # /auth is Cache-Control: no-store.
 
 _INCORRECT_CREDENTIALS = "Incorrect email or password"
+_AUTHENTICATION_REQUIRED = "Authentication required."  # the answer of current_session (app/core/deps.py)
 _LOGIN_RESPONSES = {
     401: {"model": MessageError, "description": "Unknown identity, wrong password, suspended or deactivated (one answer)"},
     403: {"model": CodedError, "description": "`email_verification_required` (correct password, unverified identity), "
                                               "or `request_origin_rejected`"},
     429: {"model": CodedError, "description": "`login_throttled`; see `Retry-After`"},
+}
+_PASSWORD_CHANGE_RESPONSES = {
+    401: {"model": MessageError, "description": "No valid session, or the session ended or the identity changed "
+                                                "during the change (nothing changed)"},
+    403: {"model": CodedError, "description": "`current_password_incorrect`, or `request_origin_rejected`"},
+    422: {"description": "Request shape, or the new password does not meet the password policy"},
+    429: {"model": CodedError, "description": "`password_change_throttled`; see `Retry-After`"},
 }
 
 
@@ -153,6 +167,58 @@ def logout(request: Request, token: Optional[str] = Depends(session_cookie),
         session.commit()
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     clear_session_cookie(response)
+    return response
+
+
+@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT, response_class=Response,
+             responses=_PASSWORD_CHANGE_RESPONSES)
+def change_password(payload: PasswordChangeRequest, resolved: ResolvedSession = Depends(current_session),
+                    session: Session = Depends(get_session)) -> Response:
+    """Change the signed-in identity's password. On success every session of
+    the identity is revoked, this browser receives a new session cookie and
+    the body is empty; other browsers must sign in again (D-29).
+
+    1. The current-password check is counted and committed in its own
+       transaction, before any verification (D-41 pattern); over the limit
+       is 429.
+    2. The current password is verified, and the new one screened and hashed,
+       with no transaction open.
+    3. One short transaction on the identity row stores the credential,
+       revokes every session and creates one new session (D-36).
+    4. Only after that commit is the cookie set.
+    """
+    user_id, session_id = resolved.user.id, resolved.auth_session.id
+    decision = record_password_change_attempt(session, user_id=user_id)
+    session.commit()  # independent of everything that follows: a failure below cannot roll it back
+    if not decision.allowed:
+        logger.warning("Password change throttled")
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"code": "password_change_throttled",
+                    "message": "Too many password change attempts. Try again later."},
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+        )
+    try:
+        prepared = prepare_password_change(session, user_id, payload.current_password, payload.new_password)
+    except CurrentPasswordIncorrect:
+        logger.warning("Password change rejected: current password incorrect")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "current_password_incorrect", "message": "The current password is incorrect."},
+        )
+    except PasswordRejected as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc))
+    except PasswordChangeRefused:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_AUTHENTICATION_REQUIRED)
+    try:
+        issued = apply_password_change(session, prepared, current_session_id=session_id)
+        session.commit()
+    except PasswordChangeRefused:  # the session ended or the identity changed since verification
+        session.rollback()
+        logger.warning("Password change refused: identity or session changed during the change")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_AUTHENTICATION_REQUIRED)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    set_session_cookie(response, issued.token, absolute_expires_at=issued.absolute_expires_at)
     return response
 
 

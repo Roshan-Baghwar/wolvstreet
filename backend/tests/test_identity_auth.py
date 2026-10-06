@@ -435,6 +435,7 @@ def test_provisioning_rejects_invalid_or_reserved_email_addresses(email):
 # or identity-only route is a deliberate decision recorded by adding it.
 NON_ADMIN_ROUTES = {
     ("GET", "/auth/me"): "identity",
+    ("POST", "/auth/change-password"): "identity",
     ("POST", "/auth/login"): "public",
     # Revokes whatever session the cookie names, valid or not; idempotent.
     ("POST", "/auth/logout"): "public",

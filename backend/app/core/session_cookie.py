@@ -1,7 +1,8 @@
 """The Layer 1 session cookie contract (architecture §7.4, §11.1, D-40).
 
-Issued only by login and cleared only by logout, both on the application
-host ``app.wolvstreet.com`` (Phase 03B). A 401 never clears it: an older
+Issued only by login and by password change (which replaces every session
+with one new one, D-29, Phase 03C) and cleared only by logout, all on the
+application host ``app.wolvstreet.com`` (Phase 03B). A 401 never clears it: an older
 request failing must not destroy a cookie a newer login just set in another
 tab.
 
