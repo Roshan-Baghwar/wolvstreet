@@ -1,6 +1,6 @@
 # WOLVSTREET — Layer 1 Authentication & Identity Architecture
 
-> Status: **READY FOR IMPLEMENTATION** — Architecture Council review complete (decisions D-01 to D-22; session decisions D-29, D-35 to D-39; browser cutover decisions D-40 to D-46; transactional security email decisions D-47 to D-51). Phase 03A session infrastructure (§7.5) activated by the Phase 03B browser authentication cutover (§7.6, [cutover record](WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md))
+> Status: **READY FOR IMPLEMENTATION** — Architecture Council review complete (decisions D-01 to D-22; session decisions D-29, D-35 to D-39; browser cutover decisions D-40 to D-46; transactional security email decisions D-47 to D-52). Phase 03A session infrastructure (§7.5) activated by the Phase 03B browser authentication cutover (§7.6, [cutover record](WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md))
 > Scope: Internal — Layer 1 only
 > Last Updated: 2026-10-06
 > Source of Truth: Yes — for the **target** Layer 1 authentication and identity architecture. Not for the current implementation, which [identity-and-authentication.md](identity-and-authentication.md) describes (§13.1)
@@ -471,7 +471,8 @@ security/account notifications.
   an implementation, deployment and procurement decision.
 - **IMPLEMENTATION DETAIL:** the adapter, templates, send timing and
   bounce/failure handling. *(Send timing and failure semantics refined by
-  D-51, §6.8.)*
+  D-51, §6.8; token custody and delivery semantics by D-52, §6.9. Inbound
+  bounce, complaint and delivery callbacks are DEFERRED by D-52.7.)*
 
 ### 6.8 Transactional security email (LOCKED — D-47 to D-51)
 
@@ -526,6 +527,12 @@ configuration. The starting point discussed by the Council — 5 successful
 verification-email sends per pending identity per rolling hour — is an initial
 operational setting, not a locked number.
 
+*(Clarified by D-52.5, §6.9: the per-identity budget counts **committed
+verification-email intents**, not "successful sends". It never counts
+provider acceptance or mailbox delivery. The initial operational setting is
+therefore 5 committed verification-email intents per pending identity per
+rolling hour; the value itself is unchanged and remains configuration.)*
+
 **Failure and delivery semantics (D-51).** Security-email delivery is
 asynchronous to identity-state transactions and uses a **durable
 PostgreSQL-backed outbox**.
@@ -542,6 +549,14 @@ background worker:
   intent are committed **atomically** in the same transaction. Once that
   transaction commits, email-provider availability never rolls back or
   invalidates the identity state.
+
+  *(Clarified by D-52.1, §6.9: for security emails, the originating
+  transaction commits **identity state + the durable security-email intent**.
+  The security token and its hash are created when the asynchronous worker
+  processes the intent, not in the originating transaction. The D-51
+  guarantee is unchanged: identity state and the durable email intent are
+  committed atomically; provider delivery is asynchronous and cannot roll
+  back identity state.)*
 - Delivery is performed by a background worker, through the transactional
   email provider abstraction of D-22.
 - The worker distinguishes failure classes:
@@ -564,6 +579,177 @@ background worker:
 - **IMPLEMENTATION DETAIL:** outbox schema, worker scheduling, backoff
   parameters, retry limits, and the provider-error-to-class mapping, within
   the rules above.
+
+*(Intent validity, token custody across retries, delivery-outcome meaning,
+terminal intent states and durable outbox state are refined by D-52, §6.9.)*
+
+### 6.9 Security email intent and token custody (LOCKED — D-52)
+
+D-52 refines D-50 and D-51 (§6.8). It settles when security-email tokens
+exist, when a durable intent may still produce an email, and what WOLVSTREET
+may know and persist about delivery. It applies to **email verification** and
+**password-reset** emails. It gives both a common send-time generation and
+secret-custody architecture; it does **not** unify their token-lifecycle
+policies.
+
+**Token generation timing (D-52.1).** Security-email tokens are generated at
+asynchronous send time, not during the originating identity transaction.
+
+```text
+originating transaction:
+  identity state + durable security-email intent → commit
+worker, per intent:
+  1. verify the intent is still valid (D-52.2)
+  2. generate the security token
+  3. store only the token hash
+  4. send the plaintext token through the provider abstraction (D-22)
+```
+
+- Plaintext token material is never persisted.
+- The token lifetime begins when the token is generated for delivery.
+- This does not require a particular worker implementation.
+
+**Intent validity at send time (D-52.2).** A security-email intent may produce
+an email only if, at send time and within the appropriate identity
+serialization transaction (§7.5):
+
+1. the identity still exists;
+2. the identity is in the state required for that purpose — verification
+   requires `PENDING_VERIFICATION`; password reset requires `ACTIVE`;
+3. the intent has not been cancelled;
+4. the intent's send deadline has not expired.
+
+Any event that invalidates outstanding security tokens for a purpose also
+cancels the corresponding unsent security-email intents **in the same
+transaction**. These events include successful email verification,
+pending-registration restart (D-17), successful password reset, authenticated
+password change, suspension, deactivation, and pending-identity cleanup or
+removal.
+
+- The send-time check is operational hygiene, **not** the security boundary.
+  The security boundary remains token consumption, where the token must be
+  valid, single-use, unexpired, associated with the correct purpose and
+  identity, and compatible with the current identity state (§6.2, §6.5).
+- At most one unsent intent exists per `(identity, purpose)`. Repeated
+  requests while an eligible unsent intent exists may merge into it rather
+  than create additional queued work.
+- Each intent has a bounded send deadline, established when the intent is
+  created.
+- The recipient address is resolved from the authoritative identity at send
+  time, not copied into the outbox. Email-address change is outside the v1
+  identity model (§12.1).
+- Generation or version counters are **not** an architecture requirement.
+
+**Token lifecycle across retries (D-52.3).**
+
+- Each provider attempt may generate a fresh token.
+- The token hash is committed before the corresponding plaintext token leaves
+  the application process.
+- All tokens generated while processing the same intent form **one
+  issuance**. Retries of the same intent do not cause token supersession.
+- D-48 supersession and overlap apply between separate verification
+  issuances, not between retries of the same intent:
+
+  ```text
+  Token A → provider attempt ambiguous → retry → Token B
+  ```
+
+  Token A does not become invalid merely because Token B was generated. The
+  existing bounded-overlap and token-consumption rules govern the result.
+- The issuance stays bounded through retry limits, token expiry and the
+  intent send deadline.
+- D-48's overlap policy is **not** extended to password-reset tokens.
+  Password-reset token lifetime and semantics remain governed by D-10 (§6.5)
+  until a future explicit decision changes them.
+
+**Delivery outcome semantics (D-52.4).** For Layer 1 v1, **"sent" means the
+transactional email provider accepted the email submission.** This is the
+strongest delivery fact WOLVSTREET can reliably observe without inbound
+delivery callbacks.
+
+- WOLVSTREET never claims that an email was delivered to a mailbox, received,
+  opened or read.
+- Delivery outcome never changes identity state or authentication state,
+  never validates or invalidates an identity independently, and is never an
+  authority over account status.
+- Delivery state is not exposed through normal user-facing authentication
+  responses, which stay generic where anti-enumeration requires it (§11.1
+  item 7).
+- Coarse delivery state may be available internally for support and
+  operations. Tokens, email bodies and raw provider responses are never
+  exposed.
+- Terminal intent states:
+
+  | State | Meaning |
+  |---|---|
+  | `SENT` | The provider accepted the submission |
+  | `FAILED` | Permanent failure, or retries exhausted (D-51) |
+  | `CANCELLED` | The intent became invalid before sending (D-52.2) |
+
+  Retry is an in-progress condition, not a terminal state. A cancelled intent
+  is not a delivery failure.
+
+**Verification email abuse-budget semantics (D-52.5).** The
+per-pending-identity verification-email rolling budget (D-50) is consumed when
+a **verification-email intent is committed**, including the intents created by
+initial registration and by registration restart.
+
+- A repeated request that merges into an existing eligible unsent intent does
+  not consume another budget unit.
+- Worker retries do not consume additional budget.
+- Provider failures and ambiguous provider outcomes do not refund budget.
+- The budget never counts provider acceptance or mailbox delivery.
+- Client/network/infrastructure rate limits remain separate and operate at the
+  request level.
+- **Not an architecture invariant:** the numeric budget. It remains
+  operational configuration (D-50).
+
+**Durable state vs security observability (D-52.6).** Durable security-email
+state contains only what is needed to identify the intent, the identity and
+the purpose; track lifecycle state; schedule and retry work; enforce validity
+and deadline rules; and record terminal failure classification:
+
+- intent identity, identity reference, purpose and lifecycle state;
+- creation timing and send deadline;
+- retry/attempt and next-attempt scheduling information;
+- coarse terminal failure classification.
+
+Rules:
+
+- Per-attempt diagnostics belong in structured, secret-free security and
+  operational logs, not in a mandatory per-attempt history table.
+- Never persisted or logged: plaintext security tokens, token-bearing URLs,
+  rendered email bodies, raw provider responses, or unnecessary recipient
+  email addresses.
+- The recipient address is resolved from the authoritative identity, not
+  copied into the durable outbox.
+- When an identity is removed, its unsent security-email intents do not
+  survive as orphaned security work.
+- No general notification analytics system.
+- **IMPLEMENTATION DETAIL:** exact columns and schema; whether and where
+  provider message IDs are retained or logged.
+
+**Provider callbacks, bounces and complaints (D-52.7 — DEFERRED).** Not
+required for Layer 1 v1 authentication correctness, and not built in v1:
+
+- provider delivery webhooks and provider callback endpoints;
+- bounce and complaint callbacks;
+- WOLVSTREET-side suppression lists;
+- mailbox-delivery tracking;
+- open/click tracking.
+
+Provider dashboards may be used operationally where available. These may be
+revisited if sender reputation, support volume or operational requirements
+justify them.
+
+**Not part of D-52:** Kafka, RabbitMQ, Redis Streams or any event bus; a
+generic notification platform; multi-provider active/active or failover; email
+analytics; bounce-processing or suppression-list infrastructure; mandatory
+generation or version counters; per-attempt database history; token encryption
+or key-management architecture; a password-reset overlap policy.
+
+**Operational configuration:** the send-deadline duration, retry limits and
+backoff (D-51), and the verification resend budget (D-50).
 
 ---
 
@@ -863,6 +1049,9 @@ review, provided §11.1 holds.
 - Redis; outbox or event bus. *(A PostgreSQL-backed outbox for transactional
   security email is adopted by D-51, §6.8; Redis and distributed event buses
   remain deferred.)*
+- Transactional-email provider callbacks: delivery webhooks, bounce and
+  complaint callbacks, WOLVSTREET-side suppression lists, mailbox-delivery
+  tracking, open/click tracking (D-52.7, §6.9).
 - External or mobile API authentication; refresh tokens; `api.wolvstreet.com`.
 - Layers 2, 3 and 4 authentication.
 - Detailed Academy/Lab/Floor/Mind participation or membership schemas.
@@ -877,8 +1066,9 @@ expose a genuine architectural conflict:
 - exact Argon2id parameters, after host benchmarking;
 - exact rate-limit implementation and thresholds;
 - exact transactional email adapter, templates and failure handling (failure
-  semantics within D-51; outbox schema, backoff and retry limits remain
-  implementation detail);
+  semantics within D-51 and D-52; outbox schema, backoff and retry limits remain
+  implementation detail; the send-deadline duration is operational
+  configuration);
 - exact return-intent format and intent-state storage;
 - exact mechanism for restarting a pending registration (within D-17);
 - exact verification-link expiry *(settled by D-49)*;
@@ -988,7 +1178,7 @@ Academy participation owned by Academy's own participant record.
 Numbering is this document's own. D-01 to D-12 preserve the conceptual order
 of the initial architecture discussion. D-13 to D-22 were finalised by the
 Architecture Council after the Completion Audit. D-01 to D-46 were recorded on
-2026-10-02; D-47 to D-51 on 2026-10-06. Earlier entries are not rewritten; where a later decision refines
+2026-10-02; D-47 to D-52 on 2026-10-06. Earlier entries are not rewritten; where a later decision refines
 one, the later entry says so.
 
 | # | Decision | Section | Refines / relates to |
@@ -1033,6 +1223,13 @@ one, the later entry says so.
 | D-49 | Verification token timing (initial Layer 1 v1 policy): token lifetime 30 minutes; resend cooldown 60 seconds; previous-token overlap 10 minutes; resend budget governed separately by D-50 | §6.2, §6.8 | Refines D-07, D-48 |
 | D-50 | Verification resend abuse control: bounded, layered controls at pending-identity and client/network/infrastructure levels; rolling per-identity budget; 60-second cooldown retained; endpoint protection independent of the identity budget; protects provider capacity and sender/domain reputation; temporary restrictions, no permanent lock; generic responses; automatic recovery as windows expire; compatible with pending-identity cleanup; the budget value is operational configuration, not an architectural invariant | §6.8 | Refines D-17, §11.1 item 8 |
 | D-51 | Transactional email failure and delivery semantics: asynchronous delivery via a durable PostgreSQL-backed outbox; identity state, security artifacts and delivery intent committed atomically; provider availability never rolls back committed identity state; background worker retries transient failures with bounded backoff and does not retry permanent failures indefinitely; at-least-once, never claimed exactly-once (provider idempotency may be used); provider details internal only; uses the D-22 abstraction; no Kafka, RabbitMQ, Redis Streams, other distributed messaging, or multi-provider active/active or failover in v1 | §6.8 | Refines D-22; relates to §12.1 |
+| D-52.1 | Security email token generation timing: verification and password-reset tokens are generated at asynchronous send time, not in the originating identity transaction; the originating transaction commits identity state + the durable security-email intent; the worker verifies validity, generates the token, stores only its hash, then sends the plaintext through the provider; plaintext is never persisted; token lifetime begins at generation for delivery; no particular worker implementation required | §6.9 | Clarifies D-51 (security artifact no longer committed in the originating transaction) |
+| D-52.2 | Security email intent validity: an intent produces an email only if, at send time within the identity serialization transaction, the identity exists, is in the purpose's required state (`PENDING_VERIFICATION` / `ACTIVE`), the intent is not cancelled and its send deadline has not expired; token-invalidating events cancel unsent intents of that purpose in the same transaction; the send-time check is hygiene, token consumption remains the security boundary; at most one unsent intent per `(identity, purpose)`, repeated requests may merge; bounded send deadline set at creation (duration is configuration); recipient resolved from the identity at send time; no mandatory generation/version counters | §6.9 | Refines D-51; relates to D-17, D-36 |
+| D-52.3 | Token lifecycle across retries: each provider attempt may generate a fresh token; its hash is committed before the plaintext leaves the process; all tokens of one intent form one issuance and retries never supersede; D-48 overlap applies between separate verification issuances only; bounded by retry limits, token expiry and send deadline; D-48 overlap is not extended to password-reset tokens, which stay governed by D-10 | §6.9 | Refines D-48 (issuance scope); relates to D-10, D-51 |
+| D-52.4 | Delivery outcome semantics: "sent" means the provider accepted the submission, the strongest v1 delivery fact; no claim of mailbox delivery, receipt, open or read; delivery outcome never changes identity or authentication state or account status; not exposed in user-facing responses; coarse state may be internal, never tokens, bodies or raw provider responses; terminal states `SENT`, `FAILED`, `CANCELLED`; retry is not terminal; cancelled is not a failure | §6.9 | Refines D-51 |
+| D-52.5 | Verification email abuse-budget semantics: the per-pending-identity rolling budget is consumed when a verification-email intent is committed, including registration and registration restart; merged requests, worker retries, provider failures and ambiguous outcomes neither consume nor refund; "successful sends" in D-50 means committed verification-email intents; numeric budget remains configuration; request-level rate limits remain separate | §6.8, §6.9 | Clarifies D-50 |
+| D-52.6 | Durable state vs security observability: durable outbox state holds only intent identity, identity reference, purpose, lifecycle state, creation timing, send deadline, retry/attempt and next-attempt scheduling, and coarse terminal failure class; per-attempt diagnostics in secret-free structured logs, no mandatory per-attempt table; never persist or log plaintext tokens, token-bearing URLs, rendered bodies, raw provider responses or unnecessary recipient addresses; recipient resolved from the identity; intents do not outlive a removed identity; no notification analytics; schema and provider message ID storage are implementation | §6.9 | Refines D-51; relates to §11.1 item 15 |
+| D-52.7 | Provider callbacks, bounces and complaints DEFERRED for Layer 1 v1: delivery webhooks, bounce and complaint callbacks, WOLVSTREET-side suppression lists, callback endpoints, mailbox-delivery tracking and open/click tracking are not required for authentication correctness; provider dashboards may be used operationally; revisit if sender reputation, support volume or operations justify it | §6.9, §12.1 | Refines D-22 (bounce handling) |
 
 ### 14.1 Revision log
 
@@ -1043,11 +1240,12 @@ one, the later entry says so.
 | 3 | 2026-10-02 | Phase 03A (server-side sessions, inert): Architecture Council session decisions D-29 and D-35 to D-39 recorded with the Council's numbering; §6.6, §7.3 and §11.1 item 11 follow D-29; §7.5 records the session implementation; §13.1 updated. Council numbers D-23 to D-28 and D-30 to D-34 are not recorded in this document |
 | 4 | 2026-10-02 | Phase 03B (browser authentication cutover): Architecture Council decisions D-40 to D-46 recorded; §7.6 added, with the canonical record in [WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md](WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md); §7.5 marked activated; §11.2 CSRF guidance annotated as settled by D-44; §13.1 rows for authentication, lifetime, logout, hashing, rate limiting, browser API and CORS updated; C-04, C-13, C-14, C-15 and C-18 resolved |
 | 5 | 2026-10-06 | Architecture Council transactional security email decisions D-47 to D-51 recorded (documentation only; nothing implemented); §6.8 added; §6.2, §6.7, "How to read", §12.1 and §12.2 annotated where D-49 and D-51 settle earlier implementation-detail or deferred items; D-01 to D-46 unchanged |
+| 6 | 2026-10-06 | Architecture Council decision D-52 (D-52.1 to D-52.7, security email intent and token custody) recorded (documentation only; nothing implemented); §6.9 added; §6.8 annotated with the D-50 budget-wording clarification ("committed verification-email intents") and the D-51 originating-transaction clarification; §6.7, §12.1 and §12.2 annotated; D-01 to D-51 rows unchanged |
 
 ### 14.2 Changing this document
 
 - A new decision is added as the next `D-nn` row and in the relevant section.
-  This is a living record; the next decision number is **D-52**.
+  This is a living record; the next decision number is **D-53**.
 - A change to a locked decision adds a new row that names the decision it
   refines or supersedes. Earlier rows are not rewritten.
 - An implementation detail (§12.2) that turns out to expose an architectural
