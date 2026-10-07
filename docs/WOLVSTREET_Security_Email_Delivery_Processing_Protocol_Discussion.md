@@ -1,6 +1,6 @@
-# WOLVSTREET — Security Email Delivery: Processing Protocol (Discussion)
+# WOLVSTREET — Security Email Delivery: Processing Protocol
 
-**Status:** DISCUSSION — not a decision record, not an implementation plan.
+**Status:** AGREED PROTOCOL BASELINE (council convergence pass, PR #85, 2026-10-07) — the basis for a separately scoped slice 2 implementation task. Not a decision record: it creates no decision and is subordinate to D-51/D-52/D-53. §14 is the agreed protocol; §15 records how each question was resolved; §16 lists follow-ups outside this PR, §17 what is not decided. Sections 0–13 are kept as the reasoning record.
 **Baseline:** `dev` at `4cbbc74` (merge of PR #84, pending-registration lifecycle slice 1). Alembic head `fbf22b5d1b4c`.
 **Governed by:** D-22, D-47 to D-53 ([Layer 1 Architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md) §6.7–§6.10). This document creates no decision (no D-54) and does not reinterpret D-51, D-52 or D-53. Where it proposes a reading of their text, it says so and lists the point in §15.
 
@@ -8,8 +8,8 @@
 > tokens) is built, settle the *processing protocol*: how an intent, an
 > issuance, a token and a provider attempt relate, and what happens under
 > concurrency, crashes, ambiguous provider outcomes, cancellation and
-> deadlines. Everything marked **Recommended** is a proposal for review, not
-> settled.
+> deadlines. Review has converged: where §0–§13 say "recommended",
+> "proposed" or "lean", §14 and §15 record the agreed outcome.
 
 ---
 
@@ -85,7 +85,7 @@ deletion. Password reset (D-10) shares D-52.1/.2/.4/.6 but is not built and
 does not share D-48 overlap; it is referenced only where the protocol must
 not preclude it.
 
-Out of scope (§16): implementation, provider selection, resend endpoint,
+Out of scope (§17): implementation, provider selection, resend endpoint,
 D-48 overlap implementation, pending cleanup, templates, numeric settings.
 
 ## 2. Current implementation facts (from the repository, not from the brief)
@@ -110,7 +110,7 @@ D-48 overlap implementation, pending cleanup, templates, numeric settings.
 | No index on `next_attempt_at` | migration `fbf22b5d1b4c` |
 | Pre-D-53 pending identities have no intent and no tokens (migration deleted tokens, created no synthetic intents) | migration docstring |
 
-## 3. Definitions (proposed)
+## 3. Definitions
 
 | Term | Proposed definition | Durable representation |
 |---|---|---|
@@ -128,7 +128,7 @@ Note the asymmetry that falls out: *retry* and *resend* both produce new
 tokens; the only thing that distinguishes them is whether `intent_id`
 changes. That is why I-ISS (§0) is the central invariant.
 
-## 4. Required invariants (proposed set for review)
+## 4. Required invariants
 
 | # | Invariant | Source |
 |---|---|---|
@@ -173,7 +173,7 @@ does and what makes the races in §9/§11 tractable. Flagged as §15 Q8.
 
 **No schema change is proposed in this PR.**
 
-## 6. Worker lifecycle (recommended shape, for review)
+## 6. Worker lifecycle
 
 ```text
 loop:
@@ -338,7 +338,7 @@ on materialising issuance J (first token of intent J):
 Run under the identity lock. `LEAST` makes it idempotent across retries of J
 (a later retry computes a later `now + overlap`, which never extends and
 never further shortens). This is a sketch to illustrate I-ISS, **not** a
-proposal to decide D-48's implementation here (§16).
+proposal to decide D-48's implementation here (§17).
 
 ### 7.5 What "issuance established" means
 
@@ -350,9 +350,12 @@ Three candidate instants:
 | (b) first token-hash commit (first T1) | A new token genuinely exists; matches D-52.1 "token lifetime begins when generated for delivery"; known under the identity lock at that moment | Not stored as a column; derivable as `MIN(token.created_at)` only while tokens are not purged (or materialised by the §7.4 `UPDATE` at that moment, which needs no column) |
 | (c) provider acceptance (`SENT`) | Closest to "new email is on its way" | Makes delivery outcome change token validity, which D-52.4 says delivery outcome must not do; also unknown after an ambiguous result |
 
-**Leaning (b), with (a) as the definition of "issuance decided".** Not
-settled: §15 Q4. It only affects D-48 overlap with resend, not slice 2's
-worker.
+**Resolved (§15 Q4): (b) is the materialisation boundary for future D-48
+overlap; (a) is "issuance decided".** Deciding argument: a resend intent J
+that never materialises (worker down, J deadline-cancelled with 0
+attempts) must not shorten the user's existing token, because no new email
+ever left. **Implementation is deferred to the resend task. Slice 2 must not
+implement D-48 opportunistically.**
 
 ## 8. Crash matrix
 
@@ -424,7 +427,7 @@ ergonomics, §15 Q12).
 |---|---|---|---|---|
 | **Accepted** | Provider acknowledged the submission (D-52.4 "sent") | 2xx with message id | `SENT` | keep |
 | **Retryable** | Not accepted; transient | 429, 5xx *with* a "not processed" guarantee, connection refused before request sent | backoff, or `FAILED/RETRIES_EXHAUSTED` at limit/deadline | keep, or delete (§7.3) |
-| **Permanent** | Not accepted; will not be | invalid recipient, auth/config error, policy rejection | `FAILED/PERMANENT` | keep, or delete (§7.3) |
+| **Permanent** | Not accepted; will not be | invalid recipient, invalid provider configuration (D-51), policy rejection | `FAILED/PERMANENT` | keep, or delete (§7.3) |
 | **Unknown** | Request may have reached the provider | timeout after send, connection reset mid-response, 5xx without guarantee | treat as Retryable for scheduling | **keep** (may be in a mailbox) |
 
 Note: D-51 lists "provider 5xx" and "timeout" as *transient*. Under this
@@ -432,9 +435,20 @@ table some of those are *Unknown*. That is a refinement of the handling, not
 of the class: both are retried; Unknown only additionally forbids deleting
 the token. §15 Q7.
 
-Note: "invalid configuration" as Permanent means **every** intent fails
-permanently during a config outage. Reviewers may prefer config errors to be
-retryable (so a fixed config resumes delivery before deadlines) — §15 Q10.
+**Configuration faults (resolved, §15 Q10).** D-51 places invalid provider
+configuration in the Permanent class, so the delivery outcome is
+`FAILED/PERMANENT`. There is no fifth delivery outcome. Delivery
+classification is kept separate from the worker's *operational response*.
+A worker may additionally alert and trip an optional circuit breaker. While
+the breaker is open the worker **claims nothing** (runs no T1), so queued
+intents keep their `PENDING` state, attempt count and deadlines, and
+durable intent semantics are unchanged. The breaker only limits how many
+intents reach the Permanent outcome during a misconfiguration; it never
+reclassifies them. Residual cost, accepted: the intents attempted before the
+breaker trips end `FAILED/PERMANENT`, with no budget refund (D-52.5). Mapping
+a vendor error to "configuration fault" must be specific enough that a
+provider-side *temporary* authentication outage is classified Retryable,
+not Permanent (vendor mapping, implementation detail).
 
 ### 10.3 Ambiguous outcome without a second issuance (brief item 26)
 
@@ -467,11 +481,11 @@ All in T1, under the identity lock, after re-reading the intent:
    §15 Q5);
 6. `attempt_count < retry_limit`.
 
-Should the D-20 consent guard also be checked? Verification refuses
-identities without consent, so emailing them is pointless; but every
-intent-creating path records consent in the same transaction, so a
-consent-less identity with a PENDING intent cannot arise today. Low value;
-§15 Q13.
+7. the identity has recorded D-20 consent (`_has_registration_consent`).
+   This can't fail today, because every intent-creating path records consent
+   in the same transaction, but it is kept as cheap defence in depth: one
+   indexed query under the identity lock T1 already holds. If it fails, the
+   intent is invalid and ends `CANCELLED` (§15 Q13).
 
 Nothing is re-checked *after* T1 commits. The provider call happens after
 the locks are released, by necessity (I-2). That window is the subject of
@@ -501,16 +515,19 @@ Options: (i) read D-52.4's "before sending" as "before `SENT` was recorded"
 — a documentation clarification; (ii) let T2 overwrite `CANCELLED → SENT` —
 violates I-5 and races with restart semantics; (iii) make cancellation skip
 in-flight intents — breaks D-52.2's "cancels the corresponding unsent
-intents in the same transaction". I lean (i), but it touches the wording of
-a locked decision, so it is §15 Q6, not assumed.
+intents in the same transaction". **Resolved (§15 Q6): no resurrection,
+option (i) in substance.** The wording of D-52.4 is left untouched here; a
+clarification note is a documented follow-up (§16 F-1).
 
 **Note B — deadline terminal state.** If the deadline passes with
 `attempt_count = 0` (worker backlog / outage), D-52.2 lists deadline expiry
 as an *invalidity*, and D-52.4 maps invalidity to `CANCELLED`. If it passes
 after ≥1 transient/unknown attempt, the enum comment on
 `RETRIES_EXHAUSTED` ("until the retry limit **or deadline**") points to
-`FAILED`. Proposed: `attempt_count = 0 → CANCELLED`; `> 0 → FAILED /
-RETRIES_EXHAUSTED`. Two readings are defensible; §15 Q5.
+`FAILED`. **Resolved (§15 Q5): `attempt_count = 0 → CANCELLED`; `≥ 1 →
+FAILED / RETRIES_EXHAUSTED`.** Deadline cancellations stay distinguishable
+from restart/verification cancellations without a new column
+(`finished_at ≥ send_deadline`).
 
 Clock note: `next_attempt_at`, `send_deadline` and token expiry are compared
 with application time (`utc_now_naive`), and the lease makes workers compare
@@ -523,7 +540,7 @@ a lease margin well above expected skew, is an implementation choice;
 
 | | Design | Summary |
 |---|---|---|
-| **D1** | Lease in `next_attempt_at`, fence on `attempt_count`, identity-serialised T1, fresh token per attempt | Recommended baseline (§14) |
+| **D1** | Lease in `next_attempt_at`, fence on `attempt_count`, identity-serialised T1, fresh token per attempt | **Agreed** for slice 2 (§14) |
 | **D2** | D1 with a dedicated `claimed_until` column (± `claimed_by`) | Same protocol, explicit lease |
 | **D3** | Row lock (`FOR UPDATE SKIP LOCKED`) held across the provider call | Classic "lock the job while working" |
 | **D4** | One token per intent, **derived** as `HMAC(server_key, intent_id)` so it can be recomputed after a crash | Makes the brief's "one token" model crash-safe without storing it |
@@ -561,33 +578,113 @@ continues the same issuance. The orphaned token is not reconciled; it expires
 or is deleted by restart/verification. An issuance ends only when its intent
 reaches a terminal state. No "reconciliation" step is needed.
 
-## 14. Recommended design (proposal)
+## 14. Agreed protocol baseline (D1)
 
-**D1**, i.e.:
+Agreed in the council convergence pass on PR #85, except P-6a, which is
+awaiting explicit confirmation (§15 Q3). This is the input to the slice 2
+implementation task. It is a protocol within D-51/D-52/D-53, not a new
+decision.
 
-1. **Issuance = intent** (I-ISS). Fresh token per provider attempt, all
-   keyed to the intent. No token encryption, no derivation, no issuance
-   table.
-2. **Claim = lease** in `next_attempt_at`; `attempt_count` incremented at
-   claim and used as a fence for failure/backoff writes. No `IN_PROGRESS`
-   state, no long-held locks, no `SKIP LOCKED` required for correctness
-   (allowed for throughput).
-3. **T1 under the identity lock** (identity → intent → token insert):
-   re-check validity, then either terminate or commit `attempt_count+1`,
-   lease and the token hash. Plaintext and recipient in memory only.
-4. **Provider call outside any transaction**, timeout < lease, four-way
-   result (Accepted / Retryable / Permanent / Unknown).
-5. **T2 conditional on `state='PENDING'`**; `SENT` unfenced, failure and
-   backoff fenced on `attempt_count`; first terminal write wins.
-6. **Retry**: bounded exponential backoff with jitter, never scheduled at or
-   past `send_deadline`; at the retry limit or deadline → `FAILED /
-   RETRIES_EXHAUSTED` (or `CANCELLED` if never attempted, pending Q5).
-7. **`next_attempt_at`** (PENDING only): "no worker may start an attempt
-   before this time" — `created_at` initially, `now + lease` while in
-   flight, `now + backoff` after a retryable/unknown result. NULL when
-   terminal (already enforced).
-8. **`attempt_count`**: number of attempts claimed = tokens generated for
-   the issuance; crashes count.
+**Concepts**
+
+- **P-1 Intent, issuance, token.** An intent is the durable obligation to
+  send one security email. An issuance is the token material generated
+  while processing that intent, and is **identified by
+  `SecurityEmailIntent.id`**. All tokens generated across attempts of the
+  same intent are one issuance. A resend (new intent) and a registration
+  restart (new intent) are new issuances. Fresh token per provider attempt;
+  no token encryption, no derivation, no issuance table.
+
+**Attempt preparation (T1)**
+
+- **P-2 One transaction, identity-serialised.** Lock order is identity →
+  intent → token. Re-read the intent after the identity lock. Then
+  re-check §11.1 items 1–7, consent included. Then either terminate the
+  intent (§11, note B) or prepare one attempt.
+- **P-3 Attempt invariant.** *Every committed provider attempt increments
+  `attempt_count` exactly once and commits exactly one token hash in the
+  same T1 transaction. No token row may be created outside this
+  attempt-preparation path.* Hence `attempt_count` = tokens ever committed
+  for the intent, and `COUNT(surviving token rows of the intent) ≤
+  attempt_count`, because rows are later deleted by verification, restart,
+  cascade or hygiene. Crashes after T1 count as attempts.
+- **P-4 Plaintext boundary.** *The worker never constructs, sends or
+  persists an email containing a token unless that token's hash has
+  **confirmably** committed in T1.* The sequence is generate → hash →
+  insert hash → COMMIT (acknowledged) → only then build and submit the
+  message. If the commit outcome is unknown to the worker (error or lost
+  acknowledgement), the plaintext is discarded and the durable intent
+  recovers through a later attempt after the lease. The plaintext and the
+  recipient address exist only in memory, between the confirmed T1 commit
+  and the provider submission.
+
+**Lease and fence**
+
+- **P-5 `next_attempt_at`.** Defined only while `PENDING`: *the earliest
+  time the intent may be claimed; while a claimed attempt is active, it is
+  also that attempt's lease deadline.* Its values are `created_at`
+  initially, `now + lease` at claim, and `now + backoff` after a Retryable
+  or Unknown result. It is NULL when terminal (already enforced by
+  `ck_security_email_intent_lifecycle`). There is no `IN_PROGRESS` state,
+  no lease column and no long-held lock. `SKIP LOCKED` is not needed for
+  correctness but is allowed for throughput.
+- **P-6 Fence.** *`attempt_count` is the fencing value captured by the
+  worker at claim.* Only the worker whose captured value equals the current
+  `attempt_count` may write retry/backoff state or a `FAILED` outcome. A
+  stale worker (one whose lease expired and was re-claimed) never moves
+  `next_attempt_at` and never writes `FAILED`. Its fenced update is a
+  no-op, and this must be covered by tests (slow-provider and
+  crash-takeover cases, §6.1 Trace 3).
+- **P-6a `SENT` is not fenced (awaiting explicit confirmation, §15 Q3).**
+  `SENT` is conditional only on `state='PENDING'`, because it records a
+  fact about the issuance (some attempt of this intent was accepted), not
+  about lease ownership. If the council prefers a fully fenced T2, the
+  consequences are listed in §15 Q3. Either variant is safe; they differ
+  only in durable-state accuracy and duplicate emails.
+
+**Provider and outcome (T2)**
+
+- **P-7 Provider call** happens outside any transaction or lock. Its
+  timeout is below the lease. It returns one of Accepted / Retryable /
+  Permanent / Unknown (§10). Invalid provider configuration is Permanent
+  (D-51). Alerting and an optional breaker are operational behaviour and
+  are not a delivery outcome (§10.2).
+- **P-8 Provider idempotency** is an optimisation inside the provider
+  abstraction, never a correctness dependency. An idempotency conflict or
+  ambiguous response must never be classified Permanent.
+- **P-9 T2 and terminal states.** All T2 writes are conditional on
+  `state='PENDING'`. The first terminal write wins and is never
+  overwritten. There is no `CANCELLED → SENT` transition.
+- **P-10 Cancellation in flight (no resurrection).** Once T1 commits and
+  authorises a submission, a concurrent cancellation (restart or
+  verification) may invalidate the intent and delete the token before the
+  provider accepts. The already-started call may still complete, but its
+  result never resurrects the intent.
+
+**Retry and deadline**
+
+- **P-11 Retry.** Bounded exponential backoff with jitter. If the next
+  attempt would fall at or after `send_deadline`, or the retry limit is
+  reached, go straight to `FAILED/RETRIES_EXHAUSTED` instead of scheduling
+  an attempt that can never legally run.
+- **P-12 Deadline terminal state.** If the deadline is reached with
+  `attempt_count = 0`, the intent ends `CANCELLED`. With `attempt_count ≥
+  1`, it ends `FAILED/RETRIES_EXHAUSTED`. An attempt may start only if
+  `now < send_deadline` at T1. An attempt started before the deadline
+  completes, and its outcome is recorded truthfully.
+
+**Validity and scope**
+
+- **P-13 Token validity is independent of intent state.** Verification
+  never consults the intent (as on `dev`). A token from an attempt whose
+  intent later ended `FAILED` (for example after an Unknown result) stays
+  usable under the normal conditions: unconsumed, unexpired, current
+  candidate credential.
+- **P-14 Lock and I/O guidance.** Identity → intent → token; no provider or
+  network I/O while holding any of these locks.
+- **P-15 Out of slice 2:** D-48 overlap (boundary agreed in §7.5,
+  implementation deferred to resend), the resend endpoint and pending
+  cleanup.
 
 **Locked architecture vs operational policy (brief item 32):**
 
@@ -597,54 +694,51 @@ reaches a terminal state. No "reconciliation" step is needed.
 | Validity re-check under the identity anchor before send | Lease length, provider timeout |
 | Hash committed before plaintext leaves | Backoff base/cap/jitter |
 | Retries of an intent are one issuance; no budget | Retry limit (none exists in config yet) |
-| Transient retried with *bounded* backoff; permanent not retried indefinitely | Error-to-class mapping per vendor |
+| Transient retried with *bounded* backoff; permanent not retried indefinitely; invalid provider configuration is Permanent | Error-to-class mapping per vendor; alerting; optional circuit breaker (claims nothing while open) |
 | Terminal states SENT/FAILED/CANCELLED; retry is not a state | Whether to delete definitely-unsent tokens |
 | No per-attempt table; no recipient/body/token persisted | Idempotency-key use (vendor-dependent) |
 | Send deadline bounded at intent creation | Deadline length (3600 s default today) |
 
-## 15. Open questions for review
+## 15. Resolution of the review questions
 
-| # | Question | My current lean | Why it is open |
+Council: initial pass, then convergence pass (Roshan, PR #85, 2026-10-07).
+
+| # | Question | Resolution | Where |
 |---|---|---|---|
-| Q1 | Does the council agree that D-52.3 means **issuance = all tokens of one intent** (several tokens allowed), not one token per intent? | Yes — that is the literal text | The brief states the opposite model; if that was intended, it is a change to D-52.3 |
-| Q2 | Is "attempt" = "claim" (crashes count toward the retry limit)? | Yes (poison-message bound) | Could instead count only completed provider calls |
-| Q3 | Lease in `next_attempt_at` (D1) or a dedicated column (D2)? | D1 now, D2 if ops need visibility | Pure trade-off |
-| Q4 | Which instant is "issuance established" for D-48 overlap: intent commit, first token commit, or `SENT`? | First token commit; intent commit = "decided" | Affects resend/D-48 only; (c) collides with D-52.4 |
-| Q5 | Deadline: may an attempt start if `now < deadline` but the call may finish after it? And is a deadline-terminated, never-attempted intent `CANCELLED` or `FAILED/RETRIES_EXHAUSTED`? | Start allowed iff `now < deadline`; 0 attempts → `CANCELLED`, ≥1 → `FAILED` | D-52.2 vs the `RETRIES_EXHAUSTED` enum comment |
-| Q6 | Is `CANCELLED` after a possibly-accepted submission (verify/restart during flight) acceptable, with D-52.4 "before sending" read as "before `SENT` was recorded"? Is "first terminal write wins" an invariant? | Yes to both | Touches the wording of D-52.4 |
-| Q7 | Should T2 delete the token of a *definitely* non-accepted attempt? | Optional; harmless either way | Hygiene vs simplicity |
-| Q8 | Should "identity → intent → token lock order, no I/O under lock" be written down as an explicit rule for all security-email code? | Yes, as engineering guidance (not a decision) | It is implicit today |
-| Q9 | Is a duplicate email after an ambiguous result acceptable UX for v1? | Yes (D-51 at-least-once) | Product call |
-| Q10 | Provider *configuration* errors: Permanent (D-51 example) or Retryable until deadline? | Revised after review: classify by recoverability. Per-message permanent errors → `FAILED/PERMANENT`. Deployment-level faults (credentials, sender setup) → a separate "system fault" result: the intent is rescheduled (bounded by retry limit and deadline, which satisfies D-51's "not retried indefinitely"), and the worker trips a breaker and alerts, so the queue does not burn attempts | D-51 lists invalid configuration as Permanent with handling "not retried **indefinitely**", which permits bounded retry. Marking every intent PERMANENT during a misdeploy fails every registration in that window, with no budget refund (D-52.5) |
-| Q11 | Use `intent_id` as provider idempotency key? | Yes if the vendor supports payload-varying retries sanely | Vendor-dependent (D-22) |
-| Q12 | Dev/test provider: how are tokens surfaced locally without persisting or logging them in any shared environment? | In-memory fake for tests; a dev-only sink guarded by environment | D-22/D-52.6 forbid logging tokens; dev needs to click links |
-| Q13 | Re-check D-20 consent in T1? | No (cannot arise) | Defence in depth vs redundant query |
-| Q14 | Lease comparisons on DB time or app time? | DB time for lease, or a generous margin | Existing code uses app time throughout |
-| Q15 | Pre-D-53 pending identities have no intent: recover only via restart/resend, or should the worker never care? | Worker never cares; resend/restart handle it | Already the migration's stance; confirming |
+| Q1 | Issuance semantics | **ACCEPTED.** An issuance is identified by its intent; several tokens may belong to one issuance. The brief's "one token per intent" model was the wrong abstraction | §0, §3, P-1 |
+| Q2 | Is an attempt a claim? | **ACCEPTED.** `attempt_count` = tokens ever committed; surviving rows `≤` it; crashes count; plaintext discarded if the T1 commit outcome is unknown | P-3, P-4 |
+| Q3 | Lease representation | **ACCEPTED: D1** (lease in `next_attempt_at`, fence on `attempt_count`). A lease column is not needed without an operator retry-now/drain action. **Awaiting explicit confirmation of P-6a only:** `SENT` unfenced. Fencing `SENT` too would be equally safe. The cost: when a stale attempt was accepted but the current owner gets Permanent/limit, the row records `FAILED` although an email was accepted; and when the current owner gets Unknown, one more attempt and one more duplicate email follow | §6.1, P-5, P-6, P-6a |
+| Q4 | "Issuance established" for D-48 | **ACCEPTED:** first token-hash commit materialises the issuance; intent commit decides it. **Implementation deferred** to resend; not in slice 2 | §7.5, P-15 |
+| Q5 | Deadline terminal state | **ACCEPTED:** 0 attempts → `CANCELLED`; ≥ 1 → `FAILED/RETRIES_EXHAUSTED`; fail immediately when the next retry cannot run before the deadline | §11 note B, P-11, P-12 |
+| Q6 | Cancellation during flight | **ACCEPTED: no resurrection**; no `CANCELLED → SENT`. D-52.4 wording follow-up recorded, not changed here | §6.1 Trace 2, P-9, P-10, §16 F-1 |
+| Q7 | Delete tokens of definitely-unsent attempts | **ACCEPTED as optional hygiene**, not correctness; never for Unknown | §7.3 |
+| Q8 | Lock order / no I/O under lock | **ACCEPTED** as engineering guidance | P-14 |
+| Q9 | Duplicate email after Unknown | **ACCEPTED** for v1 (D-51 at-least-once) | §10.3 |
+| Q10 | Configuration errors | **REWORKED.** Invalid provider configuration is `FAILED/PERMANENT` per locked D-51; no `SystemFault` delivery outcome. Alerting and an optional breaker are operational only; while open the breaker claims nothing, so durable semantics are unchanged | §10.2, P-7 |
+| Q11 | Provider idempotency key | **ACCEPTED** as an optimisation behind the abstraction, never a correctness dependency; conflicts and ambiguous responses never Permanent | §10.3, P-8 |
+| Q12 | Dev/test provider | **ACCEPTED** as implementation and test hygiene: no live token material persisted or logged | §10.1 |
+| Q13 | Consent re-check in T1 | **ACCEPTED** as defence in depth | §11.1 item 7 |
+| Q14 | DB time vs app time for leases | **Implementation detail** for slice 2 (DB time preferred where practical) | §11 clock note |
+| Q15 | Pre-D-53 pending identities | **ACCEPTED:** the worker does not care; restart/resend recover them | §2 |
 
-### 15.1 Review log (PR #85)
+## 16. Follow-ups outside this PR
 
-Council initial pass (Roshan, 2026-10-07):
+- **F-1 D-52.4 wording clarification (council).** "`CANCELLED` — the intent
+  became invalid before sending" should be clarified to distinguish the
+  durable authorisation and cancellation boundary (T1 / the cancelling
+  transaction) from the provider-acceptance race the system cannot control
+  (§11 note A, P-10). This would be a "(Clarified by …)" note on locked
+  text, made by the council. It is **not** a new decision and is not made
+  in this PR.
+- **F-2 Slice 2 implementation task.** Worker, provider abstraction and
+  fake, and send-time token path per §14. Expected small schema work: a
+  partial index for the due-intent scan, and a token-lifetime setting for
+  the D-49 30-minute value. Scoped separately.
+- **F-3 Resend task.** D-48 overlap at materialisation, keyed on
+  `intent_id` (§7.4, §7.5); merge into an existing unsent intent (D-52.2);
+  must not reuse `_invalidate_verification_proofs`.
 
-| Q | Council position | Doc response |
-|---|---|---|
-| Q1 | ACCEPTED: issuance identified by intent; several tokens per issuance | §3 wording adopted ("identified by", not "is") |
-| Q2 | Leaning accept | Defended in PR thread; invariant restated as *tokens ever committed* = `ac`, not *rows present* |
-| Q3 | OPEN | §6.1 transition table and fencing argument added |
-| Q4 | OPEN, leaning first-token-commit | Resend argument in PR thread |
-| Q5 | OPEN, leaning 0 → CANCELLED, ≥1 → FAILED | Defended in PR thread |
-| Q6 | Leaning no resurrection | §6.1 Trace 2 added |
-| Q7 | Non-critical | — |
-| Q8 | ACCEPTED as engineering guidance | — |
-| Q9 | ACCEPTED for v1 | — |
-| Q10 | OPEN; recoverability classification | Lean revised (table above); still disagree with blanket Permanent for config faults |
-| Q11 | OPEN; optimisation only | Agreed: correctness does not depend on it |
-| Q12 | OPEN | — |
-| Q13 | Leaning accept | Agreed: cheap, one indexed query under the lock already held |
-| Q14 | OPEN, prefer DB time | — |
-| Q15 | ACCEPTED | — |
-
-## 16. Explicitly NOT decided here
+## 17. Explicitly NOT decided here
 
 - Any implementation, code, schema or migration (including the worker
   index and any `claimed_until` column).
@@ -657,6 +751,7 @@ Council initial pass (Roshan, 2026-10-07):
 - Pending-identity cleanup (D-17) and consent-row handling.
 - Password-reset intents (D-10), beyond not precluding them.
 - Provider callbacks, bounces, complaints, suppression (D-52.7, deferred).
-- Any new decision (no D-54). If review concludes that Q1, Q5 or Q6 needs
-  more than a documentation clarification of D-52, that is a council matter
-  outside this PR.
+- Any new decision (no D-54). Q1, Q5 and Q6 were resolved as readings
+  of the locked text. The only change to locked wording identified is the
+  D-52.4 clarification (§16 F-1), which is a council matter outside this
+  PR.
