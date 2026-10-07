@@ -74,6 +74,11 @@ class Settings(BaseSettings):
     # client IP with the same secret, window and independent transaction as
     # login (D-41, D-50 request-level limit), before any of that work.
     REGISTRATION_THROTTLE_MAX_ATTEMPTS_PER_IP: int = Field(default=20, gt=0)
+    # Verification-email resend requests: counted per client IP with the same
+    # secret, window and independent transaction as login (D-41, D-50
+    # request-level limit), before any identity work. Independent of the
+    # per-identity cooldown and budget below.
+    RESEND_VERIFICATION_THROTTLE_MAX_ATTEMPTS_PER_IP: int = Field(default=20, gt=0)
 
     # Per-identity verification-email abuse control (D-50, D-52.5), applied to
     # every new verification-email intent, registration restarts included
@@ -90,6 +95,11 @@ class Settings(BaseSettings):
     # Verification-token lifetime (D-49: 30 minutes), counted from generation
     # by the security-email worker at send time (D-52.1).
     EMAIL_VERIFICATION_TOKEN_LIFETIME_SECONDS: int = Field(default=30 * 60, gt=0, le=24 * 3600)
+    # Bounded overlap (D-48, D-49: 10 minutes): when a newer verification
+    # issuance materialises (its first token is committed), the identity's
+    # earlier unconsumed tokens stay valid for at most this long after that.
+    # Never longer than the token lifetime.
+    EMAIL_VERIFICATION_TOKEN_OVERLAP_SECONDS: int = Field(default=10 * 60, gt=0, le=24 * 3600)
     # Security-email worker (D-51; delivery protocol P-5, P-7, P-11). The
     # lease is how long a claimed attempt keeps other workers off its intent;
     # a provider adapter must give up well within it. Retries back off
@@ -127,6 +137,9 @@ class Settings(BaseSettings):
             # P-7: a provider call must end well within its attempt's lease,
             # or another worker may claim the intent while it is still running.
             raise ValueError("SECURITY_EMAIL_PROVIDER_TIMEOUT_SECONDS must be at most half the lease.")
+        if self.EMAIL_VERIFICATION_TOKEN_OVERLAP_SECONDS > self.EMAIL_VERIFICATION_TOKEN_LIFETIME_SECONDS:
+            # D-48: the overlap only ever shortens an earlier token's lifetime.
+            raise ValueError("EMAIL_VERIFICATION_TOKEN_OVERLAP_SECONDS must not exceed the token lifetime.")
         if self.ENVIRONMENT in {"staging", "production"}:
             if not self.DATABASE_URL.startswith("postgresql+psycopg://"):
                 raise ValueError("Production/staging requires DATABASE_URL using postgresql+psycopg.")

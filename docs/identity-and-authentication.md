@@ -13,8 +13,8 @@ maps current vs target. Product intent lives in
 
 | Label | Scope | Sections below |
 |---|---|---|
-| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle; **slice 2**: the security-email worker (send-time tokens, lease and attempt fence, retries, deadline) and the provider abstraction, without a vendor adapter | *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification*, *Security-email delivery* |
-| **ARCHITECTURE / TARGET** | The rest of the pending-identity lifecycle (D-17, D-47 to D-53): a transactional email vendor adapter (D-22), the resend endpoint and flow (reusing the already implemented verification-email abuse control) with D-48 overlap, pending cleanup, the frontend lifecycle | *Remaining target lifecycle* |
+| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle; **slice 2**: the security-email worker (send-time tokens, lease and attempt fence, retries, deadline) and the provider abstraction, without a vendor adapter; **slice 3**: verification-email resend and the D-48 bounded overlap | *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification*, *Security-email delivery*, *Resend and token overlap* |
+| **ARCHITECTURE / TARGET** | The rest of the pending-identity lifecycle (D-17, D-47 to D-53): a transactional email vendor adapter (D-22), pending cleanup, the frontend lifecycle | *Remaining target lifecycle* |
 | **DEFERRED / OPEN** | Password recovery (separate, later), MFA, passkeys, social login, email change and others | *Deferred and separate* |
 | **LEGACY / RETIRED** | JWT, bearer tokens, `/auth/token`, CORS, bcrypt, `ACTIVE`/`DISABLED`, the `MEMBER` role, ACTIVE-unverified self-registration | Mentioned only where they explain a migration |
 
@@ -84,7 +84,8 @@ verified.
   token at send time (see *Security-email delivery*) —
   `secrets.token_urlsafe(32)`, only the SHA-256 digest stored, linked to its
   intent (`intent_id`, one issuance per intent, D-52.3), lifetime
-  `EMAIL_VERIFICATION_TOKEN_LIFETIME_SECONDS` (30 minutes, D-49). The
+  `EMAIL_VERIFICATION_TOKEN_LIFETIME_SECONDS` (30 minutes, D-49), shortened
+  only by the D-48 overlap cap (see *Resend and token overlap*). The
   worker's T1 is the only production code path that creates tokens; tests
   about verification rather than delivery use the shortcut
   `tests/identity_helpers.py::issue_verification_token`.
@@ -253,8 +254,8 @@ POST /api/v1/auth/verify-email  {token, password}                    → 200 {em
   token, intent, consent row or deadline, and gets the same 202. Concurrent
   restarts are judged one after another against each other's committed
   intents. A new registration has no history and is limited only by the
-  request-level counter. The future resend endpoint uses the same gate (its
-  merge into an eligible unsent intent is a resend concern).
+  request-level counter. Resend uses the same gate (see *Resend and token
+  overlap*).
 - Academy's admin "register a user on their behalf" checks `is_active`
   (`app/services/academy_participants.py`). Unverified registrants are
   PENDING_VERIFICATION, not ACTIVE, so they are refused (architecture C-12).
@@ -341,6 +342,72 @@ Further behaviour:
   stale fences, cancellation in flight, deadlines, classification and
   concurrent workers.
 
+## Resend and token overlap (IMPLEMENTED V2 — slice 3)
+
+`POST /api/v1/auth/resend-verification` asks for another verification email
+for a pending registration (Layer 1 D-48 to D-50, D-52, D-53;
+`apply_verification_resend` in `app/services/identity.py`). No migration.
+
+```text
+POST /auth/resend-verification {email}   no authentication, no password
+  1. count the request per client IP; COMMIT        429 resend_verification_throttled
+  2. lock the identity FOR UPDATE, then its unsent verification intent
+       no identity / not PENDING_VERIFICATION / no recorded consent  → nothing
+       unsent intent that can still send                              → merge: nothing
+       shared cooldown/budget gate refuses                            → nothing
+       otherwise: finish an exhausted unsent intent (P-12), create a new intent; COMMIT
+                                                                     202 one generic answer
+```
+
+- **One answer.** Every syntactically valid request gets the same `202`
+  body, whatever the address, its state, or what was done. Malformed bodies
+  are `422`. Only the per-IP counter
+  (`RESEND_VERIFICATION_THROTTLE_MAX_ATTEMPTS_PER_IP`, default 20 per
+  `LOGIN_THROTTLE_WINDOW_SECONDS`, its own key namespace) answers `429`, the
+  same for every address. The Origin + Fetch Metadata guard applies (D-44).
+- **Merge (D-52.2).** A `PENDING` verification intent that the worker could
+  still send absorbs the request untouched: waiting for its first attempt, in
+  retry backoff, or under a live lease (`next_attempt_at > now`) even past
+  its send deadline. `next_attempt_at` (also the lease) and `attempt_count`
+  (the fence) are never changed. Merges consume no budget.
+- **Exhausted unsent intent (B′).** A `PENDING` intent is not eligible for a
+  merge when the worker's T1 would finish it: due (`next_attempt_at <= now`)
+  and past its send deadline or `SECURITY_EMAIL_MAX_ATTEMPTS`
+  (`intent_exhausted`, shared with the worker). If the gate then allows a new
+  intent, the old one is finished exactly as P-12 classifies it
+  (`finish_exhausted_intent`: never attempted → `CANCELLED`, attempted →
+  `FAILED/RETRIES_EXHAUSTED`) and the new intent is created in the same
+  transaction, so at most one intent is ever `PENDING`. If the gate refuses,
+  nothing changes and the worker finishes the old intent later.
+- **New issuance.** Otherwise, after a `SENT`, `FAILED` or `CANCELLED` intent,
+  the gate decides. A new intent is a new issuance and one budget unit;
+  finished rows are never modified and never refunded.
+- **Never changes** the candidate credential, name, consent, `created_at`
+  (so not `pending_cleanup_deadline`), account status or any token. It
+  creates no token and no session and calls no provider.
+- **D-48 overlap (I-OVL).** One `EMAIL_VERIFICATION` intent is one issuance;
+  every token generated while processing it, retries included, belongs to it
+  (D-52.3). The issuance materialises in the worker T1 that commits its first
+  token (`attempt_count` 0 → 1). That T1, and only that one, sets each
+  unconsumed token of the identity belonging to another intent to
+  `LEAST(expires_at, now + EMAIL_VERIFICATION_TOKEN_OVERLAP_SECONDS)` (600 s,
+  validated never to exceed the token lifetime; `cap_earlier_issuances` in
+  the worker). Committing an intent, provider acceptance (`SENT`) and retries
+  never shorten a token, and an issuance that never materialises shortens
+  nothing. Verification is unchanged: validity stays a property of the token
+  row, so either issuance's token activates during the overlap, and
+  activation deletes all the others. A registration restart is invalidation,
+  not overlap: it deletes every unconsumed token (D-53).
+- **Why an older issuance cannot mint later.** Tokens are inserted only by
+  T1, under the identity lock, for a `PENDING` intent; intents are created
+  only under the identity lock and only when none of the purpose is
+  `PENDING` (`uq_security_email_intent_unsent`); a finished intent never
+  becomes `PENDING` again. So once an issuance exists, every older one is
+  finished for good.
+- **Tests.** `tests/test_verification_resend.py` (SQLite) and
+  `tests/test_postgres_verification_resend.py` (races of resend against
+  resend, T1, T2, verification, restart, B′ and the first-token cap).
+
 ## Remaining target lifecycle (ARCHITECTURE / TARGET — not implemented)
 
 The target is defined by the
@@ -352,10 +419,6 @@ not here (§5.2, §6.1, §6.2, §6.8–§6.10). What the code still lacks:
   the four outcomes. Until it exists no verification email is sent, so
   self-registered users cannot complete verification. The vendor is a
   procurement decision.
-- **Resend (D-48 to D-50, D-52.5, D-53):** resend endpoint through the same
-  `verification_intent_allowed` gate, merge into an eligible unsent intent
-  (D-52.2), bounded token overlap between issuances, and the D-20 consent
-  precondition. Resend never changes the candidate credential.
 - **Pending cleanup** after 7 days (D-17; `pending_cleanup_deadline`). Cleanup must also settle how
   a pending identity's `legal_consent` rows are handled, since they do not
   cascade (retention is deferred).

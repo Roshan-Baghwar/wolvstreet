@@ -1,5 +1,6 @@
 """Identity provisioning, public registration (with registration restart),
-credential-bound email verification and credential verification.
+verification-email resend, credential-bound email verification and
+credential verification.
 
 This module knows about identities, credentials and roles only. It must not
 decide Academy, Lab, Floor or Mind participation.
@@ -24,6 +25,8 @@ from app.models import (
     IdentityRole,
     LegalConsent,
     LegalDocumentType,
+    SecurityEmailIntent,
+    SecurityEmailIntentState,
     SecurityEmailPurpose,
     SessionRevocationReason,
     UserAccount,
@@ -46,7 +49,13 @@ from app.services.credentials import (
     verify_credential,
 )
 from app.services.credentials.breach import BreachedPasswordChecker
-from app.services.security_email import cancel_unsent_intents, create_intent, verification_intent_allowed
+from app.services.security_email import (
+    cancel_unsent_intents,
+    create_intent,
+    finish_exhausted_intent,
+    intent_exhausted,
+    verification_intent_allowed,
+)
 
 
 _EMAIL = TypeAdapter(EmailStr)
@@ -494,6 +503,83 @@ def _invalidate_verification_proofs(session: Session, user_id: uuid.UUID, *, now
         statement = statement.where(EmailVerificationToken.id != keep)
     session.execute(statement.execution_options(synchronize_session=False))
     cancel_unsent_intents(session, user_id, SecurityEmailPurpose.EMAIL_VERIFICATION, now=now)
+
+
+# --- Verification-email resend (D-48 to D-50, D-52, D-53) ------------------------
+#
+#   apply_verification_resend  one short transaction on the serialization
+#                              anchor (the identity row, locked FOR UPDATE):
+#     no identity, not PENDING_VERIFICATION, or no recorded consent (D-20)
+#                                   → nothing changes
+#     an unsent (PENDING) verification intent that can still send
+#                                   → merge: nothing changes (D-52.2)
+#     otherwise, if the abuse control (D-49 cooldown, D-50/D-52.5 budget)
+#     refuses                       → nothing changes
+#     otherwise                     → finish an exhausted unsent intent as P-12
+#                                     would, then commit a new intent: a new
+#                                     issuance, one budget unit; caller commits
+#
+# Resend is not restart (D-53): it never touches the candidate credential,
+# name, consent, ``created_at`` (the pending deadline) or any token, and
+# never cancels an intent that can still send. A merge leaves the intent
+# exactly as it is -- in particular ``next_attempt_at``, which is also the
+# worker's lease (P-5), is never moved earlier. An unsent intent is
+# exhausted, and so not eligible for a merge (D-52.2), only when the
+# worker's T1 would finish it (``intent_exhausted``: due, and past its send
+# deadline or attempt limit); a live lease is never finished here. The new
+# issuance's D-48 overlap starts only when the worker commits its first token
+# (I-OVL, app/services/security_email_worker.py), never at the request. No
+# token is generated, no provider is called and no session is created. The
+# route answers every outcome identically, so resend never reveals whether
+# an address has an identity or in which state (§11.1 item 7).
+
+
+class ResendOutcome(str, Enum):
+    """What ``apply_verification_resend`` did. For tests and internal use
+    only: the API answers identically in every case."""
+
+    QUEUED = "queued"              # a new verification intent (a new issuance) was committed
+    MERGED = "merged"              # an unsent intent that can still send already covers it; nothing changed
+    REFUSED = "refused"            # the verification-email abuse control refused; nothing changed
+    NOT_ELIGIBLE = "not_eligible"  # no pending identity with recorded consent; nothing changed
+
+
+def apply_verification_resend(session: Session, email: str, *, now: Optional[datetime] = None) -> ResendOutcome:
+    """Stage a verification-email resend for ``email``; the caller commits at once.
+
+    Locks the identity row ``FOR UPDATE`` (D-36), then its unsent
+    verification intent (identity → intent, P-14), so it serialises with
+    registration, restart, verification and the worker's T1, and waits for
+    any T2 writing that intent. Everything it stages commits or rolls back
+    together; every outcome but ``QUEUED`` stages nothing.
+    """
+    user = session.exec(
+        select(UserAccount).where(UserAccount.email == normalise_email(email))
+        .with_for_update().execution_options(populate_existing=True)
+    ).first()
+    now = now or utc_now_naive()  # read after any wait for the lock
+    if (user is None or user.status != AccountStatus.PENDING_VERIFICATION or user.email_verified_at is not None
+            or not has_registration_consent(session, user.id)):
+        return ResendOutcome.NOT_ELIGIBLE
+    unsent = session.exec(
+        select(SecurityEmailIntent)
+        .where(SecurityEmailIntent.user_id == user.id,
+               SecurityEmailIntent.purpose == SecurityEmailPurpose.EMAIL_VERIFICATION.value,
+               SecurityEmailIntent.state == SecurityEmailIntentState.PENDING.value)
+        .with_for_update().execution_options(populate_existing=True)
+    ).first()
+    if unsent is not None and not intent_exhausted(unsent, now=now):
+        return ResendOutcome.MERGED
+    if not verification_intent_allowed(session, user.id, now=now):
+        return ResendOutcome.REFUSED
+    if unsent is not None:
+        # Finished first, so at most one intent is ever PENDING
+        # (uq_security_email_intent_unsent). Its budget unit is not refunded.
+        finish_exhausted_intent(unsent, now=now)
+        session.add(unsent)
+        session.flush()
+    create_intent(session, user.id, SecurityEmailPurpose.EMAIL_VERIFICATION, now=now)
+    return ResendOutcome.QUEUED
 
 
 # --- Email verification: two proofs (D-07, D-18, D-36, D-39, D-52.2, D-53) --------

@@ -65,6 +65,24 @@ class EmailVerificationResponse(BaseModel):
     email_verified: Literal[True] = True
 
 
+class VerificationResendRequest(BaseModel):
+    """Ask for another verification email for a pending registration. Only
+    the address: no password (activation already requires the candidate
+    credential, D-53) and no session."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+
+
+class VerificationResendAcceptedResponse(BaseModel):
+    """Identical whatever the address and whatever was done: it says nothing
+    about whether an identity exists, its state, or whether an email was
+    queued."""
+
+    detail: str = "If a pending registration exists for this address, a verification email will be sent."
+
+
 class CurrentUserResponse(BaseModel):
     """The authenticated identity and its authorization snapshot: ``roles``
     are those the request was authorized with (``ResolvedSession.roles``).

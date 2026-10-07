@@ -21,6 +21,8 @@ from app.schemas.auth import (
     PasswordChangeRequest,
     RegistrationAcceptedResponse,
     RegistrationRequest,
+    VerificationResendAcceptedResponse,
+    VerificationResendRequest,
 )
 from app.services.auth_sessions import ResolvedSession, SessionNotCreated, revoke_session_by_token
 from app.services.credentials import PasswordRejected
@@ -34,6 +36,7 @@ from app.services.identity import (
     apply_email_verification,
     apply_password_change,
     apply_registration,
+    apply_verification_resend,
     establish_session,
     normalise_email,
     prepare_email_verification,
@@ -46,6 +49,7 @@ from app.services.login_throttle import (
     record_login_attempt,
     record_password_change_attempt,
     record_registration_attempt,
+    record_verification_resend_attempt,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -150,6 +154,49 @@ def register(payload: RegistrationRequest, request: Request,
             if attempt == 2:
                 raise
     return RegistrationAcceptedResponse()
+
+
+_RESEND_RESPONSES = {
+    429: {"model": CodedError, "description": "`resend_verification_throttled` (per client, never per address); "
+                                              "see `Retry-After`"},
+}
+
+
+@router.post("/resend-verification", response_model=VerificationResendAcceptedResponse,
+             status_code=status.HTTP_202_ACCEPTED, responses=_RESEND_RESPONSES)
+def resend_verification(payload: VerificationResendRequest, request: Request,
+                        session: Session = Depends(get_session)) -> VerificationResendAcceptedResponse:
+    """Ask for another verification email for a pending registration (D-48
+    to D-50, D-52, D-53). Unauthenticated; creates no session and never
+    changes the identity, its candidate credential or its pending deadline.
+
+    The response is the same whether the address is unknown, belongs to an
+    identity in any state, or the request merged into an unsent email,
+    queued a new one or was refused by the per-identity cooldown or budget,
+    so it cannot be used to discover accounts.
+
+    1. The request is counted per client IP and committed in its own
+       transaction before anything else (D-50 request-level limit); over the
+       limit is 429.
+    2. One short transaction on the identity row decides and commits any new
+       verification-email intent.
+
+    No token is generated and no email is sent here (D-51, D-52.1).
+    """
+    decision = record_verification_resend_attempt(session,
+                                                  client_ip=client_ip(request, settings.trusted_proxy_networks))
+    session.commit()  # independent of everything that follows: a failure below cannot roll it back
+    if not decision.allowed:
+        logger.warning("Verification resend throttled")
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"code": "resend_verification_throttled",
+                    "message": "Too many requests. Try again later."},
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+        )
+    apply_verification_resend(session, payload.email)
+    session.commit()
+    return VerificationResendAcceptedResponse()
 
 
 @router.post("/verify-email", response_model=EmailVerificationResponse, responses=_VERIFICATION_RESPONSES)

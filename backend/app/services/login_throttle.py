@@ -106,6 +106,12 @@ def registration_throttle_key(settings: Settings, *, client_ip: str) -> str:
     return throttle_key_digest(settings.LOGIN_THROTTLE_SECRET, "register", "ip", throttle_subject(client_ip))
 
 
+def verification_resend_throttle_key(settings: Settings, *, client_ip: str) -> str:
+    """The per-client-IP verification-email resend counter key (its own namespace)."""
+    return throttle_key_digest(settings.LOGIN_THROTTLE_SECRET, "resend-verification", "ip",
+                               throttle_subject(client_ip))
+
+
 def _upsert(db: Session):
     return postgresql.insert if db.get_bind().dialect.name == "postgresql" else sqlite.insert
 
@@ -197,6 +203,23 @@ def record_registration_attempt(db: Session, *, client_ip: str, now: Optional[da
     window = timedelta(seconds=settings.LOGIN_THROTTLE_WINDOW_SECONDS)
     attempts, started = _increment(db, registration_throttle_key(settings, client_ip=client_ip), now=now, window=window)
     if attempts > settings.REGISTRATION_THROTTLE_MAX_ATTEMPTS_PER_IP:
+        return _refused(started, window, now)
+    return ThrottleDecision(allowed=True)
+
+
+def record_verification_resend_attempt(db: Session, *, client_ip: str, now: Optional[datetime] = None,
+                                       settings: Optional[Settings] = None) -> ThrottleDecision:
+    """Count one verification-email resend request from ``client_ip`` and
+    decide whether it may proceed to the identity (D-50 request-level limit,
+    independent of the per-identity cooldown and budget). Like
+    ``record_login_attempt``: stages the counter, and the caller commits at
+    once, in a transaction of its own, whatever the decision."""
+    settings = settings or get_settings()
+    now = now or utc_now_naive()
+    window = timedelta(seconds=settings.LOGIN_THROTTLE_WINDOW_SECONDS)
+    attempts, started = _increment(db, verification_resend_throttle_key(settings, client_ip=client_ip),
+                                   now=now, window=window)
+    if attempts > settings.RESEND_VERIFICATION_THROTTLE_MAX_ATTEMPTS_PER_IP:
         return _refused(started, window, now)
     return ThrottleDecision(allowed=True)
 

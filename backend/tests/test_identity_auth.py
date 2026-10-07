@@ -442,6 +442,8 @@ NON_ADMIN_ROUTES = {
     # Public account acquisition (Academy OQ-1): creates a PENDING_VERIFICATION identity only.
     ("POST", "/auth/register"): "public",
     ("POST", "/auth/verify-email"): "public",
+    # Asks for another verification email for a pending identity; generic answer, no session.
+    ("POST", "/auth/resend-verification"): "public",
     ("GET", "/health"): "public",
     ("GET", "/ready"): "public",
     # Academy public surface (Academy spec §17, BR-8): public schemas only.
