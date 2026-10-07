@@ -282,7 +282,7 @@ Fencing argument: `ac` changes **only** in T1 claim, strictly increasing, and
 T1 claim requires `nat ≤ now`. While a worker's lease is live (`nat > now`
 and set by that worker), no claim can happen, so `ac = mine` holds. If `ac ≠
 mine`, a later claim happened, which needed the lease to have expired; the
-stale worker's fenced writes are then no-ops. The only unfenced worker write
+stale worker's fenced (scheduling/failure) writes are then no-ops. The only unfenced worker write
 is `SENT`, which records a fact (some attempt of this issuance was accepted).
 Only the current owner moves `nat` forward from a lease to a backoff, so a
 backoff never shortens another worker's live lease.
@@ -580,8 +580,8 @@ reaches a terminal state. No "reconciliation" step is needed.
 
 ## 14. Agreed protocol baseline (D1)
 
-Agreed in the council convergence pass on PR #85, except P-6a, which is
-awaiting explicit confirmation (§15 Q3). This is the input to the slice 2
+Agreed in the council convergence pass on PR #85; P-6a confirmed as
+Option 1 in the closing pass. The discussion is closed. This is the input to the slice 2
 implementation task. It is a protocol within D-51/D-52/D-53, not a new
 decision.
 
@@ -629,18 +629,31 @@ decision.
   no lease column and no long-held lock. `SKIP LOCKED` is not needed for
   correctness but is allowed for throughput.
 - **P-6 Fence.** *`attempt_count` is the fencing value captured by the
-  worker at claim.* Only the worker whose captured value equals the current
-  `attempt_count` may write retry/backoff state or a `FAILED` outcome. A
-  stale worker (one whose lease expired and was re-claimed) never moves
-  `next_attempt_at` and never writes `FAILED`. Its fenced update is a
-  no-op, and this must be covered by tests (slow-provider and
-  crash-takeover cases, §6.1 Trace 3).
-- **P-6a `SENT` is not fenced (awaiting explicit confirmation, §15 Q3).**
-  `SENT` is conditional only on `state='PENDING'`, because it records a
-  fact about the issuance (some attempt of this intent was accepted), not
-  about lease ownership. If the council prefers a fully fenced T2, the
-  consequences are listed in §15 Q3. Either variant is safe; they differ
-  only in durable-state accuracy and duplicate emails.
+  worker at claim. The attempt fence owns mutable scheduling and failure
+  state; it does not own the historical fact that the issuance was
+  accepted by the provider.* Only the worker whose captured value equals
+  the current `attempt_count` may write retry/backoff scheduling
+  (`next_attempt_at`) or a `FAILED` outcome. **A stale worker (one whose
+  lease expired and was re-claimed) may not mutate retry, scheduling or
+  failure state.** Those fenced updates are no-ops for it, and this must be
+  covered by tests (slow-provider and crash-takeover cases, §6.1 Trace 3).
+- **P-6a `SENT` is not fenced (confirmed, Option 1).** *A stale worker may
+  record `SENT` only if the intent is still `PENDING`. This records
+  provider acceptance for the issuance and is not a lease-owned state
+  transition.* `SENT` answers "was this issuance accepted by the
+  provider?", not "did the current lease holder achieve acceptance?".
+  Consequences:
+  - Once the intent is no longer `PENDING`, no worker, stale or current,
+    can overwrite `SENT`, `FAILED`, `CANCELLED` or scheduling state.
+  - Once `SENT` is committed, every later T2 from any attempt is a no-op.
+  - `CANCELLED` never becomes `SENT`, even if an already-started call
+    later reports acceptance (P-10).
+  - Precision: first terminal write still wins (P-9). If attempt A was
+    accepted but the current owner B commits `FAILED` *before* A's late
+    `SENT` arrives, `FAILED` stands. Option 1 records acceptance whenever
+    it is observed while the intent is still `PENDING`, but it is not a
+    guarantee that every accepted issuance ends `SENT`. This is acceptable:
+    token validity never depends on intent state (P-13).
 
 **Provider and outcome (T2)**
 
@@ -707,7 +720,7 @@ Council: initial pass, then convergence pass (Roshan, PR #85, 2026-10-07).
 |---|---|---|---|
 | Q1 | Issuance semantics | **ACCEPTED.** An issuance is identified by its intent; several tokens may belong to one issuance. The brief's "one token per intent" model was the wrong abstraction | §0, §3, P-1 |
 | Q2 | Is an attempt a claim? | **ACCEPTED.** `attempt_count` = tokens ever committed; surviving rows `≤` it; crashes count; plaintext discarded if the T1 commit outcome is unknown | P-3, P-4 |
-| Q3 | Lease representation | **ACCEPTED: D1** (lease in `next_attempt_at`, fence on `attempt_count`). A lease column is not needed without an operator retry-now/drain action. **Awaiting explicit confirmation of P-6a only:** `SENT` unfenced. Fencing `SENT` too would be equally safe. The cost: when a stale attempt was accepted but the current owner gets Permanent/limit, the row records `FAILED` although an email was accepted; and when the current owner gets Unknown, one more attempt and one more duplicate email follow | §6.1, P-5, P-6, P-6a |
+| Q3 | Lease representation | **ACCEPTED: D1** (lease in `next_attempt_at`, fence on `attempt_count`). A lease column is not needed without an operator retry-now/drain action. **P-6a confirmed as Option 1:** `SENT` is unfenced but conditional on `PENDING`; the fence owns scheduling and failure state only. Fully fencing T2 was rejected because it could record `FAILED` for an issuance whose email was accepted, and it adds a retry and a duplicate email when the current owner gets Unknown | §6.1, P-5, P-6, P-6a |
 | Q4 | "Issuance established" for D-48 | **ACCEPTED:** first token-hash commit materialises the issuance; intent commit decides it. **Implementation deferred** to resend; not in slice 2 | §7.5, P-15 |
 | Q5 | Deadline terminal state | **ACCEPTED:** 0 attempts → `CANCELLED`; ≥ 1 → `FAILED/RETRIES_EXHAUSTED`; fail immediately when the next retry cannot run before the deadline | §11 note B, P-11, P-12 |
 | Q6 | Cancellation during flight | **ACCEPTED: no resurrection**; no `CANCELLED → SENT`. D-52.4 wording follow-up recorded, not changed here | §6.1 Trace 2, P-9, P-10, §16 F-1 |
