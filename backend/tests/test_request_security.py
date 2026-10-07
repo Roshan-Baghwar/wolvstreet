@@ -125,6 +125,7 @@ UNAUTHENTICATED_WRITES = [
                                "accepted_terms_of_service_version": "terms-test-1",
                                "accepted_privacy_policy_version": "privacy-test-1"}),
     ("/api/v1/auth/verify-email", {"token": "x", "password": "tulip orbit canyon lantern"}),
+    ("/api/v1/auth/resend-verification", {"email": "person@example.com"}),
     (LOGOUT, None),
 ]
 REFUSED = [case for case, (_, _, unsafe_allowed, _) in MATRIX.items() if not unsafe_allowed]

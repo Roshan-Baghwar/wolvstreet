@@ -12,7 +12,9 @@ One attempt, for one due intent:
                           FAILED) or claim one attempt: attempt_count + 1
                           (the fence), next_attempt_at = now + lease, a new
                           token whose digest only is inserted, bound to the
-                          intent (the issuance, P-1). COMMIT.
+                          intent (the issuance, P-1); on the intent's first
+                          attempt, the D-48 overlap cap on earlier
+                          issuances' tokens (I-OVL, below). COMMIT.
     --  provider          only after T1's commit is confirmed (P-4): build
                           the message in memory and submit it, with no
                           transaction open and no lock held (P-7, P-14)
@@ -40,6 +42,22 @@ Token validity never depends on the intent (P-13): verification
 (app/services/identity.py) checks the token and the current candidate
 credential, whatever became of the intent.
 
+D-48 bounded overlap (I-OVL). One EMAIL_VERIFICATION intent is one
+verification issuance; every token generated while processing it -- retries
+included -- belongs to it (D-52.3). An issuance *materialises* in the T1 that
+commits its first token (``attempt_count`` 0 → 1), and only that T1 shortens
+other tokens: each unconsumed token of the identity that belongs to another
+intent gets ``expires_at = LEAST(expires_at, now + overlap)``. Nothing else
+does -- not committing an intent, not SENT or any provider outcome, not a
+retry of the same intent, not an issuance that never materialises. This is
+sound because an older issuance can never mint a token after a newer one
+exists: tokens are inserted only here, under the identity lock, for a
+PENDING intent; intents are created only under the identity lock and only
+when no PENDING intent of the purpose remains
+(``uq_security_email_intent_unsent``); a finished intent never becomes
+PENDING again. A registration restart is invalidation, not overlap: it
+deletes every unconsumed token (D-53).
+
 Logs carry intent ids, attempt numbers, outcomes and coarse reason codes,
 never a token, URL, body, recipient address or raw provider response
 (D-22, D-52.6).
@@ -55,6 +73,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Optional
 
+from sqlalchemy import update
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, select
 
@@ -70,6 +89,7 @@ from app.models import (
 )
 from app.services.auth_sessions import lock_identity
 from app.services.identity import has_registration_consent, verification_token_digest
+from app.services.security_email import finish_exhausted_intent, finish_intent, intent_exhausted
 from app.services.security_email_delivery import (
     DeliveryOutcome,
     DeliveryResult,
@@ -113,16 +133,6 @@ class ProcessResult(str, Enum):
     RETRY_SCHEDULED = "retry_scheduled"
     FAILED = "failed"
     NO_CHANGE = "no_change"
-
-
-def _finish(intent: SecurityEmailIntent, state: SecurityEmailIntentState, now: datetime,
-            failure_class: Optional[SecurityEmailFailureClass] = None) -> None:
-    """Make ``intent`` terminal. ``finished_at`` never precedes ``created_at``,
-    even if another process with a clock running ahead committed the intent."""
-    intent.state = state.value
-    intent.finished_at = max(now, intent.created_at)
-    intent.next_attempt_at = None
-    intent.failure_class = failure_class.value if failure_class else None
 
 
 def retry_delay(attempt: int) -> timedelta:
@@ -176,16 +186,13 @@ def prepare_attempt(session: Session, intent_id: uuid.UUID, user_id: uuid.UUID, 
     # transaction; this is the send-time hygiene check, not the boundary.)
     if (user is None or user.status != AccountStatus.PENDING_VERIFICATION or user.email_verified_at is not None
             or not has_registration_consent(session, user.id)):
-        _finish(intent, SecurityEmailIntentState.CANCELLED, now)
+        finish_intent(intent, SecurityEmailIntentState.CANCELLED, now)
         session.add(intent)
         logger.info("security_email.finished intent=%s attempts=%d state=CANCELLED reason=invalid",
                     intent.id, intent.attempt_count)
         return None
-    if now >= intent.send_deadline or intent.attempt_count >= settings.SECURITY_EMAIL_MAX_ATTEMPTS:
-        if intent.attempt_count == 0:
-            _finish(intent, SecurityEmailIntentState.CANCELLED, now)
-        else:
-            _finish(intent, SecurityEmailIntentState.FAILED, now, SecurityEmailFailureClass.RETRIES_EXHAUSTED)
+    if intent_exhausted(intent, now=now):  # P-12; a resend applies the same rule
+        finish_exhausted_intent(intent, now=now)
         session.add(intent)
         logger.info("security_email.finished intent=%s attempts=%d state=%s reason=deadline_or_limit",
                     intent.id, intent.attempt_count, intent.state)
@@ -199,9 +206,35 @@ def prepare_attempt(session: Session, intent_id: uuid.UUID, user_id: uuid.UUID, 
     session.add(EmailVerificationToken(
         user_id=user.id, intent_id=intent.id, token_hash=verification_token_digest(token), created_at=now,
         expires_at=now + timedelta(seconds=settings.EMAIL_VERIFICATION_TOKEN_LIFETIME_SECONDS)))
+    if intent.purpose == SecurityEmailPurpose.EMAIL_VERIFICATION.value and intent.attempt_count == 1:
+        # This verification issuance materialises now (I-OVL, D-48).
+        cap_earlier_issuances(session, user.id, intent.id, now=now)
     session.flush()
     return PreparedAttempt(intent_id=intent.id, user_id=user.id, fence=intent.attempt_count,
                            recipient=user.email, token=token)
+
+
+def cap_earlier_issuances(session: Session, user_id: uuid.UUID, intent_id: uuid.UUID, *, now: datetime) -> int:
+    """D-48 overlap (I-OVL): stage ``expires_at = LEAST(expires_at, now +
+    overlap)`` on every unconsumed verification token of the identity that
+    belongs to an intent other than ``intent_id`` -- the issuance
+    materialising now. Only ever shortens; never touches the materialising
+    issuance's own tokens. Runs in T1, under the identity lock, so it commits
+    atomically with the issuance's first token. Returns how many were cut.
+
+    A token whose ``created_at`` is not before the new expiry (possible only
+    if another process's clock runs ahead by more than the overlap) is left
+    alone rather than given an expiry before its creation."""
+    cap = now + timedelta(seconds=get_settings().EMAIL_VERIFICATION_TOKEN_OVERLAP_SECONDS)
+    result = session.execute(
+        update(EmailVerificationToken)
+        .where(EmailVerificationToken.user_id == user_id, EmailVerificationToken.intent_id != intent_id,
+               EmailVerificationToken.consumed_at.is_(None), EmailVerificationToken.expires_at > cap,
+               EmailVerificationToken.created_at < cap)
+        .values(expires_at=cap)
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount
 
 
 # --- T2: record the provider's answer --------------------------------------------
@@ -226,17 +259,17 @@ def record_outcome(session: Session, intent_id: uuid.UUID, fence: int, result: D
     if intent is None or intent.state != PENDING:
         return AttemptRecord.NO_CHANGE
     if result.outcome == DeliveryOutcome.ACCEPTED:
-        _finish(intent, SecurityEmailIntentState.SENT, now)
+        finish_intent(intent, SecurityEmailIntentState.SENT, now)
         record = AttemptRecord.SENT
     elif intent.attempt_count != fence:
         return AttemptRecord.NO_CHANGE
     elif result.outcome == DeliveryOutcome.PERMANENT:
-        _finish(intent, SecurityEmailIntentState.FAILED, now, SecurityEmailFailureClass.PERMANENT)
+        finish_intent(intent, SecurityEmailIntentState.FAILED, now, SecurityEmailFailureClass.PERMANENT)
         record = AttemptRecord.FAILED
     else:  # RETRYABLE or UNKNOWN: retry the same intent, the same issuance
         retry_at = now + retry_delay(fence)
         if fence >= get_settings().SECURITY_EMAIL_MAX_ATTEMPTS or retry_at >= intent.send_deadline:
-            _finish(intent, SecurityEmailIntentState.FAILED, now, SecurityEmailFailureClass.RETRIES_EXHAUSTED)
+            finish_intent(intent, SecurityEmailIntentState.FAILED, now, SecurityEmailFailureClass.RETRIES_EXHAUSTED)
             record = AttemptRecord.FAILED
         else:
             intent.next_attempt_at = retry_at

@@ -1,7 +1,7 @@
 # WOLVSTREET — Security Email Delivery: Processing Protocol
 
 **Status:** AGREED PROTOCOL BASELINE (council convergence pass, PR #85, 2026-10-07) — the basis for a separately scoped slice 2 implementation task. Not a decision record: it creates no decision and is subordinate to D-51/D-52/D-53. §14 is the agreed protocol; §15 records how each question was resolved; §16 lists follow-ups outside this PR, §17 what is not decided. Sections 0–13 are kept as the reasoning record.
-**Implementation:** P-1 to P-15 are implemented by pending-lifecycle slice 2 (`backend/app/services/security_email_worker.py`, `security_email_delivery.py`; revision `5c8e2a7d4f19`). Not implemented: a vendor adapter (D-22); the optional breaker and alerting (§10.2); token pruning (Q7); D-48 overlap (P-15).
+**Implementation:** P-1 to P-15 are implemented by pending-lifecycle slice 2 (`backend/app/services/security_email_worker.py`, `security_email_delivery.py`; revision `5c8e2a7d4f19`). Slice 3 implements what P-15 deferred to resend: the resend endpoint and the D-48 overlap at materialisation, keyed on `intent_id` as agreed in §7.4, §7.5 and Q4 (F-3); a resend that meets a due intent past its deadline or attempt limit finishes it by the same P-12 rule and classification as T1 before replacing it. Not implemented: a vendor adapter (D-22); the optional breaker and alerting (§10.2); token pruning (Q7); pending cleanup.
 **Baseline:** `dev` at `4cbbc74` (merge of PR #84, pending-registration lifecycle slice 1). Alembic head `fbf22b5d1b4c`.
 **Governed by:** D-22, D-47 to D-53 ([Layer 1 Architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md) §6.7–§6.10). This document creates no decision (no D-54) and does not reinterpret D-51, D-52 or D-53. Where it proposes a reading of their text, it says so and lists the point in §15.
 
@@ -698,7 +698,8 @@ decision.
   network I/O while holding any of these locks.
 - **P-15 Out of slice 2:** D-48 overlap (boundary agreed in §7.5,
   implementation deferred to resend), the resend endpoint and pending
-  cleanup.
+  cleanup. *(Slice 3 implements the overlap and the resend endpoint;
+  pending cleanup remains out.)*
 
 **Locked architecture vs operational policy (brief item 32):**
 
@@ -750,7 +751,9 @@ Council: initial pass, then convergence pass (Roshan, PR #85, 2026-10-07).
   the D-49 30-minute value. Scoped separately.
 - **F-3 Resend task.** D-48 overlap at materialisation, keyed on
   `intent_id` (§7.4, §7.5); merge into an existing unsent intent (D-52.2);
-  must not reuse `_invalidate_verification_proofs`.
+  must not reuse `_invalidate_verification_proofs`. *(Done in slice 3: the
+  cap runs only in the T1 that commits an intent's first token; an unsent
+  intent is eligible for a merge unless T1 would finish it under P-12.)*
 
 ## 17. Explicitly NOT decided here
 

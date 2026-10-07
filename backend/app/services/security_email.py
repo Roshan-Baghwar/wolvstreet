@@ -22,8 +22,15 @@ Verification-email abuse control (D-49, D-50, D-52.5, D-53): every committed
 verification intent counts against one per-identity cooldown and rolling
 budget, whatever became of it (SENT, FAILED or CANCELLED: nothing is
 refunded). ``verification_intent_allowed`` is that single gate; registration
-restart consults it today and resend will consult the same one. Request- and
-client-level limits are separate (app/services/login_throttle.py).
+restart and resend consult it. Request- and client-level limits are separate
+(app/services/login_throttle.py).
+
+An unsent intent that can no longer produce an email -- due, and past its
+send deadline or attempt limit (P-12) -- is finished by whichever
+transaction meets it first under the identity lock: the worker's T1, or a
+resend that replaces it with a new intent. Both use ``intent_exhausted`` and
+``finish_exhausted_intent``, so the boundary and the classification are the
+same.
 """
 import uuid
 from datetime import datetime, timedelta
@@ -34,7 +41,7 @@ from sqlmodel import Session, select
 
 from app.core.config import get_settings
 from app.core.time import utc_now_naive
-from app.models import SecurityEmailIntent, SecurityEmailIntentState, SecurityEmailPurpose
+from app.models import SecurityEmailFailureClass, SecurityEmailIntent, SecurityEmailIntentState, SecurityEmailPurpose
 
 
 def verification_intent_allowed(session: Session, user_id: uuid.UUID, *, now: datetime) -> bool:
@@ -97,3 +104,34 @@ def cancel_unsent_intents(session: Session, user_id: uuid.UUID, purpose: Securit
         .execution_options(synchronize_session=False)
     )
     return result.rowcount
+
+
+def finish_intent(intent: SecurityEmailIntent, state: SecurityEmailIntentState, now: datetime,
+                  failure_class: Optional[SecurityEmailFailureClass] = None) -> None:
+    """Make ``intent`` terminal. ``finished_at`` never precedes ``created_at``,
+    even if another process with a clock running ahead committed the intent."""
+    intent.state = state.value
+    intent.finished_at = max(now, intent.created_at)
+    intent.next_attempt_at = None
+    intent.failure_class = failure_class.value if failure_class else None
+
+
+def intent_exhausted(intent: SecurityEmailIntent, *, now: datetime) -> bool:
+    """Whether an unsent intent is due and can no longer send: past its send
+    deadline or attempt limit (P-12). A live lease (``next_attempt_at >
+    now``) is never exhausted, even past the deadline: an attempt claimed
+    before the deadline may still be with the provider, and its T2 or the
+    lease's expiry finishes it."""
+    return (intent.state == SecurityEmailIntentState.PENDING.value and intent.next_attempt_at <= now
+            and (now >= intent.send_deadline
+                 or intent.attempt_count >= get_settings().SECURITY_EMAIL_MAX_ATTEMPTS))
+
+
+def finish_exhausted_intent(intent: SecurityEmailIntent, *, now: datetime) -> None:
+    """Finish an ``intent_exhausted`` intent as P-12 classifies it: never
+    attempted → ``CANCELLED``; attempted → ``FAILED/RETRIES_EXHAUSTED``. The
+    caller holds the identity lock and has the intent row locked."""
+    if intent.attempt_count == 0:
+        finish_intent(intent, SecurityEmailIntentState.CANCELLED, now)
+    else:
+        finish_intent(intent, SecurityEmailIntentState.FAILED, now, SecurityEmailFailureClass.RETRIES_EXHAUSTED)
