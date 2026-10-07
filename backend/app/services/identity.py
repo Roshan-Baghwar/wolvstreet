@@ -46,7 +46,7 @@ from app.services.credentials import (
     verify_credential,
 )
 from app.services.credentials.breach import BreachedPasswordChecker
-from app.services.security_email import cancel_unsent_intents, create_intent
+from app.services.security_email import cancel_unsent_intents, create_intent, verification_intent_allowed
 
 
 _EMAIL = TypeAdapter(EmailStr)
@@ -346,7 +346,9 @@ def apply_password_change(session: Session, prepared: PreparedPasswordChange, *,
 #   apply_registration    one short transaction on the serialization anchor
 #                         (the identity row, locked FOR UPDATE when it exists):
 #                           no identity            → new PENDING_VERIFICATION identity
-#                           PENDING_VERIFICATION   → registration restart (D-53)
+#                           PENDING_VERIFICATION   → registration restart (D-53) if the
+#                                                    verification-email abuse control
+#                                                    allows it; otherwise nothing changes
 #                           any other state        → nothing changes
 #                         the first two also record the accepted Terms and
 #                         Privacy versions and commit one verification-email
@@ -356,7 +358,12 @@ def apply_password_change(session: Session, prepared: PreparedPasswordChange, *,
 # ``hashed_password``. A restart replaces it, deletes the identity's
 # unconsumed verification tokens, cancels its unsent verification intents and
 # commits a new intent, all in that one transaction, and keeps ``created_at``
-# -- the start of the 7-day pending lifetime (D-17) -- unchanged. No token is
+# -- the start of the 7-day pending lifetime (D-17) -- unchanged. A restart
+# must first pass the per-identity verification-email abuse control (D-49
+# cooldown, D-50 budget of committed intents, D-52.5), evaluated under the
+# identity lock before anything changes; a refused restart changes nothing.
+# The request-level limit (D-50) is applied by the route before
+# ``prepare_registration`` validates or hashes anything. No token is
 # generated here: the security-email worker generates it at send time
 # (D-52.1). Every outcome costs the same (one screening, one Argon2id hash)
 # and the route answers identically, so registration never reveals whether an
@@ -378,6 +385,7 @@ class RegistrationOutcome(str, Enum):
 
     CREATED = "created"
     RESTARTED = "restarted"
+    REFUSED = "refused"        # a restart refused by the verification-email abuse control; nothing changed
     UNCHANGED = "unchanged"
 
 
@@ -426,7 +434,8 @@ def apply_registration(session: Session, prepared: PreparedRegistration, *,
                        now: Optional[datetime] = None) -> RegistrationOutcome:
     """Stage the registration on ``session``; the caller commits at once.
 
-    Everything it stages -- identity, candidate credential, consent records,
+    A restart refused by the verification-email abuse control returns
+    ``REFUSED`` having staged nothing. Everything it stages -- identity, candidate credential, consent records,
     token invalidation and intents -- commits or rolls back together. A new
     address that a concurrent registration claims first fails the flush with
     ``IntegrityError`` (the unique email); the caller rolls back and may apply
@@ -445,8 +454,12 @@ def apply_registration(session: Session, prepared: PreparedRegistration, *,
         session.flush()
         outcome = RegistrationOutcome.CREATED
     elif user.status == AccountStatus.PENDING_VERIFICATION:
-        # Registration restart (D-53): no proof issued for the old candidate
-        # credential survives, and the pending lifetime is not extended.
+        # Registration restart (D-53). The abuse control is decided first,
+        # under the lock, so a refused restart changes nothing.
+        if not verification_intent_allowed(session, user.id, now=now):
+            return RegistrationOutcome.REFUSED
+        # No proof issued for the old candidate credential survives, and the
+        # pending lifetime is not extended.
         _invalidate_verification_proofs(session, user.id, now=now)
         store_new_password(user, prepared.candidate_hash)
         user.full_name = prepared.full_name
@@ -499,7 +512,10 @@ def _invalidate_verification_proofs(session: Session, user_id: uuid.UUID, *, now
 #                               caller commits
 #
 # A token proves control of the mailbox; only the current candidate credential
-# proves who registered. Neither activates alone. A restart replaces the
+# proves who registered. Neither activates alone. An identity without recorded
+# Terms and Privacy acceptance (D-20) never completed a registration -- such
+# as one created before consent was captured -- and is never activated; a
+# registration restart records consent and makes it eligible. A restart replaces the
 # credential and deletes the tokens under the same lock, so a proof issued
 # before it can never activate after it. The route counts the attempt first
 # (record_email_verification_attempt, committed on its own, D-41 pattern).
@@ -508,7 +524,8 @@ def _invalidate_verification_proofs(session: Session, user_id: uuid.UUID, *, now
 
 class EmailVerificationFailed(Exception):
     """Unknown, expired, consumed or superseded token; wrong or superseded
-    candidate password; or an identity that is not PENDING_VERIFICATION.
+    candidate password; an identity that is not PENDING_VERIFICATION; or
+    one without recorded Terms and Privacy acceptance (D-20).
     Deliberately one error for every case, so a caller cannot tell them apart."""
 
 
@@ -520,6 +537,17 @@ class PreparedEmailVerification:
     token_id: uuid.UUID
     user_id: uuid.UUID
     verified_hash: str = field(repr=False)
+
+
+_REGISTRATION_CONSENT = {LegalDocumentType.TERMS_OF_SERVICE, LegalDocumentType.PRIVACY_POLICY}
+
+
+def _has_registration_consent(session: Session, user_id: uuid.UUID) -> bool:
+    """Whether the identity has recorded acceptance of both the Terms of
+    Service and the Privacy Policy (D-20). Any recorded version counts:
+    re-acceptance of changed documents is deferred (§9)."""
+    accepted = session.exec(select(LegalConsent.document_type).where(LegalConsent.user_id == user_id)).all()
+    return _REGISTRATION_CONSENT <= set(accepted)
 
 
 def _token_digest(token: str) -> str:
@@ -565,7 +593,8 @@ def apply_email_verification(session: Session, prepared: PreparedEmailVerificati
     Locks the identity ``FOR UPDATE`` (D-36) before the token, as a restart
     does, and re-checks under the lock that the identity is still
     PENDING_VERIFICATION with the candidate credential that was verified and
-    that the token is still its own, unconsumed and unexpired. A concurrent
+    recorded Terms and Privacy acceptance (D-20), and that the token is still
+    its own, unconsumed and unexpired. A concurrent
     restart or verification therefore either commits first -- and this
     refuses -- or waits for this commit. Raises ``EmailVerificationFailed``
     otherwise; the caller rolls back. Grants no role and no product access.
@@ -573,7 +602,8 @@ def apply_email_verification(session: Session, prepared: PreparedEmailVerificati
     user = lock_identity(session, prepared.user_id)
     now = now or utc_now_naive()  # read after any wait for the lock
     if (user is None or user.status != AccountStatus.PENDING_VERIFICATION or user.email_verified_at is not None
-            or not secrets.compare_digest(user.hashed_password.encode(), prepared.verified_hash.encode())):
+            or not secrets.compare_digest(user.hashed_password.encode(), prepared.verified_hash.encode())
+            or not _has_registration_consent(session, user.id)):
         raise EmailVerificationFailed()
     record = session.exec(
         select(EmailVerificationToken).where(EmailVerificationToken.id == prepared.token_id)

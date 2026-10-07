@@ -483,9 +483,9 @@ subsection only summarises.
 | Session concurrency | `UserAccount` row as serialization anchor; session creation re-checks state and credential hash under `FOR SHARE`; no lock held during hashing; PostgreSQL race tests in CI | D-36, D-39 |
 | Lifecycle services | `suspend_identity`, `deactivate_identity`, `restore_identity` as services only (no route, no admin UI) | D-11, D-19 |
 | Registration (slice 1) | `POST /auth/register`: fields + accepted Terms/Privacy versions (must match the configured published versions); candidate password screened and Argon2id-hashed before one short transaction on the identity row; identity change + two `legal_consent` rows + one verification-email intent commit together; generic 202 for new, restarted and unchanged; no token, email or session | D-06, D-08, D-17, D-20, D-21, D-51, D-52.1 |
-| Registration restart (slice 1) | Registration for a `PENDING_VERIFICATION` address replaces the candidate credential (`hashed_password`) and name, deletes unconsumed tokens, cancels unsent verification intents and commits a new intent, atomically; `created_at` (7-day pending deadline) unchanged; any other state is left unchanged | D-17, D-52.2, D-53 |
+| Registration restart (slice 1) | Registration for a `PENDING_VERIFICATION` address replaces the candidate credential (`hashed_password`) and name, deletes unconsumed tokens, cancels unsent verification intents and commits a new intent, atomically; `created_at` (7-day pending deadline) unchanged; any other state is left unchanged. Gated first, under the identity lock, by the D-49 cooldown and the D-50/D-52.5 rolling budget of committed verification intents (all states count); a refused restart changes nothing. Registration requests are limited per client IP before any Argon2id work | D-17, D-49, D-50, D-52.2, D-52.5, D-53 |
 | Verification-email intent (slice 1) | `security_email_intent` outbox rows (purpose, state PENDING/SENT/FAILED/CANCELLED, send deadline, attempt scheduling, failure class); at most one unsent per identity and purpose; no token, URL, body, recipient or credential; tokens now belong to an intent (`intent_id`); revision `fbf22b5d1b4c` | D-51, D-52.2, D-52.3, D-52.4, D-52.6 |
-| Credential-bound verification (slice 1) | `POST /auth/verify-email {token, password}`: attempt throttled per client IP first; Argon2id with nothing open; then `UserAccount` `FOR UPDATE`, state and credential re-checked, token re-checked and consumed, identity activated, other tokens and unsent intents invalidated; no session; PostgreSQL race tests for registration, restart and verification | D-18, D-36, D-39, D-41, D-53 |
+| Credential-bound verification (slice 1) | `POST /auth/verify-email {token, password}`: attempt throttled per client IP first; Argon2id with nothing open; then `UserAccount` `FOR UPDATE`, state and credential re-checked, token re-checked and consumed, identity activated (only with recorded D-20 consent), other tokens and unsent intents invalidated; no session; PostgreSQL race tests for registration, restart and verification | D-18, D-36, D-39, D-41, D-53 |
 
 **LOCKED, NOT YET IMPLEMENTED** (remaining slices of the pending lifecycle):
 
@@ -494,10 +494,9 @@ subsection only summarises.
   time** with the digest committed before the plaintext leaves (D-52.1,
   D-52.3), retries, SENT/FAILED. Until it exists **no verification email is
   sent** and no production path creates tokens (Layer 1 C-20);
-- **resend** with the D-49 cooldown, the D-50/D-52.5 rolling budget (which
-  must also gate registration restarts, D-53) and D-48 overlap between
-  issuances;
-- registration request throttling (§11.1, D-50);
+- **resend**, reusing the per-identity verification-email abuse control that
+  registration restart already applies (D-49, D-50, D-52.5), with D-48
+  overlap between issuances and the D-20 consent precondition;
 - **pending cleanup** after 7 days (D-17, D-52.6), including how a pending
   identity's non-cascading `legal_consent` rows are handled.
 
@@ -517,7 +516,7 @@ by a locked decision; the Slice column records what slice 1 implemented:
 | Registration (fields, password policy, generic responses, consent record) | D-06, D-08, D-17, D-20, D-21 | **Done (1)** |
 | Candidate credential binding on the pending identity | D-53 | **Done (1)** |
 | Registration restart (atomic replacement, proof invalidation, new intent, no lifetime extension) | D-17, D-52.2, D-53 | **Done (1)** |
-| Restart abuse controls (cooldown, budget) | D-49, D-50, D-52.5, D-53 | With resend |
+| Restart abuse controls (cooldown, committed-intent budget, request-level limit) | D-49, D-50, D-52.5, D-53 | **Done (1)** |
 | Verification-email intent (durable, committed with identity state) | D-51, D-52.1, D-52.2, D-52.6 | **Done (1)** |
 | Email proof (link token in the URL fragment, hashed, single-use, 30-minute lifetime, bounded overlap) | D-07, D-18, D-48, D-49, D-52.3, D-53 | Token model reshaped (1); generation with the worker; overlap with resend |
 | Credential-proven activation (token + current candidate credential, under the identity anchor, no session) | D-18, D-36, D-39, D-41, D-53 | **Done (1)** |
@@ -653,9 +652,9 @@ change after product/architecture review, especially as the open decisions in
    password-change substrate~~ — **done** (§7.2).
 3. **Next — V2 Pending Identity Lifecycle** (§7.2). ~~Slice 1: registration,
    candidate credential binding, registration restart, verification intent,
-   credential-proven activation~~ — **done**. Remaining: asynchronous
-   security-email delivery with send-time tokens, resend with its abuse
-   controls (also gating restart), pending cleanup — implementing the rest of
+   credential-proven activation, restart abuse controls~~ — **done**.
+   Remaining: asynchronous security-email delivery with send-time tokens,
+   resend (on the same abuse control), pending cleanup — implementing the rest of
    D-17 and D-47 to D-53.
 4. Frontend authentication lifecycle, following the backend semantics of
    step 3.

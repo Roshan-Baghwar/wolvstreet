@@ -70,6 +70,19 @@ class Settings(BaseSettings):
     # each attempt costs an Argon2id verification: counted per client IP with
     # the same secret, window and independent transaction as login (D-41).
     EMAIL_VERIFICATION_THROTTLE_MAX_ATTEMPTS_PER_IP: int = Field(default=20, gt=0)
+    # Registration screens and hashes a password (Argon2id): counted per
+    # client IP with the same secret, window and independent transaction as
+    # login (D-41, D-50 request-level limit), before any of that work.
+    REGISTRATION_THROTTLE_MAX_ATTEMPTS_PER_IP: int = Field(default=20, gt=0)
+
+    # Per-identity verification-email abuse control (D-50, D-52.5), applied to
+    # every new verification-email intent, registration restarts included
+    # (D-53): a cooldown after the latest intent (D-49: 60 seconds) and a
+    # rolling budget of committed intents. Budget and window are operational
+    # settings; D-50's starting point is 5 per rolling hour.
+    EMAIL_VERIFICATION_COOLDOWN_SECONDS: int = Field(default=60, ge=0)
+    EMAIL_VERIFICATION_BUDGET: int = Field(default=5, gt=0)
+    EMAIL_VERIFICATION_BUDGET_WINDOW_SECONDS: int = Field(default=60 * 60, gt=0)
 
     # Security-email intents (D-51, D-52): how long after an intent is
     # committed it may still produce an email (D-52.2). Operational setting.

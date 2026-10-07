@@ -8,17 +8,22 @@ transaction holds the identity lock open, the other runs in a thread, and the
 test waits until PostgreSQL reports the thread's backend waiting on a lock
 before the first commits.
 
+The restart abuse control (D-49, D-50, D-52.5, D-53) is relaxed for the tests
+about restart semantics and set explicitly where it is under test.
+
 Set WOLVS_TEST_POSTGRES_URL (see test_postgres_migrations.py); otherwise every
 test here is skipped.
 """
 import os
 import uuid
+from datetime import timedelta
 
 import pytest
 from sqlmodel import Session, select
 
 from app.core.config import get_settings
 from app.core.passwords import verify_password
+from app.core.time import utc_now_naive
 from app.models import AccountStatus, EmailVerificationToken, LegalConsent, SecurityEmailIntent, UserAccount
 from app.services.identity import (
     EmailVerificationFailed,
@@ -41,21 +46,34 @@ CANDIDATE_A, CANDIDATE_B, CANDIDATE_C = "candidate-alpha-phrase", "candidate-bra
 TERMS, PRIVACY = "terms-test-1", "privacy-test-1"  # tests/conftest.py
 
 
+@pytest.fixture(autouse=True)
+def abuse_control(monkeypatch):
+    """Returns a setter; by default restarts may follow each other freely."""
+    settings = get_settings()
+
+    def configure(cooldown=0, budget=1000):
+        monkeypatch.setattr(settings, "EMAIL_VERIFICATION_COOLDOWN_SECONDS", cooldown)
+        monkeypatch.setattr(settings, "EMAIL_VERIFICATION_BUDGET", budget)
+
+    configure()
+    return configure
+
+
 def prepared(email, password):
     return prepare_registration(email=email, password=password, full_name="Pending Person",
                                 accepted_terms_of_service_version=TERMS, accepted_privacy_policy_version=PRIVACY)
 
 
-def register(engine, email, password) -> RegistrationOutcome:
+def register(engine, email, password, now=None) -> RegistrationOutcome:
     with Session(engine) as session:
-        outcome = apply_registration(session, prepared(email, password))
+        outcome = apply_registration(session, prepared(email, password), now=now)
         session.commit()
         return outcome
 
 
-def registered(engine, password=CANDIDATE_A) -> tuple[uuid.UUID, str]:
+def registered(engine, password=CANDIDATE_A, now=None) -> tuple[uuid.UUID, str]:
     email = f"{uuid.uuid4().hex}@example.com"
-    assert register(engine, email, password) == RegistrationOutcome.CREATED
+    assert register(engine, email, password, now=now) == RegistrationOutcome.CREATED
     return identity(engine, email).id, email
 
 
@@ -95,7 +113,13 @@ def verify_http(client, plaintext, password):
 
 # --- Registration vs registration ----------------------------------------------------
 
-def test_concurrent_registrations_of_a_new_address_create_exactly_one_identity(engine, executor, http):
+def test_concurrent_registrations_of_a_new_address_create_exactly_one_identity(engine, executor, http,
+                                                                             abuse_control):
+    """With the configured abuse control: one registration creates the
+    identity; each loser of the insert race is applied again, finds it, and
+    is a restart inside the cooldown -- refused, changing nothing. All six
+    get the same answer."""
+    abuse_control(cooldown=60, budget=5)
     email = f"{uuid.uuid4().hex}@example.com"
     passwords = [f"{CANDIDATE_A}-{n}" for n in range(6)]
 
@@ -109,9 +133,9 @@ def test_concurrent_registrations_of_a_new_address_create_exactly_one_identity(e
     assert len({response.text for response in responses}) == 1
     with Session(engine) as session:
         [user] = session.exec(select(UserAccount).where(UserAccount.email == email)).all()
+        consents = session.exec(select(LegalConsent).where(LegalConsent.user_id == user.id)).all()
     assert user.status == AccountStatus.PENDING_VERIFICATION
-    # Every request was accepted -- one creation, the rest restarts -- and exactly one is current.
-    assert intent_states(engine, user.id) == ["CANCELLED"] * 5 + ["PENDING"]
+    assert intent_states(engine, user.id) == ["PENDING"] and len(consents) == 2
     [current] = [password for password in passwords if verify_password(password, user.hashed_password)]
     plaintext = token(engine, user.id)
     for password in passwords:
@@ -138,6 +162,49 @@ def test_concurrent_restarts_serialize_on_the_identity(engine, executor):
     assert intent_states(engine, user_id) == ["CANCELLED", "CANCELLED", "PENDING"]
     with Session(engine) as session:
         assert len(session.exec(select(LegalConsent).where(LegalConsent.user_id == user_id)).all()) == 6
+
+
+# --- Restart abuse control under concurrency ------------------------------------------
+
+def test_concurrent_restarts_at_the_budget_boundary_admit_exactly_the_budget(engine, executor, abuse_control):
+    """Budget 3 with no cooldown: the registration used one unit, so of eight
+    simultaneous restarts exactly two are admitted, whatever the
+    interleaving -- each is decided under the identity lock against the
+    intents committed before it."""
+    abuse_control(cooldown=0, budget=3)
+    user_id, email = registered(engine)
+    passwords = [f"{CANDIDATE_B}-{n}" for n in range(8)]
+    outcomes = list(executor.map(lambda password: register(engine, email, password), passwords))
+    assert sorted(outcome.value for outcome in outcomes) == ["refused"] * 6 + ["restarted"] * 2
+    assert intent_states(engine, user_id) == ["CANCELLED", "CANCELLED", "PENDING"]
+    with Session(engine) as session:
+        assert len(session.exec(select(LegalConsent).where(LegalConsent.user_id == user_id)).all()) == 6
+    admitted = [password for password, outcome in zip(passwords, outcomes) if outcome == RegistrationOutcome.RESTARTED]
+    assert sum(verify_password(password, identity(engine, email).hashed_password) for password in admitted) == 1
+
+
+@pytest.mark.parametrize("limit", ["cooldown", "budget"])
+def test_a_restart_waiting_on_the_lock_is_judged_after_the_holder_commits(engine, executor, abuse_control, limit):
+    """Two restarts cannot both pass one gate: the second waits for the
+    first's identity lock, then sees its committed intent and is refused --
+    by the cooldown, or by the budget it used up."""
+    if limit == "cooldown":
+        abuse_control(cooldown=60, budget=1000)
+        user_id, email = registered(engine, now=utc_now_naive() - timedelta(minutes=2))
+    else:
+        abuse_control(cooldown=0, budget=2)
+        user_id, email = registered(engine)
+    holder = Session(engine)
+    try:
+        assert apply_registration(holder, prepared(email, CANDIDATE_B)) == RegistrationOutcome.RESTARTED
+        second = executor.submit(register, engine, email, CANDIDATE_C)
+        wait_until_something_blocks(engine)  # it is waiting for the lock, not already decided
+        holder.commit()
+    finally:
+        holder.close()
+    assert second.result(timeout=WAIT) == RegistrationOutcome.REFUSED
+    assert verify_password(CANDIDATE_B, identity(engine, email).hashed_password)
+    assert intent_states(engine, user_id) == ["CANCELLED", "PENDING"]
 
 
 # --- Restart vs verification ---------------------------------------------------------

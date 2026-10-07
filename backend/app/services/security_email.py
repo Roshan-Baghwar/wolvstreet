@@ -17,17 +17,47 @@ Everything here stages on the caller's session and commits nothing. Callers
 hold the identity serialization anchor (``lock_identity``, D-36) while they
 call it, so the intent changes commit or roll back together with the identity
 change that caused them.
+
+Verification-email abuse control (D-49, D-50, D-52.5, D-53): every committed
+verification intent counts against one per-identity cooldown and rolling
+budget, whatever became of it (SENT, FAILED or CANCELLED: nothing is
+refunded). ``verification_intent_allowed`` is that single gate; registration
+restart consults it today and resend will consult the same one. Request- and
+client-level limits are separate (app/services/login_throttle.py).
 """
 import uuid
 from datetime import datetime, timedelta
 from typing import Optional
 
-from sqlalchemy import case, update
-from sqlmodel import Session
+from sqlalchemy import case, func, update
+from sqlmodel import Session, select
 
 from app.core.config import get_settings
 from app.core.time import utc_now_naive
 from app.models import SecurityEmailIntent, SecurityEmailIntentState, SecurityEmailPurpose
+
+
+def verification_intent_allowed(session: Session, user_id: uuid.UUID, *, now: datetime) -> bool:
+    """Whether one more verification-email intent may be committed for the
+    identity now: false within the cooldown after its latest one (D-49) or
+    once the rolling window already holds the budgeted number (D-50, D-52.5).
+
+    Counts committed intents in every state. The caller holds the identity
+    lock (``lock_identity``), so concurrent callers are evaluated one after
+    another against each other's committed intents, and calls this before it
+    changes anything.
+    """
+    settings = get_settings()
+    purpose = SecurityEmailPurpose.EMAIL_VERIFICATION.value
+    window_start = now - timedelta(seconds=settings.EMAIL_VERIFICATION_BUDGET_WINDOW_SECONDS)
+    latest, in_window = session.exec(
+        select(func.max(SecurityEmailIntent.created_at),
+               func.count(SecurityEmailIntent.id).filter(SecurityEmailIntent.created_at > window_start))
+        .where(SecurityEmailIntent.user_id == user_id, SecurityEmailIntent.purpose == purpose)
+    ).one()
+    if latest is not None and latest > now - timedelta(seconds=settings.EMAIL_VERIFICATION_COOLDOWN_SECONDS):
+        return False
+    return in_window < settings.EMAIL_VERIFICATION_BUDGET
 
 
 def create_intent(session: Session, user_id: uuid.UUID, purpose: SecurityEmailPurpose, *,

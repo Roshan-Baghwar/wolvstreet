@@ -8,7 +8,8 @@ the security-email worker. The API never returns them. Row-locking races run
 against real PostgreSQL in test_postgres_pending_registration.py.
 """
 import hashlib
-from datetime import timedelta
+import uuid
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import inspect, text
@@ -29,6 +30,7 @@ from app.models import (
     LegalConsent,
     LegalDocumentType,
     SecurityEmailIntent,
+    SecurityEmailPurpose,
     UserAccount,
     UserRole,
 )
@@ -47,6 +49,7 @@ from app.services.identity import (
     prepare_registration,
     verify_login,
 )
+from app.services.security_email import create_intent
 from tests.auth_helpers import app_client, cookie, session_for
 from tests.identity_helpers import issue_verification_token
 
@@ -77,6 +80,30 @@ def database():
     app.dependency_overrides[get_session] = override_get_session
     yield
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def relaxed_abuse_control(monkeypatch):
+    """Most tests here are about restart semantics, not its abuse control:
+    let restarts follow each other freely. The abuse-control tests below
+    reinstate the defaults (``abuse_control``)."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "EMAIL_VERIFICATION_COOLDOWN_SECONDS", 0)
+    monkeypatch.setattr(settings, "EMAIL_VERIFICATION_BUDGET", 1000)
+
+
+@pytest.fixture
+def abuse_control(monkeypatch):
+    """The configured defaults: D-49's 60-second cooldown and D-50's starting
+    budget of 5 committed intents per rolling hour."""
+    settings = get_settings()
+    defaults = type(settings).model_fields
+    for name in ("EMAIL_VERIFICATION_COOLDOWN_SECONDS", "EMAIL_VERIFICATION_BUDGET",
+                 "EMAIL_VERIFICATION_BUDGET_WINDOW_SECONDS"):
+        monkeypatch.setattr(settings, name, defaults[name].default)
+    assert (settings.EMAIL_VERIFICATION_COOLDOWN_SECONDS, settings.EMAIL_VERIFICATION_BUDGET,
+            settings.EMAIL_VERIFICATION_BUDGET_WINDOW_SECONDS) == (60, 5, 3600)
+    return settings
 
 
 @pytest.fixture
@@ -369,15 +396,19 @@ def test_repeated_restarts_leave_exactly_one_unsent_intent(client):
     assert verify_password("fourth-candidate-phrase", account().hashed_password)
 
 
-def test_a_restart_cancels_an_intent_committed_with_a_later_clock():
-    """Regression: a restart that waited for the identity lock behind another
-    restart (or runs on a host whose clock lags) must still be able to cancel
-    that restart's intent: ``finished_at`` never precedes ``created_at``."""
+def test_an_intent_committed_with_a_later_clock_can_still_be_cancelled():
+    """Regression: a transaction that waited for the identity lock behind the
+    one that committed an intent (or runs on a host whose clock lags) must
+    still be able to cancel it: ``finished_at`` never precedes ``created_at``.
+    Activation cancels without consulting the abuse control, so it shows
+    this on its own."""
     later = utc_now_naive() + timedelta(minutes=5)
     with Session(engine) as session:
         apply_registration(session, prepared(), now=later)
         session.commit()
-        assert apply_registration(session, prepared(password=NEW_PASSWORD)) == RegistrationOutcome.RESTARTED
+        token = issue_verification_token(session, account().id)
+        session.commit()
+        apply_email_verification(session, prepare_email_verification(session, token, PASSWORD))
         session.commit()
     [cancelled] = intents("CANCELLED")
     assert cancelled.finished_at == cancelled.created_at == later
@@ -615,3 +646,173 @@ def test_secrets_are_never_returned_or_logged(client, caplog):
     for secret in (token, PASSWORD, "a-wrong-password-entirely", user.hashed_password,
                    hashlib.sha256(token.encode()).hexdigest()):
         assert secret not in caplog.text
+
+
+# --- Consent is a precondition of activation (D-20) -------------------------------
+
+
+def database_state() -> list:
+    """Every row the registration and verification flows can touch."""
+    return [sorted((row.model_dump() for row in rows(model)), key=repr)
+            for model in (UserAccount, SecurityEmailIntent, EmailVerificationToken, LegalConsent)]
+
+
+def legacy_pending_identity(**consent_types) -> uuid.UUID:
+    """A PENDING_VERIFICATION identity as registered before consent was
+    captured (or with only some of it), with a verification token that a
+    later issuance path (the future resend) could have produced."""
+    with Session(engine) as session:
+        user = create_user(session, email=EMAIL, password=PASSWORD, full_name="Legacy Person", email_verified=False)
+        session.flush()
+        session.add_all([LegalConsent(user_id=user.id, document_type=kind, document_version="v")
+                         for kind in consent_types.get("accepted", ())])
+        create_intent(session, user.id, SecurityEmailPurpose.EMAIL_VERIFICATION)
+        session.commit()
+        return user.id
+
+
+@pytest.mark.parametrize("accepted", [(), (LegalDocumentType.TERMS_OF_SERVICE,), (LegalDocumentType.PRIVACY_POLICY,)])
+def test_a_pending_identity_without_recorded_consent_is_never_activated(client, accepted):
+    legacy_pending_identity(accepted=accepted)
+    token = token_for()
+    before = database_state()
+    response = verify(client, token)  # a valid token and the correct candidate password
+    assert (response.status_code, response.json()) == (400, REJECTED_VERIFICATION)
+    assert database_state() == before
+    assert account().status == AccountStatus.PENDING_VERIFICATION and account().email_verified_at is None
+
+
+def test_the_same_identity_with_both_acceptances_recorded_activates(client):
+    """Control for the test above: consent is the only thing it lacked."""
+    legacy_pending_identity(accepted=(LegalDocumentType.TERMS_OF_SERVICE, LegalDocumentType.PRIVACY_POLICY))
+    assert verify(client, token_for()).status_code == 200
+
+
+def test_a_restart_gives_a_legacy_pending_identity_the_consent_it_lacked(client, abuse_control):
+    legacy_pending_identity()
+    with Session(engine) as session:  # its only intent is old enough not to hold the restart back
+        for intent in session.exec(select(SecurityEmailIntent)).all():
+            intent.created_at -= timedelta(hours=2)
+            intent.send_deadline -= timedelta(hours=2)
+            intent.next_attempt_at -= timedelta(hours=2)
+            session.add(intent)
+        session.commit()
+    created_at = account().created_at
+    assert register(client, password=NEW_PASSWORD).status_code == 202
+    assert sorted((row.document_type, row.document_version) for row in rows(LegalConsent)) == \
+        [(LegalDocumentType.PRIVACY_POLICY, PRIVACY), (LegalDocumentType.TERMS_OF_SERVICE, TERMS)]
+    assert account().created_at == created_at  # the original cleanup timing is kept
+    assert verify(client, token_for(), NEW_PASSWORD).status_code == 200
+    assert account().status == AccountStatus.ACTIVE
+
+
+def test_a_registration_with_current_consent_activates_normally(client):
+    register(client)
+    assert {row.document_type for row in rows(LegalConsent)} == {LegalDocumentType.TERMS_OF_SERVICE,
+                                                                 LegalDocumentType.PRIVACY_POLICY}
+    assert verify(client, token_for()).status_code == 200
+
+
+# --- Restart abuse control (D-49, D-50, D-52.5, D-53) -------------------------------
+
+T0 = datetime(2026, 10, 7, 9, 0)
+
+
+def apply_at(seconds: int, password=NEW_PASSWORD) -> RegistrationOutcome:
+    with Session(engine) as session:
+        outcome = apply_registration(session, prepared(password=password), now=T0 + timedelta(seconds=seconds))
+        session.commit()
+        return outcome
+
+
+def test_a_restart_within_the_cooldown_is_refused(abuse_control):
+    assert apply_at(0, PASSWORD) == RegistrationOutcome.CREATED
+    assert apply_at(59) == RegistrationOutcome.REFUSED
+    assert verify_password(PASSWORD, account().hashed_password)
+    assert apply_at(60) == RegistrationOutcome.RESTARTED  # the cooldown has passed
+    assert verify_password(NEW_PASSWORD, account().hashed_password)
+
+
+def test_the_rolling_budget_counts_every_committed_intent_including_the_first(abuse_control):
+    assert apply_at(0, PASSWORD) == RegistrationOutcome.CREATED      # intent 1: registration counts
+    for n in range(1, 5):
+        assert apply_at(60 * n, f"{NEW_PASSWORD}-{n}") == RegistrationOutcome.RESTARTED  # intents 2-5
+    assert [intent.state for intent in rows(SecurityEmailIntent)].count("CANCELLED") == 4
+    # Only one intent is unsent; the four cancelled ones still count, so the sixth is refused.
+    assert apply_at(300) == RegistrationOutcome.REFUSED
+    assert apply_at(3599) == RegistrationOutcome.REFUSED
+    # The window rolls: at 3600 the first intent leaves it.
+    assert apply_at(3600) == RegistrationOutcome.RESTARTED
+    assert len(rows(SecurityEmailIntent)) == 6
+
+
+@pytest.mark.parametrize("state, failure_class", [("SENT", None), ("FAILED", "RETRIES_EXHAUSTED"),
+                                                  ("FAILED", "PERMANENT")])
+def test_delivered_or_failed_intents_are_never_refunded(abuse_control, state, failure_class):
+    for n in range(5):
+        assert apply_at(60 * n, f"{NEW_PASSWORD}-{n}") in (RegistrationOutcome.CREATED, RegistrationOutcome.RESTARTED)
+    with Session(engine) as session:  # what the worker will record
+        for intent in session.exec(select(SecurityEmailIntent)).all():
+            intent.state, intent.failure_class = state, failure_class
+            intent.next_attempt_at, intent.finished_at = None, intent.created_at
+            session.add(intent)
+        session.commit()
+    assert apply_at(400) == RegistrationOutcome.REFUSED
+
+
+@pytest.mark.parametrize("seconds", [30, 300])  # refused by the cooldown, then by the budget
+def test_a_refused_restart_changes_nothing(abuse_control, seconds):
+    assert apply_at(0, PASSWORD) == RegistrationOutcome.CREATED
+    if seconds == 300:
+        for n in range(1, 5):
+            apply_at(60 * n, PASSWORD)
+    with Session(engine) as session:
+        issue_verification_token(session, account().id, now=T0 + timedelta(seconds=seconds - 1))
+        session.commit()
+    before = database_state()
+    assert apply_at(seconds, "an-attacker-chosen-phrase") == RegistrationOutcome.REFUSED
+    # No credential, proof, intent, consent, name or pending-deadline change.
+    assert database_state() == before
+
+
+def test_a_refused_restart_is_answered_like_any_registration(client, abuse_control):
+    first = register(client)
+    refused = register(client, password=NEW_PASSWORD, full_name="Someone Else")
+    assert first.status_code == refused.status_code == 202 and first.json() == refused.json() == ACCEPTED
+    assert verify_password(PASSWORD, account().hashed_password) and account().full_name == "New Person"
+    assert len(rows(SecurityEmailIntent)) == 1 and len(rows(LegalConsent)) == 2
+
+
+def test_the_abuse_control_never_holds_back_a_new_registration_or_another_identity(abuse_control):
+    assert apply_at(0, PASSWORD) == RegistrationOutcome.CREATED
+    with Session(engine) as session:
+        other = prepare_registration(email="other@example.com", password=PASSWORD, full_name="Other",
+                                     accepted_terms_of_service_version=TERMS, accepted_privacy_policy_version=PRIVACY)
+        assert apply_registration(session, other, now=T0 + timedelta(seconds=1)) == RegistrationOutcome.CREATED
+        session.commit()
+
+
+# --- Request-level registration limit (D-50) ----------------------------------------
+
+
+def test_registration_is_throttled_per_client_before_any_password_work(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "REGISTRATION_THROTTLE_MAX_ATTEMPTS_PER_IP", 2)
+    work = []
+    real_prepare = identity.prepare_registration
+    monkeypatch.setattr("app.api.routes.auth.prepare_registration",
+                        lambda **fields: work.append("prepare") or real_prepare(**fields))
+    real_hash = identity.hash_new_password
+    monkeypatch.setattr(identity, "hash_new_password", lambda password: work.append("hash") or real_hash(password))
+    assert register(client, email="first@example.com").status_code == 202
+    assert register(client, email="second@example.com", password="short").status_code == 422  # counted too
+    assert work == ["prepare", "hash", "prepare"]
+    throttled = [register(client, email="third@example.com"), register(client, email="first@example.com")]
+    for response in throttled:  # a new and an existing address: the same answer
+        assert response.status_code == 429
+        assert response.json()["detail"]["code"] == "registration_throttled"
+        assert int(response.headers["Retry-After"]) > 0
+    assert throttled[0].json() == throttled[1].json()
+    assert work == ["prepare", "hash", "prepare"]  # nothing was validated, screened or hashed
+    assert [user.email for user in rows(UserAccount)] == ["first@example.com"]
+    other_client = app_client(client=("198.51.100.78", 40000))
+    assert register(other_client, email="third@example.com").status_code == 202

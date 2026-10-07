@@ -45,6 +45,7 @@ from app.services.login_throttle import (
     record_email_verification_attempt,
     record_login_attempt,
     record_password_change_attempt,
+    record_registration_attempt,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -93,18 +94,41 @@ def _require_application_host(request: Request) -> None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=REQUEST_ORIGIN_REJECTED)
 
 
-@router.post("/register", response_model=RegistrationAcceptedResponse, status_code=status.HTTP_202_ACCEPTED)
-def register(payload: RegistrationRequest, session: Session = Depends(get_session)) -> RegistrationAcceptedResponse:
+_REGISTRATION_RESPONSES = {
+    429: {"model": CodedError, "description": "`registration_throttled` (per client, never per address); "
+                                              "see `Retry-After`"},
+}
+
+
+@router.post("/register", response_model=RegistrationAcceptedResponse, status_code=status.HTTP_202_ACCEPTED,
+             responses=_REGISTRATION_RESPONSES)
+def register(payload: RegistrationRequest, request: Request,
+             session: Session = Depends(get_session)) -> RegistrationAcceptedResponse:
     """Register, or restart a pending registration (D-17, D-53).
 
     The response is the same whether the address is new, belongs to a
-    pending identity (whose candidate credential is then replaced) or to any
-    other identity (left unchanged), so it cannot be used to discover
-    accounts. The candidate password is screened and hashed before the
-    identity transaction, which then commits the identity change, the consent
-    records and the verification-email intent together. No token is
-    generated and no email is sent here (D-51, D-52.1).
+    pending identity (whose candidate credential is then replaced, unless the
+    verification-email abuse control refuses the restart) or to any other
+    identity (left unchanged), so it cannot be used to discover accounts.
+
+    1. The request is counted per client IP and committed in its own
+       transaction before anything else (D-50 request-level limit); over the
+       limit is 429, and no password is screened or hashed.
+    2. The candidate password is screened and hashed with no transaction open.
+    3. One short transaction on the identity row commits the identity change,
+       the consent records and the verification-email intent together.
+
+    No token is generated and no email is sent here (D-51, D-52.1).
     """
+    decision = record_registration_attempt(session, client_ip=client_ip(request, settings.trusted_proxy_networks))
+    session.commit()  # independent of everything that follows: a failure below cannot roll it back
+    if not decision.allowed:
+        logger.warning("Registration throttled")
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"code": "registration_throttled", "message": "Too many registration attempts. Try again later."},
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+        )
     try:
         prepared = prepare_registration(
             email=payload.email, password=payload.password, full_name=payload.full_name,
