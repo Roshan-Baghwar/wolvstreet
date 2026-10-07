@@ -13,8 +13,8 @@ maps current vs target. Product intent lives in
 
 | Label | Scope | Sections below |
 |---|---|---|
-| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture, registration restart, the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification and its throttle | *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification* |
-| **ARCHITECTURE / TARGET** | The rest of the pending-identity lifecycle (D-17, D-47 to D-53): the security-email worker and provider with send-time token generation, resend (reusing the verification-email abuse control restart already applies), pending cleanup | *Remaining target lifecycle* |
+| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle | *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification* |
+| **ARCHITECTURE / TARGET** | The rest of the pending-identity lifecycle (D-17, D-47 to D-53): the security-email worker and provider with send-time token generation, the resend endpoint and flow (reusing the already implemented verification-email abuse control) with D-48 overlap, pending cleanup, the frontend lifecycle | *Remaining target lifecycle* |
 | **DEFERRED / OPEN** | Password recovery (separate, later), MFA, passkeys, social login, email change and others | *Deferred and separate* |
 | **LEGACY / RETIRED** | JWT, bearer tokens, `/auth/token`, CORS, bcrypt, `ACTIVE`/`DISABLED`, the `MEMBER` role, ACTIVE-unverified self-registration | Mentioned only where they explain a migration |
 
@@ -390,7 +390,8 @@ session layer of [the Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Ide
 - **Serialization anchor** (`lock_identity`, D-36): password change,
   suspend, deactivate and ADMIN grant/removal lock the `UserAccount` row
   `FOR UPDATE` and revoke sessions in the same transaction (password reset
-  will too when built; `verify_email` does not yet, C-22).
+  will too when built), and so do registration restart and email
+  verification (`apply_registration`, `apply_email_verification`).
 - **Cleanup** (`delete_stale_sessions`, D-38): bounded batches (`SKIP LOCKED`)
   of sessions revoked, absolutely expired or idle-expired more than 30 days
   ago; the caller commits each batch. No scheduler yet; validity never

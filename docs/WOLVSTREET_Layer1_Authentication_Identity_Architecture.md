@@ -4,7 +4,7 @@
 > Scope: Internal — Layer 1 only
 > Last Updated: 2026-10-07
 > Source of Truth: Yes — for the **target** Layer 1 authentication and identity architecture. Not for the current implementation, which [identity-and-authentication.md](identity-and-authentication.md) describes (§13.1)
-> Maturity: Target architecture, **partly implemented**. The identity foundation, credentials, sessions, browser authentication and password change are implemented; slice 1 of the pending-registration lifecycle is implemented (registration with consent, restart, the durable verification-email intent and credential-bound verification, D-20, D-51, D-52.2, D-53); the security-email worker, send-time token generation, resend and its abuse controls, and pending cleanup are not yet implemented. §13.1 is the authoritative current-vs-target map; nothing in §3–§11 should be read as implemented unless §13.1 says so
+> Maturity: Target architecture, **partly implemented**. The identity foundation, credentials, sessions, browser authentication and password change are implemented; slice 1 of the pending-registration lifecycle is implemented (registration with consent and a request-level limit, restart with its verification-email abuse controls, the durable verification-email intent, and credential-bound verification with the D-20 consent guard; D-20, D-49, D-50, D-51, D-52.2, D-52.5, D-53); the security-email worker and provider, send-time token generation, the resend flow (which will reuse the implemented abuse controls), D-48 overlap, pending cleanup and the frontend lifecycle are not yet implemented. §13.1 is the authoritative current-vs-target map; nothing in §3–§11 should be read as implemented unless §13.1 says so
 
 **Derives from:** [WOLVSTREET_ARCHITECTURE.md](WOLVSTREET_ARCHITECTURE.md),
 [Product Architecture v2 §48.1](WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md#481-public-surface-identity-and-the-portal).
@@ -1468,6 +1468,7 @@ Implementation follows the locked decisions in separately scoped tasks. The
 identity, credential, session, browser-authentication and password-change
 parts are implemented, as is slice 1 of the V2 Pending Identity Lifecycle
 (registration, restart, the verification-email intent and credential-bound
-verification); its remaining slices — the security-email worker with
-send-time tokens, resend and its abuse controls, and pending cleanup — are the
-next implementation seam. §13.1 describes the current implementation.
+verification, including restart's abuse controls and the request-level
+registration limit); its remaining slices — the security-email worker with
+send-time tokens, the resend flow (reusing the implemented abuse controls) with
+D-48 overlap, and pending cleanup — are the next implementation seam. §13.1 describes the current implementation.

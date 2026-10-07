@@ -13,10 +13,11 @@
 > The identity, credential, session, browser-authentication and
 > password-change substrate is **IMPLEMENTED V2**, and so is slice 1 of the
 > V2 Pending Identity Lifecycle (2026-10-07: registration with consent,
-> registration restart, the durable verification-email intent and
+> registration restart with its abuse controls, the request-level
+> registration limit, the durable verification-email intent and
 > credential-bound verification, D-53). Its remaining slices — security-email
-> worker and send-time tokens, resend and abuse controls, pending cleanup —
-> are the next implementation seam (§7.2, §10). Frontend authentication waits
+> worker and send-time tokens, the resend flow (reusing the implemented abuse
+> controls), pending cleanup — are the next implementation seam (§7.2, §10). Frontend authentication waits
 > for that backend lifecycle. Password recovery is separate and comes later. No D-54
 > exists; a new decision is recorded only if a genuine architectural ambiguity
 > appears (§9 rule 13).
@@ -119,7 +120,7 @@ Layer 1 authentication tasks (canonical record:
 | 03C | Authenticated password change | **IMPLEMENTED V2** | PR #81 → `da402fb`; [record](WOLVSTREET_Layer1_Phase03C_Password_Change.md) |
 | — | Pending-registration credential binding, D-53 | **LOCKED** (not implemented) | PR #82 → `e23dc0f` |
 | 04 | V2 Pending Identity Lifecycle, slice 1: registration + consent, restart, verification-email intent, credential-bound verification (revision `fbf22b5d1b4c`) | **IMPLEMENTED V2** | §7.2 |
-| **Next** | **V2 Pending Identity Lifecycle**, remaining slices: security-email worker and send-time tokens, resend and abuse controls, pending cleanup | **NOT STARTED** | §7.2, §10 |
+| **Next** | **V2 Pending Identity Lifecycle**, remaining slices: security-email worker and send-time tokens, resend flow (reusing the implemented abuse controls), pending cleanup | **NOT STARTED** | §7.2, §10 |
 
 ---
 
@@ -179,8 +180,8 @@ This section is a summary; the specification governs Academy product behaviour.
   acknowledgement (OQ-4); notifications (OQ-5); STAFF operations (OQ-16).
   Account acquisition (OQ-1) is resolved at the architectural/identity level
   (§4.4), but self-service launch still needs the V2 Pending Identity
-  Lifecycle's remaining slices (§7.2: email delivery, resend, abuse
-  controls, cleanup) and the legal pages (Layer 1 C-21). The participant model (OQ-13) and the
+  Lifecycle's remaining slices (§7.2: email delivery, resend, cleanup) and
+  the legal pages (Layer 1 C-21). The participant model (OQ-13) and the
   legacy paid-course cut-over (OQ-17) are resolved by the Clean-Slate Decisions.
 
 ### 4.1 Academy API (Phase 3 Task 05)
@@ -450,8 +451,8 @@ Known foundation debt (Task 04, updated in Task 10 and after Phase 03C):
   revocable; JWT was removed)*;
 - STAFF operations must be opted into route by route;
 - any future public write route (e.g. a V2 enquiry capture) needs rate
-  limiting designed with it. Login and password change are throttled;
-  registration and verification are not yet (§7.2).
+  limiting designed with it. Login, password change, registration and
+  email verification are throttled (§7.2).
 
 (The public `POST /leads` / `POST /waitlist` routes and the legacy `*_admin_id`
 audit columns no longer exist.)
@@ -520,7 +521,7 @@ by a locked decision; the Slice column records what slice 1 implemented:
 | Verification-email intent (durable, committed with identity state) | D-51, D-52.1, D-52.2, D-52.6 | **Done (1)** |
 | Email proof (link token in the URL fragment, hashed, single-use, 30-minute lifetime, bounded overlap) | D-07, D-18, D-48, D-49, D-52.3, D-53 | Token model reshaped (1); generation with the worker; overlap with resend |
 | Credential-proven activation (token + current candidate credential, under the identity anchor, no session) | D-18, D-36, D-39, D-41, D-53 | **Done (1)** |
-| Resend (not restart; cooldown and rolling budget) | D-48, D-49, D-50, D-52.5, D-53 | Not started |
+| Resend endpoint and flow (not restart; reuses the implemented cooldown and committed-intent budget) | D-48, D-49, D-50, D-52.5, D-53 | Not started |
 | Pending cleanup after 7 days | D-17, D-52.6 | Not started |
 | Asynchronous security-email delivery (worker, provider abstraction) | D-22, D-47, D-51, D-52 | Not started (outbox table done in 1) |
 
