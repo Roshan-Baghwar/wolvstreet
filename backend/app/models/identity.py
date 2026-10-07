@@ -107,9 +107,14 @@ class SecurityEmailIntent(SQLModel, table=True):
     It is committed in the same transaction as the identity change that calls
     for it (registration, registration restart), so the identity state and
     the intent to email it exist together or not at all. The email is sent
-    later and asynchronously by a worker (not built yet), which re-checks the
-    intent's validity at send time (D-52.2), generates the token, stores only
-    its digest and hands the plaintext to the provider (D-52.1, D-52.3).
+    later and asynchronously by the security-email worker
+    (``app/services/security_email_worker.py``), which re-checks the intent's
+    validity at send time (D-52.2), generates the token, commits only its
+    digest and then hands the plaintext to the provider (D-52.1, D-52.3).
+    While ``PENDING``, ``next_attempt_at`` is the earliest time the intent may
+    be claimed and, during a claimed attempt, that attempt's lease;
+    ``attempt_count`` counts committed attempts (one token each) and is the
+    worker's fencing value (delivery protocol P-3, P-5, P-6).
 
     Deliberately holds no token, token digest, URL, email body, recipient
     address or provider response (D-52.6): the recipient is resolved from the
@@ -142,6 +147,9 @@ class SecurityEmailIntent(SQLModel, table=True):
         Index("uq_security_email_intent_unsent", "user_id", "purpose", unique=True,
               postgresql_where=_UNSENT_INTENT, sqlite_where=_UNSENT_INTENT),
         Index("ix_security_email_intent_user_id_purpose_created_at", "user_id", "purpose", "created_at"),
+        # The security-email worker's scan for due work (delivery protocol P-5).
+        Index("ix_security_email_intent_due", "next_attempt_at",
+              postgresql_where=_UNSENT_INTENT, sqlite_where=_UNSENT_INTENT),
     )
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
@@ -150,8 +158,8 @@ class SecurityEmailIntent(SQLModel, table=True):
     state: str = Field(max_length=16)                # a SecurityEmailIntentState value
     created_at: datetime
     send_deadline: datetime                          # no email is sent after this (D-52.2)
-    attempt_count: int = 0                           # provider attempts so far (D-51)
-    next_attempt_at: datetime | None = None          # when the worker may next try; NULL once finished
+    attempt_count: int = 0                           # committed attempts = tokens ever generated (P-3); the fence
+    next_attempt_at: datetime | None = None          # earliest next claim, or the live attempt's lease; NULL once finished
     finished_at: datetime | None = None              # when it became SENT, FAILED or CANCELLED
     failure_class: str | None = Field(default=None, max_length=32)  # a SecurityEmailFailureClass; FAILED only
 

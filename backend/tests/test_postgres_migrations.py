@@ -499,6 +499,8 @@ def test_pending_registration_schema_is_intact(migrated_url):
     indexes = {name: definition for _, name, definition in schema["indexes"]}
     assert "UNIQUE INDEX uq_security_email_intent_unsent" in indexes["uq_security_email_intent_unsent"]
     assert "WHERE ((state)::text = 'PENDING'::text)" in indexes["uq_security_email_intent_unsent"]
+    # The security-email worker's due-intent scan (revision 5c8e2a7d4f19).
+    assert "(next_attempt_at) WHERE ((state)::text = 'PENDING'::text)" in indexes["ix_security_email_intent_due"]
     definitions = {name: definition for _, name, _, definition in schema["constraints"]}
     assert "ON DELETE CASCADE" in definitions["fk_security_email_intent_user_id_useraccount"]
     assert "ON DELETE CASCADE" in definitions["fk_email_verification_token_intent_id_security_email_intent"]

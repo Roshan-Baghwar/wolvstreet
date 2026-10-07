@@ -542,7 +542,7 @@ class PreparedEmailVerification:
 _REGISTRATION_CONSENT = {LegalDocumentType.TERMS_OF_SERVICE, LegalDocumentType.PRIVACY_POLICY}
 
 
-def _has_registration_consent(session: Session, user_id: uuid.UUID) -> bool:
+def has_registration_consent(session: Session, user_id: uuid.UUID) -> bool:
     """Whether the identity has recorded acceptance of both the Terms of
     Service and the Privacy Policy (D-20). Any recorded version counts:
     re-acceptance of changed documents is deferred (§9)."""
@@ -550,7 +550,7 @@ def _has_registration_consent(session: Session, user_id: uuid.UUID) -> bool:
     return _REGISTRATION_CONSENT <= set(accepted)
 
 
-def _token_digest(token: str) -> str:
+def verification_token_digest(token: str) -> str:
     # The secret carries 256 bits of entropy, so an unsalted SHA-256 digest is
     # sufficient: it cannot be brute-forced back to the secret.
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -570,7 +570,7 @@ def prepare_email_verification(session: Session, token: str, password: str, *,
     row = session.exec(
         select(EmailVerificationToken, UserAccount)
         .join(UserAccount, UserAccount.id == EmailVerificationToken.user_id)
-        .where(EmailVerificationToken.token_hash == _token_digest(token))
+        .where(EmailVerificationToken.token_hash == verification_token_digest(token))
         .execution_options(populate_existing=True)
     ).first()
     snapshot = None
@@ -603,7 +603,7 @@ def apply_email_verification(session: Session, prepared: PreparedEmailVerificati
     now = now or utc_now_naive()  # read after any wait for the lock
     if (user is None or user.status != AccountStatus.PENDING_VERIFICATION or user.email_verified_at is not None
             or not secrets.compare_digest(user.hashed_password.encode(), prepared.verified_hash.encode())
-            or not _has_registration_consent(session, user.id)):
+            or not has_registration_consent(session, user.id)):
         raise EmailVerificationFailed()
     record = session.exec(
         select(EmailVerificationToken).where(EmailVerificationToken.id == prepared.token_id)

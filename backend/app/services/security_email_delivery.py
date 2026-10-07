@@ -1,0 +1,102 @@
+"""The transactional security-email provider abstraction (architecture D-22,
+D-51, D-52.4; delivery protocol P-7, P-8).
+
+The security-email worker (app/services/security_email_worker.py) builds a
+``SecurityEmailMessage`` in memory, after the token's digest has committed,
+and hands it to a ``SecurityEmailProvider``. The provider answers with one
+of four normalised outcomes, the D-51 classes refined by whether the
+provider may have accepted the submission:
+
+    ACCEPTED   the provider accepted the submission (D-52.4 "sent")
+    RETRYABLE  definitely not accepted; transient (timeout before sending,
+               connection refused, throttling, 5xx that guarantees nothing
+               was processed) -- retried with bounded backoff
+    PERMANENT  definitely not accepted, and will not be: invalid recipient,
+               permanent rejection, **invalid provider configuration** (D-51)
+    UNKNOWN    the submission may or may not have been accepted (timeout or
+               connection loss after sending) -- retried like RETRYABLE
+               (at-least-once, D-51), and its token is kept
+
+Provider contract:
+
+* ``send`` never raises for a provider or network condition; it classifies
+  it. (The worker treats an unexpected exception as UNKNOWN anyway.)
+* It must give up well within the worker's lease
+  (``SECURITY_EMAIL_PROVIDER_TIMEOUT_SECONDS``).
+* It never logs, stores or returns the message body, the action URL or the
+  recipient address. ``DeliveryResult.reason`` is a short, secret-free code
+  for operational logs only. Raw provider responses are never kept (D-52.6).
+* Provider idempotency, if a vendor offers it, is an optimisation inside an
+  adapter, never a correctness dependency (P-8). An idempotency conflict or
+  ambiguous answer must be UNKNOWN, never PERMANENT.
+* An operational reaction to a configuration fault, such as alerting or a
+  circuit breaker, is not a delivery outcome. The configuration fault itself
+  is PERMANENT (D-51).
+
+No vendor adapter exists yet: the vendor is not selected (D-22). Tests use
+an in-memory fake (tests/security_email_helpers.py).
+"""
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Protocol
+
+from app.core.config import get_settings
+from app.models import SecurityEmailPurpose
+
+
+class DeliveryOutcome(str, Enum):
+    ACCEPTED = "accepted"
+    RETRYABLE = "retryable"
+    PERMANENT = "permanent"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class DeliveryResult:
+    outcome: DeliveryOutcome
+    reason: str = ""  # short, secret-free code for logs (e.g. "invalid_recipient", "configuration", "timeout")
+
+
+@dataclass(frozen=True)
+class SecurityEmailMessage:
+    """One rendered security email. Exists only in memory, between the
+    confirmed commit of its token's digest and the provider submission."""
+
+    purpose: SecurityEmailPurpose
+    subject: str
+    recipient: str = field(repr=False)
+    action_url: str = field(repr=False)   # carries the plaintext token
+    text_body: str = field(repr=False)    # carries the action URL
+
+
+class SecurityEmailProvider(Protocol):
+    def send(self, message: SecurityEmailMessage) -> DeliveryResult:
+        """Submit ``message``; classify the result. Never raises for provider conditions."""
+        ...
+
+
+# The token travels in the URL fragment (D-07, D-18), so it is never sent to
+# a server in a request line or Referer. The page at this path is part of the
+# frontend lifecycle, which is not built yet.
+VERIFICATION_LINK_PATH = "/verify-email"
+
+
+def verification_link(token: str) -> str:
+    return f"{get_settings().APP_ORIGIN}{VERIFICATION_LINK_PATH}#token={token}"
+
+
+def build_verification_email(recipient: str, token: str) -> SecurityEmailMessage:
+    """The email-verification message. Verifying needs the link **and** the
+    password chosen at registration (D-53), and grants no session (D-18)."""
+    url = verification_link(token)
+    minutes = get_settings().EMAIL_VERIFICATION_TOKEN_LIFETIME_SECONDS // 60
+    body = (
+        "Confirm your email address to finish creating your WOLVSTREET account.\n\n"
+        f"Open this link and enter the password you chose when you registered:\n{url}\n\n"
+        f"The link expires in {minutes} minutes and can be used once.\n"
+        "If you did not create a WOLVSTREET account, ignore this email; nothing happens "
+        "without the password.\n"
+    )
+    return SecurityEmailMessage(purpose=SecurityEmailPurpose.EMAIL_VERIFICATION,
+                                subject="Confirm your WOLVSTREET email address",
+                                recipient=recipient, action_url=url, text_body=body)

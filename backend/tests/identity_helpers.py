@@ -6,9 +6,14 @@ Factory accounts stand for operator-provisioned identities, which (like
 ``email_verified_at=None`` for a self-registered PENDING_VERIFICATION identity
 that has not verified its address.
 
-``issue_verification_token`` stands in for the security-email worker, which
-is not built yet (D-52.1): it takes the identity's PENDING verification-email
-intent and generates a token for it, as the worker will at send time."""
+``issue_verification_token`` is a test shortcut for the security-email
+worker's T1 (app/services/security_email_worker.py), for tests about
+verification rather than delivery: it generates a token for the identity's
+PENDING verification-email intent, without the worker's claim, validity
+checks or attempt count. Production code creates tokens only in the worker's
+T1 (delivery protocol P-3); the worker itself is tested in
+tests/test_security_email_worker.py and
+tests/test_postgres_security_email_worker.py."""
 import hashlib
 import secrets
 import uuid

@@ -13,8 +13,8 @@ maps current vs target. Product intent lives in
 
 | Label | Scope | Sections below |
 |---|---|---|
-| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle | *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification* |
-| **ARCHITECTURE / TARGET** | The rest of the pending-identity lifecycle (D-17, D-47 to D-53): the security-email worker and provider with send-time token generation, the resend endpoint and flow (reusing the already implemented verification-email abuse control) with D-48 overlap, pending cleanup, the frontend lifecycle | *Remaining target lifecycle* |
+| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle; **slice 2**: the security-email worker (send-time tokens, lease and attempt fence, retries, deadline) and the provider abstraction, without a vendor adapter | *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification*, *Security-email delivery* |
+| **ARCHITECTURE / TARGET** | The rest of the pending-identity lifecycle (D-17, D-47 to D-53): a transactional email vendor adapter (D-22), the resend endpoint and flow (reusing the already implemented verification-email abuse control) with D-48 overlap, pending cleanup, the frontend lifecycle | *Remaining target lifecycle* |
 | **DEFERRED / OPEN** | Password recovery (separate, later), MFA, passkeys, social login, email change and others | *Deferred and separate* |
 | **LEGACY / RETIRED** | JWT, bearer tokens, `/auth/token`, CORS, bcrypt, `ACTIVE`/`DISABLED`, the `MEMBER` role, ACTIVE-unverified self-registration | Mentioned only where they explain a migration |
 
@@ -39,7 +39,7 @@ Task 10 clean-slate reset.
 | `useraccount` (`UserAccount`) | The single WOLVSTREET identity and its v1 profile | Identity: `id` UUID PK, `email` (unique, stored lower-case, `ck_useraccount_email_lowercase`), `hashed_password` (Argon2id PHC string, the only scheme — see *Password credentials*), `status` (`accountstatus`: PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED), `email_verified_at` (nullable; NULL = unverified; `ck_useraccount_status_email_verification`), `created_at`, `updated_at`. Profile: `full_name` |
 | `userrole` (`UserRole`) | Global operator roles held by a user | PK (`user_id` → `useraccount.id`, `role` `identityrole`: STAFF, MENTOR, ADMIN), `created_at` |
 | `legal_consent` (`LegalConsent`) | Append-only record of accepted legal document versions | `id` UUID PK, `user_id` → `useraccount.id` (no `ON DELETE`), `document_type` (`legaldocumenttype`: TERMS_OF_SERVICE, PRIVACY_POLICY), `document_version` (≤ 64, not blank), `accepted_at`; index (`user_id`, `document_type`, `accepted_at`) |
-| `security_email_intent` (`SecurityEmailIntent`) | Durable security-email outbox: one row per committed decision to send a security email (D-51, D-52) | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`), `purpose` (constrained VARCHAR: `EMAIL_VERIFICATION`), `state` (constrained VARCHAR: `PENDING`, `SENT`, `FAILED`, `CANCELLED`), `created_at`, `send_deadline` (after `created_at`), `attempt_count` (≥ 0), `next_attempt_at` (set exactly while `PENDING`), `finished_at` (set exactly when terminal, not before `created_at`), `failure_class` (`PERMANENT`/`RETRIES_EXHAUSTED`, set exactly when `FAILED`); partial unique index `uq_security_email_intent_unsent` on (`user_id`, `purpose`) where `PENDING`; index (`user_id`, `purpose`, `created_at`). No token, URL, body, recipient or credential column |
+| `security_email_intent` (`SecurityEmailIntent`) | Durable security-email outbox: one row per committed decision to send a security email (D-51, D-52) | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`), `purpose` (constrained VARCHAR: `EMAIL_VERIFICATION`), `state` (constrained VARCHAR: `PENDING`, `SENT`, `FAILED`, `CANCELLED`), `created_at`, `send_deadline` (after `created_at`), `attempt_count` (≥ 0), `next_attempt_at` (set exactly while `PENDING`), `finished_at` (set exactly when terminal, not before `created_at`), `failure_class` (`PERMANENT`/`RETRIES_EXHAUSTED`, set exactly when `FAILED`); partial unique index `uq_security_email_intent_unsent` on (`user_id`, `purpose`) where `PENDING`; index (`user_id`, `purpose`, `created_at`); partial index `ix_security_email_intent_due` on `next_attempt_at` where `PENDING` (the worker's scan, revision `5c8e2a7d4f19`). While `PENDING`, `next_attempt_at` is the earliest next claim or the live attempt's lease, and `attempt_count` counts committed attempts (one token each) and is the worker's fence. No token, URL, body, recipient or credential column |
 | `email_verification_token` (`EmailVerificationToken`) | Single-use email-ownership secrets, generated at send time | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`, indexed), `intent_id` → `security_email_intent.id` (`ON DELETE CASCADE`, indexed; the issuance, D-52.3), `token_hash` (hex SHA-256, unique), `created_at`, `expires_at` (`ck_email_verification_token_expiry`: after `created_at`), `consumed_at` (nullable) |
 | `auth_session` (`AuthSession`) | Server-managed browser sessions (Phase 03A, active since 03B; see *Server-side sessions*) | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`), `token_hash` (lowercase hex SHA-256, unique, `ck_auth_session_token_hash_sha256_hex`), `created_at`, `last_seen_at`, `absolute_expires_at`, `revoked_at` + `revoked_reason` (both NULL or both set; reason is a constrained VARCHAR); partial index on `user_id` where unrevoked; index on `absolute_expires_at` |
 | `login_throttle` (`LoginThrottle`) | Abuse-control counters: login (Phase 03B, D-41) and the current-password check of password change (Phase 03C) | `key_hash` PK (64 lowercase hex: HMAC-SHA256 of the throttle key, `ck_login_throttle_key_hash_hmac_hex`), `window_started_at` (indexed), `attempts` (≥ 1). No email address or IP is stored |
@@ -80,11 +80,13 @@ verified.
   Revision `3ae223a8368d` marked every pre-existing account verified as of its
   `created_at`, since none could have self-registered.
 - **Tokens are not generated by registration** (D-52.1). Registration commits
-  a verification-email *intent*; the security-email worker (not built yet)
-  will generate each token at send time — `secrets.token_urlsafe(32)`, only
-  the SHA-256 digest stored, linked to its intent (`intent_id`, one issuance
-  per intent, D-52.3), 30-minute lifetime (D-49). Until the worker exists, no
-  production code path creates tokens; tests stand in for it with
+  a verification-email *intent*; the security-email worker generates each
+  token at send time (see *Security-email delivery*) —
+  `secrets.token_urlsafe(32)`, only the SHA-256 digest stored, linked to its
+  intent (`intent_id`, one issuance per intent, D-52.3), lifetime
+  `EMAIL_VERIFICATION_TOKEN_LIFETIME_SECONDS` (30 minutes, D-49). The
+  worker's T1 is the only production code path that creates tokens; tests
+  about verification rather than delivery use the shortcut
   `tests/identity_helpers.py::issue_verification_token`.
 - **Two proofs (D-53).** Activation needs a valid, unconsumed, unexpired token
   **and** the identity's current candidate password. `prepare_email_verification`
@@ -223,8 +225,8 @@ POST /api/v1/auth/verify-email  {token, password}                    → 200 {em
   applied once more, which finds the winner's identity (so it becomes a
   restart); a second integrity failure is a server error with nothing changed.
 - **No token, no email, no session.** Registration generates no token (D-52.1)
-  and sends nothing synchronously; the intent is the hand-off to the future
-  worker. The response carries no token, identifier or role. Input errors are
+  and sends nothing synchronously; the intent is the hand-off to the
+  security-email worker. The response carries no token, identifier or role. Input errors are
   422 and describe only the input. Unknown request fields (`roles`, `status`,
   …) are rejected, not ignored.
 - **Password policy:** see *Password credentials* below. It applies to every
@@ -257,18 +259,86 @@ POST /api/v1/auth/verify-email  {token, password}                    → 200 {em
   (`app/services/academy_participants.py`). Unverified registrants are
   PENDING_VERIFICATION, not ACTIVE, so they are refused (architecture C-12).
 
+## Security-email delivery (IMPLEMENTED V2 — slice 2, without a vendor adapter)
+
+`app/services/security_email_worker.py` processes due `PENDING` intents
+following the agreed
+[delivery processing protocol](WOLVSTREET_Security_Email_Delivery_Processing_Protocol_Discussion.md)
+(§14, P-1 to P-15). An attempt has three steps:
+
+- **T1, `prepare_attempt`.** One short transaction:
+  1. Lock the identity `FOR UPDATE` (D-36), then lock and re-read the intent.
+  2. Skip unless the intent is `PENDING` and due (`next_attempt_at <= now`).
+  3. Finish the intent if it may no longer send:
+     - identity not `PENDING_VERIFICATION` or without D-20 consent →
+       `CANCELLED`;
+     - deadline passed or attempt limit reached → `CANCELLED` with no
+       attempt, otherwise `FAILED/RETRIES_EXHAUSTED`.
+  4. Otherwise claim one attempt: `attempt_count + 1` (the fence),
+     `next_attempt_at = now + SECURITY_EMAIL_LEASE_SECONDS` (the lease), and
+     insert one token's digest, bound to the intent.
+  5. Commit.
+- **Provider.** Only after T1's commit is confirmed is the message built
+  in memory. The recipient comes from the locked identity, and the link is
+  `APP_ORIGIN/verify-email#token=...`. The message is submitted with no
+  transaction open and no lock held. If T1's commit fails or its outcome is
+  unknown, the plaintext is discarded unsent.
+- **T2, `record_outcome`.** Locks only the intent row and changes nothing
+  unless it is still `PENDING`, so the first terminal write wins and a
+  cancellation is never undone:
+  - Accepted → `SENT`, whichever attempt reports it.
+  - Permanent → `FAILED/PERMANENT`, only for the current fence.
+  - Retryable or unknown → a retry at `now + backoff` (exponential from
+    `SECURITY_EMAIL_RETRY_BASE_SECONDS`, capped at
+    `SECURITY_EMAIL_RETRY_MAX_SECONDS`, jittered), only for the current
+    fence. If no retry can run before the deadline or within
+    `SECURITY_EMAIL_MAX_ATTEMPTS`, the intent becomes
+    `FAILED/RETRIES_EXHAUSTED` instead.
+
+Further behaviour:
+
+- **Crash recovery.** A crash at any point is recovered by the lease. The
+  next attempt sends a fresh token of the same issuance, and earlier tokens
+  stay valid until they expire or are consumed (D-52.3). Delivery is
+  at-least-once (D-51).
+- **Token validity ignores the intent.** Verification never consults the
+  intent; it checks the token and the current candidate credential (D-53).
+- **Provider abstraction** (`app/services/security_email_delivery.py`). It
+  has four outcomes:
+  - `ACCEPTED`;
+  - `RETRYABLE`;
+  - `PERMANENT`, which includes invalid provider configuration (D-51);
+  - `UNKNOWN`, which is retried like `RETRYABLE` and keeps its token.
+
+  A provider that raises is treated as `UNKNOWN`. Provider idempotency is
+  not used.
+- **Logs.** They carry intent ids, attempt numbers, outcomes and coarse
+  reason codes. They never carry a token, digest, URL, body or recipient.
+- **Running it.** `run_worker` loops `process_due_intents`. Any number of
+  workers may run, because T1 serialises them.
+  `python -m app.scripts.security_email_worker` **refuses to start**, because
+  no vendor adapter exists (D-22). Until one does, nothing is sent outside
+  the tests (architecture C-20).
+- **Deferred.** An operational provider-configuration breaker and alerting
+  are deferred. The configuration fault itself is already `PERMANENT`.
+  Pruning the tokens of attempts that were definitely not accepted is
+  optional hygiene (protocol Q7) and is not done.
+- **Tests.** `tests/test_security_email_worker.py` (SQLite) and
+  `tests/test_postgres_security_email_worker.py` cover crash boundaries,
+  stale fences, cancellation in flight, deadlines, classification and
+  concurrent workers.
+
 ## Remaining target lifecycle (ARCHITECTURE / TARGET — not implemented)
 
 The target is defined by the
 [Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md),
 not here (§5.2, §6.1, §6.2, §6.8–§6.10). What the code still lacks:
 
-- **Security-email worker and provider (D-22, D-51, D-52):** process `PENDING`
-  intents, re-check validity under the identity lock at send time (D-52.2),
-  generate tokens and store their digests before the plaintext leaves the
-  process (D-52.1, D-52.3), retry with bounded backoff, record `SENT`/`FAILED`.
-  Until it exists no verification email is sent, so self-registered users
-  cannot complete verification.
+- **A transactional email vendor adapter (D-22):** an implementation of
+  `SecurityEmailProvider` for the selected vendor, mapping its responses to
+  the four outcomes. Until it exists no verification email is sent, so
+  self-registered users cannot complete verification. The vendor is a
+  procurement decision.
 - **Resend (D-48 to D-50, D-52.5, D-53):** resend endpoint through the same
   `verification_intent_allowed` gate, merge into an eligible unsent intent
   (D-52.2), bounded token overlap between issuances, and the D-20 consent
@@ -278,7 +348,7 @@ not here (§5.2, §6.1, §6.2, §6.8–§6.10). What the code still lacks:
   cascade (retention is deferred).
 - **Frontend** verification and registration screens.
 
-Exact provider, templates, worker scheduling, backoff and throttle numbers are
+Exact provider, templates and throttle numbers are
 implementation detail unless a decision constrains them (see
 [WOLVSTREET_Phase2_Engineering_State.md](WOLVSTREET_Phase2_Engineering_State.md) §7.2).
 

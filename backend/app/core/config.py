@@ -87,6 +87,21 @@ class Settings(BaseSettings):
     # Security-email intents (D-51, D-52): how long after an intent is
     # committed it may still produce an email (D-52.2). Operational setting.
     SECURITY_EMAIL_SEND_DEADLINE_SECONDS: int = Field(default=60 * 60, gt=0, le=7 * 24 * 3600)
+    # Verification-token lifetime (D-49: 30 minutes), counted from generation
+    # by the security-email worker at send time (D-52.1).
+    EMAIL_VERIFICATION_TOKEN_LIFETIME_SECONDS: int = Field(default=30 * 60, gt=0, le=24 * 3600)
+    # Security-email worker (D-51; delivery protocol P-5, P-7, P-11). The
+    # lease is how long a claimed attempt keeps other workers off its intent;
+    # a provider adapter must give up well within it. Retries back off
+    # exponentially from the base, capped, with jitter, and stop at the
+    # attempt limit or before the send deadline. Operational settings.
+    SECURITY_EMAIL_LEASE_SECONDS: int = Field(default=5 * 60, gt=0, le=3600)
+    SECURITY_EMAIL_PROVIDER_TIMEOUT_SECONDS: int = Field(default=30, gt=0)
+    SECURITY_EMAIL_MAX_ATTEMPTS: int = Field(default=5, gt=0, le=50)
+    SECURITY_EMAIL_RETRY_BASE_SECONDS: int = Field(default=30, gt=0)
+    SECURITY_EMAIL_RETRY_MAX_SECONDS: int = Field(default=15 * 60, gt=0)
+    SECURITY_EMAIL_POLL_INTERVAL_SECONDS: float = Field(default=5.0, gt=0, le=300)
+    SECURITY_EMAIL_BATCH_SIZE: int = Field(default=20, gt=0, le=1000)
 
     # The currently published Terms of Service and Privacy Policy versions
     # (D-20, §9): stable identifiers a registration must accept and that are
@@ -108,6 +123,10 @@ class Settings(BaseSettings):
         if not _is_serialized_origin(self.APP_ORIGIN):
             raise ValueError("APP_ORIGIN must be a lowercase scheme://host[:port] origin without a path or default port.")
         proxies = self.trusted_proxy_networks  # raises ValueError on an invalid entry
+        if self.SECURITY_EMAIL_PROVIDER_TIMEOUT_SECONDS * 2 > self.SECURITY_EMAIL_LEASE_SECONDS:
+            # P-7: a provider call must end well within its attempt's lease,
+            # or another worker may claim the intent while it is still running.
+            raise ValueError("SECURITY_EMAIL_PROVIDER_TIMEOUT_SECONDS must be at most half the lease.")
         if self.ENVIRONMENT in {"staging", "production"}:
             if not self.DATABASE_URL.startswith("postgresql+psycopg://"):
                 raise ValueError("Production/staging requires DATABASE_URL using postgresql+psycopg.")

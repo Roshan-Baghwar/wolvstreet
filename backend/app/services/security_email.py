@@ -3,8 +3,8 @@ transactional security-email outbox (architecture D-47, D-51, D-52).
 
     originating transaction (registration, restart, verification, ...):
         identity change + intent change → COMMIT          ← this module
-    worker, per PENDING intent (NOT BUILT YET):
-        re-check validity (D-52.2) → generate token → store its digest
+    worker, per PENDING intent (app/services/security_email_worker.py):
+        re-check validity (D-52.2) → generate token → commit its digest
         → provider (D-22) → SENT | retry | FAILED
 
 An intent records only that an email is owed, to which identity and for what

@@ -4,7 +4,7 @@
 > Scope: Internal — Layer 1 only
 > Last Updated: 2026-10-07
 > Source of Truth: Yes — for the **target** Layer 1 authentication and identity architecture. Not for the current implementation, which [identity-and-authentication.md](identity-and-authentication.md) describes (§13.1)
-> Maturity: Target architecture, **partly implemented**. The identity foundation, credentials, sessions, browser authentication and password change are implemented; slice 1 of the pending-registration lifecycle is implemented (registration with consent and a request-level limit, restart with its verification-email abuse controls, the durable verification-email intent, and credential-bound verification with the D-20 consent guard; D-20, D-49, D-50, D-51, D-52.2, D-52.5, D-53); the security-email worker and provider, send-time token generation, the resend flow (which will reuse the implemented abuse controls), D-48 overlap, pending cleanup and the frontend lifecycle are not yet implemented. §13.1 is the authoritative current-vs-target map; nothing in §3–§11 should be read as implemented unless §13.1 says so
+> Maturity: Target architecture, **partly implemented**. The identity foundation, credentials, sessions, browser authentication and password change are implemented; slice 1 of the pending-registration lifecycle is implemented (registration with consent and a request-level limit, restart with its verification-email abuse controls, the durable verification-email intent, and credential-bound verification with the D-20 consent guard; D-20, D-49, D-50, D-51, D-52.2, D-52.5, D-53); slice 2 implements the security-email worker, the provider abstraction and send-time token generation (D-51, D-52.1 to D-52.4; delivery protocol P-1 to P-15), but no vendor adapter exists (D-22, C-20), so no email is sent outside the tests; the resend flow (which will reuse the implemented abuse controls), D-48 overlap, pending cleanup and the frontend lifecycle are not yet implemented. §13.1 is the authoritative current-vs-target map; nothing in §3–§11 should be read as implemented unless §13.1 says so
 
 **Derives from:** [WOLVSTREET_ARCHITECTURE.md](WOLVSTREET_ARCHITECTURE.md),
 [Product Architecture v2 §48.1](WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md#481-public-surface-identity-and-the-portal).
@@ -1290,8 +1290,21 @@ Summary of the current state against this architecture:
   registration limit (D-50), and two-proof activation under the identity
   anchor, refused without recorded D-20 consent, with a verification-attempt
   throttle (D-36, D-39, D-41 pattern, D-53).
-- **TARGET, NOT IMPLEMENTED:** the security-email worker and provider with
-  send-time token generation (D-22, D-51, D-52.1, D-52.3); resend (on the
+- **IMPLEMENTED (pending-lifecycle slice 2, revision `5c8e2a7d4f19`):** the
+  security-email worker (`services/security_email_worker.py`) and provider
+  abstraction (`services/security_email_delivery.py`), following the agreed
+  [delivery processing protocol](WOLVSTREET_Security_Email_Delivery_Processing_Protocol_Discussion.md)
+  P-1 to P-15. T1, under the identity lock, re-checks validity, claims an
+  attempt (lease in `next_attempt_at`, fence `attempt_count`) and commits the
+  digest of a send-time token. The provider call runs only after that
+  commit is confirmed, with nothing open. T2 records the outcome, with
+  SENT unfenced while PENDING, fenced retry and failure, and no
+  resurrection. The 30-minute token lifetime is configured (D-49).
+- **NOT IMPLEMENTED:** a provider adapter for a transactional email vendor
+  (vendor not selected, D-22): the worker's entrypoint refuses to start
+  without one, so nothing is sent outside the tests (C-20). An operational
+  provider-configuration breaker and alerting are deferred.
+- **TARGET, NOT IMPLEMENTED:** resend (on the
   same per-identity abuse control) and the D-48 overlap; pending cleanup
   (D-17); password
   reset (D-10); admin lifecycle routes and UI; the frontend authentication
@@ -1305,8 +1318,8 @@ Summary of the current state against this architecture:
 | Repeat registration, existing address | `PENDING_VERIFICATION`: restart — replaces the candidate credential and full name, deletes unconsumed verification tokens, cancels unsent verification intents, records consent, commits a new intent; `created_at` (pending lifetime start) unchanged. Any other state: nothing changes. Same response either way. A restart is first checked, under the identity lock and before any change, against the D-49 cooldown and the D-50/D-52.5 budget of committed verification intents (every state counts); a refused restart changes nothing | Single pending identity, restartable through email ownership (D-17); an accepted restart atomically replaces the candidate credential, invalidates earlier verification proofs and commits a new verification intent, without extending the 7-day pending lifetime (D-53) |
 | Identity states | Four states persisted (Phase 01); `DISABLED` migrated to `DEACTIVATED`; suspend/restore/deactivate exist as services that lock the identity and revoke sessions, with no route or admin UI | Four states (D-11); ADMIN-only operations (D-19) |
 | Terms / Privacy acceptance | Required at registration and restart: the submitted versions must equal the configured `TERMS_OF_SERVICE_VERSION` / `PRIVACY_POLICY_VERSION` (none configured ⇒ no registration accepted); two append-only `legal_consent` rows per accepted registration | Required; append-only consent record (D-20) |
-| Verification token | Not generated by registration. Table reshaped for send-time generation: each token belongs to a verification-email intent (`intent_id`, the D-52.3 issuance); SHA-256 digest only; single-use; deleted on restart and on activation (D-52.2). No production code generates tokens until the worker exists; overlap (D-48) not yet implemented | Link with fragment token; no session (D-18); 30 min lifetime, bounded overlap within one candidate-credential state (D-48, D-49, D-53); generated at asynchronous send time (D-52.1) |
-| Verification delivery | Durable `security_email_intent` outbox rows committed with the identity change (PENDING, send deadline, at most one unsent per identity and purpose); **no worker or provider yet**, so nothing is sent | Transactional email (D-22) |
+| Verification token | Not generated by registration. Generated only by the security-email worker at send time (slice 2), one per committed attempt, its SHA-256 digest committed before the plaintext leaves; each belongs to its verification-email intent (`intent_id`, the D-52.3 issuance), so retries add tokens to the same issuance without superseding earlier ones; 30-minute lifetime from generation (`EMAIL_VERIFICATION_TOKEN_LIFETIME_SECONDS`, D-49); single-use; deleted on restart and on activation (D-52.2). Overlap (D-48) not yet implemented | Link with fragment token; no session (D-18); 30 min lifetime, bounded overlap within one candidate-credential state (D-48, D-49, D-53); generated at asynchronous send time (D-52.1) |
+| Verification delivery | Durable `security_email_intent` outbox rows committed with the identity change (slice 1); processed asynchronously by the security-email worker (slice 2): send-time validity re-check under the identity lock (D-52.2), lease and attempt fence, retries with capped jittered backoff within the attempt limit and the send deadline, SENT / FAILED (PERMANENT or RETRIES_EXHAUSTED) / CANCELLED, at-least-once (D-51). Provider abstraction with four normalised outcomes (D-51 classes; invalid configuration is Permanent). **No vendor adapter yet**, so nothing is sent outside the tests (C-20) | Transactional email (D-22) |
 | Verification activation | `POST /auth/verify-email {token, password}`: attempt counted per client IP first; token read and candidate password verified with nothing open; then the `UserAccount` row is locked `FOR UPDATE`, state and credential hash re-checked, the token locked, re-checked and consumed, the identity activated, other tokens deleted and unsent intents cancelled — one transaction; refused without recorded D-20 consent; no session — **implemented** (D-53) | Two-proof activation: valid token **and** proof of the current candidate credential; final transition under the identity serialization anchor with re-checks; no session created (D-18, D-53) |
 | Pending candidate credential | `UserAccount.hashed_password` (Argon2id) of the pending identity, replaced only by an accepted restart, becoming the normal credential on activation; pending identity cannot authenticate (D-45) or change its password — **implemented** | One candidate credential per pending identity, replaceable only by an accepted restart, becoming the normal credential on activation (D-53) |
 | Resend verification | Not implemented | Rate-limited resend; never changes the candidate credential or pending lifetime (D-48 to D-50, D-52, D-53) |
@@ -1327,7 +1340,8 @@ verification-email abuse controls (D-49, D-50, D-52.5) — and for
 credential-proven activation (C-09, C-22 resolved).
 
 Self-registered users currently cannot complete verification and login,
-because the security-email worker and provider do not exist (C-20). The public Access page truthfully says
+because no provider adapter for a transactional email vendor exists yet: the
+security-email worker is implemented, but nothing delivers its emails (C-20). The public Access page truthfully says
 participant sign-in is not yet open (`frontend/src/content/access.js`).
 
 ### 13.2 Conflict register
@@ -1356,7 +1370,7 @@ that now settles the target; the repository change still has to happen.
 | C-17 | Legacy placeholders | `apps/wolvs/README.md` describes the retired social trading network; `apps/web/README.md` links an archived architecture, a "lead flow" and a protected admin app | Legacy context; not a design input | Correct or retire separately |
 | C-18 | Tests encoding the current model | `test_auth.py` (OAuth2 form, bearer, OpenAPI scheme), `test_identity_auth.py` (token claims and revocation), `test_identity_registration.py` (ACTIVE unverified MEMBER, duplicate address unchanged, 72-byte policy), `test_production_readiness.py` (CORS, token claims), `test_academy_api.py` (bearer headers) | Target architecture | **Resolved (Phase 03B):** rewritten around cookie sessions; JWT, CORS and bcrypt tests removed |
 | C-19 | Admin provisioning script | `scripts/create_admin.py` accepts 8-character passwords outside staging/production and enforces the 72-byte bcrypt limit | D-08, D-15 | **Resolved (credentials foundation, PR #75):** `create_admin` applies the shared password policy |
-| C-20 | Email delivery | No transactional email capability exists | D-22 | Implementation and procurement |
+| C-20 | Email delivery | No transactional email capability exists | D-22 | **Partly resolved (pending-lifecycle slice 2):** the security-email worker, provider abstraction and send-time token generation are implemented; a vendor adapter remains (implementation and procurement) |
 | C-21 | Legal pages | No Terms or Privacy pages exist (`frontend/src/content/site.js`: "there are no legal pages yet") | D-20 | **Launch blocker** for public registration |
 | C-22 | Verification and registration token handling | `verify_email` (`services/identity.py`) activates on the token alone, locks only the token row (not the `UserAccount` anchor) and leaves other outstanding tokens valid; `issue_email_verification_token` generates the token synchronously in the registration transaction and deletes earlier unconsumed tokens; `register_account` and the `/auth/register` route describe that synchronous token as the hand-off point for future email delivery | D-36, D-48, D-49, D-52.1, D-52.2, D-53 | **Resolved (pending-lifecycle slice 1):** two-proof activation under the `UserAccount` anchor; no token generated at registration; tokens bound to their intent; code comments corrected |
 
@@ -1441,6 +1455,7 @@ one, the later entry says so.
 | 7 | 2026-10-06 | Architecture Council decision D-53 (pending-registration credential binding and credential-proven activation) recorded (documentation only; nothing implemented); §6.10 added; §3.3, §5.2, §5.6, §6.1, §6.2 and §12.2 annotated; §13.1 current-vs-target rows for repeat registration, verification token, verification activation, pending candidate credential and resend updated; C-09 given D-53 direction; C-22 added; D-01 to D-52 rows unchanged |
 | 8 | 2026-10-06 | Documentation reconciliation (no decision added or changed): Maturity line, §13.1 introduction and rows (registration endpoint, identity states, password length, breached-password check) and the closing status updated to the implemented state; C-05, C-06, C-19 marked resolved by the credentials foundation, C-07, C-08 resolved in code, C-12 resolved, C-16 partly resolved; D-01 to D-53 unchanged |
 | 9 | 2026-10-07 | Implementation-state update for pending-registration lifecycle slice 1 (no decision added or changed): Maturity line, §13.1 summary and rows (registration, repeat registration, consent, verification token, delivery, activation, candidate credential, rate limiting) and the closing status; C-09, C-10, C-22 resolved; later the same day, restart abuse controls, the registration request limit and the activation consent precondition recorded as implemented; D-01 to D-53 unchanged |
+| 10 | 2026-10-07 | Implementation-state update for pending-registration lifecycle slice 2 (no decision added or changed): Maturity line, §13.1 summary and rows (verification token, verification delivery) and the closing status; C-20 partly resolved; D-01 to D-53 unchanged |
 
 ### 14.2 Changing this document
 
@@ -1469,6 +1484,8 @@ identity, credential, session, browser-authentication and password-change
 parts are implemented, as is slice 1 of the V2 Pending Identity Lifecycle
 (registration, restart, the verification-email intent and credential-bound
 verification, including restart's abuse controls and the request-level
-registration limit); its remaining slices — the security-email worker with
-send-time tokens, the resend flow (reusing the implemented abuse controls) with
-D-48 overlap, and pending cleanup — are the next implementation seam. §13.1 describes the current implementation.
+registration limit) and slice 2 (the security-email worker, provider
+abstraction and send-time tokens, without a vendor adapter); its remaining
+slices — the resend flow (reusing the implemented abuse controls) with D-48
+overlap, and pending cleanup — and a vendor adapter are the next
+implementation seam. §13.1 describes the current implementation.
