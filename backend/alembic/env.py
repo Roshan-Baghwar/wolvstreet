@@ -12,7 +12,9 @@ from app.core.config import get_settings
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Keep loggers that already exist (e.g. the security-email worker's) when
+    # migrations run in-process, as bootstrap_database does.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 
 # Import all SQLModel models so they are registered in metadata.

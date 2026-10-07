@@ -2,7 +2,7 @@
 
 **Status:** Engineering checkpoint (not a product specification)
 **Checkpoint baseline:** `dev` at `e23dc0f` (merge of PR #82, Layer 1 decision D-53 recorded), 2026-10-06. Earlier checkpoints: `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
-**Alembic head:** `fbf22b5d1b4c` (pending-registration lifecycle slice 1, after this checkpoint). Active lineage: `67d220efa493` (V2 foundation baseline) → `36509b07b02c` → `15cfe65f434a` → `3ae223a8368d` → `38eeed05f0b0` → `643cc0a017ba` → `d27a193d68ca` → `fbf22b5d1b4c` (§6.1, §7.2)
+**Alembic head:** `5c8e2a7d4f19` (pending-registration lifecycle slice 2, after this checkpoint). Active lineage: `67d220efa493` (V2 foundation baseline) → `36509b07b02c` → `15cfe65f434a` → `3ae223a8368d` → `38eeed05f0b0` → `643cc0a017ba` → `d27a193d68ca` → `fbf22b5d1b4c` → `5c8e2a7d4f19` (§6.1, §7.2)
 
 > **Where WOLVSTREET v2 stands (2026-10-06).** v2 is a clean architectural
 > reset; legacy implementation and documentation are **not** compatibility
@@ -15,9 +15,12 @@
 > V2 Pending Identity Lifecycle (2026-10-07: registration with consent,
 > registration restart with its abuse controls, the request-level
 > registration limit, the durable verification-email intent and
-> credential-bound verification, D-53). Its remaining slices — security-email
-> worker and send-time tokens, the resend flow (reusing the implemented abuse
-> controls), pending cleanup — are the next implementation seam (§7.2, §10). Frontend authentication waits
+> credential-bound verification, D-53) and slice 2 (the security-email worker
+> with send-time tokens and the provider abstraction, following the agreed
+> delivery processing protocol P-1 to P-15; no vendor adapter yet, so no email
+> is sent outside the tests). Its remaining slices — the resend flow (reusing
+> the implemented abuse controls) with D-48 overlap, pending cleanup — and a
+> vendor adapter are the next implementation seam (§7.2, §10). Frontend authentication waits
 > for that backend lifecycle. Password recovery is separate and comes later. No D-54
 > exists; a new decision is recorded only if a genuine architectural ambiguity
 > appears (§9 rule 13).
@@ -120,7 +123,9 @@ Layer 1 authentication tasks (canonical record:
 | 03C | Authenticated password change | **IMPLEMENTED V2** | PR #81 → `da402fb`; [record](WOLVSTREET_Layer1_Phase03C_Password_Change.md) |
 | — | Pending-registration credential binding, D-53 | **LOCKED** (not implemented) | PR #82 → `e23dc0f` |
 | 04 | V2 Pending Identity Lifecycle, slice 1: registration + consent, restart, verification-email intent, credential-bound verification (revision `fbf22b5d1b4c`) | **IMPLEMENTED V2** | §7.2 |
-| **Next** | **V2 Pending Identity Lifecycle**, remaining slices: security-email worker and send-time tokens, resend flow (reusing the implemented abuse controls), pending cleanup | **NOT STARTED** | §7.2, §10 |
+| — | Security-email delivery processing protocol (P-1 to P-15), discussion only | **AGREED** | PR #85; [protocol](WOLVSTREET_Security_Email_Delivery_Processing_Protocol_Discussion.md) |
+| 05 | V2 Pending Identity Lifecycle, slice 2: security-email worker, provider abstraction, send-time tokens (revision `5c8e2a7d4f19`); no vendor adapter | **IMPLEMENTED V2** | §7.2 |
+| **Next** | **V2 Pending Identity Lifecycle**, remaining slices: resend flow (reusing the implemented abuse controls) with D-48 overlap, pending cleanup; a vendor adapter (procurement) | **NOT STARTED** | §7.2, §10 |
 
 ---
 
@@ -486,15 +491,17 @@ subsection only summarises.
 | Registration (slice 1) | `POST /auth/register`: fields + accepted Terms/Privacy versions (must match the configured published versions); candidate password screened and Argon2id-hashed before one short transaction on the identity row; identity change + two `legal_consent` rows + one verification-email intent commit together; generic 202 for new, restarted and unchanged; no token, email or session | D-06, D-08, D-17, D-20, D-21, D-51, D-52.1 |
 | Registration restart (slice 1) | Registration for a `PENDING_VERIFICATION` address replaces the candidate credential (`hashed_password`) and name, deletes unconsumed tokens, cancels unsent verification intents and commits a new intent, atomically; `created_at` (7-day pending deadline) unchanged; any other state is left unchanged. Gated first, under the identity lock, by the D-49 cooldown and the D-50/D-52.5 rolling budget of committed verification intents (all states count); a refused restart changes nothing. Registration requests are limited per client IP before any Argon2id work | D-17, D-49, D-50, D-52.2, D-52.5, D-53 |
 | Verification-email intent (slice 1) | `security_email_intent` outbox rows (purpose, state PENDING/SENT/FAILED/CANCELLED, send deadline, attempt scheduling, failure class); at most one unsent per identity and purpose; no token, URL, body, recipient or credential; tokens now belong to an intent (`intent_id`); revision `fbf22b5d1b4c` | D-51, D-52.2, D-52.3, D-52.4, D-52.6 |
+| Security-email worker (slice 2) | `services/security_email_worker.py`, per the agreed delivery protocol (P-1 to P-15). T1 runs under `UserAccount FOR UPDATE`, then the intent `FOR UPDATE`: it re-checks validity (pending state, D-20 consent, deadline, attempt limit), claims with `attempt_count + 1` (the fence) and a lease in `next_attempt_at`, inserts one send-time token digest bound to the intent, and commits. The provider is called only after a confirmed commit, with nothing open or locked. T2 is conditional on `PENDING`: `SENT` is unfenced, while retry/backoff and `FAILED` are fenced. No resurrection; a deadline with 0 attempts → `CANCELLED`, otherwise `FAILED/RETRIES_EXHAUSTED`. Crash recovery comes from lease expiry; a retry is a fresh token of the same issuance. Partial index `ix_security_email_intent_due`; revision `5c8e2a7d4f19`. PostgreSQL race tests cover the crash, fence, cancellation-in-flight and concurrent-worker cases | D-36, D-49, D-51, D-52.1 to D-52.4, D-52.6, D-53 |
+| Provider abstraction (slice 2) | `services/security_email_delivery.py`: in-memory message; four outcomes (ACCEPTED, RETRYABLE, PERMANENT — including invalid configuration — and UNKNOWN); secret-free reason codes; idempotency not used. **No vendor adapter**: `python -m app.scripts.security_email_worker` refuses to start until one exists | D-22, D-51, D-52.4, D-52.7 |
 | Credential-bound verification (slice 1) | `POST /auth/verify-email {token, password}`: attempt throttled per client IP first; Argon2id with nothing open; then `UserAccount` `FOR UPDATE`, state and credential re-checked, token re-checked and consumed, identity activated (only with recorded D-20 consent), other tokens and unsent intents invalidated; no session; PostgreSQL race tests for registration, restart and verification | D-18, D-36, D-39, D-41, D-53 |
 
 **LOCKED, NOT YET IMPLEMENTED** (remaining slices of the pending lifecycle):
 
-- the security-email **worker and provider** (D-22, D-51): processing PENDING
-  intents, send-time validity re-check (D-52.2), **token generation at send
-  time** with the digest committed before the plaintext leaves (D-52.1,
-  D-52.3), retries, SENT/FAILED. Until it exists **no verification email is
-  sent** and no production path creates tokens (Layer 1 C-20);
+- a **provider adapter** for the transactional email vendor (D-22; the vendor
+  is not selected). Until it exists **no verification email is sent** outside
+  the tests (Layer 1 C-20), although the worker, the abstraction and
+  send-time tokens are implemented (slice 2). The operational
+  provider-configuration breaker and alerting are deferred with it;
 - **resend**, reusing the per-identity verification-email abuse control that
   registration restart already applies (D-49, D-50, D-52.5), with D-48
   overlap between issuances and the D-20 consent precondition;
@@ -519,11 +526,11 @@ by a locked decision; the Slice column records what slice 1 implemented:
 | Registration restart (atomic replacement, proof invalidation, new intent, no lifetime extension) | D-17, D-52.2, D-53 | **Done (1)** |
 | Restart abuse controls (cooldown, committed-intent budget, request-level limit) | D-49, D-50, D-52.5, D-53 | **Done (1)** |
 | Verification-email intent (durable, committed with identity state) | D-51, D-52.1, D-52.2, D-52.6 | **Done (1)** |
-| Email proof (link token in the URL fragment, hashed, single-use, 30-minute lifetime, bounded overlap) | D-07, D-18, D-48, D-49, D-52.3, D-53 | Token model reshaped (1); generation with the worker; overlap with resend |
+| Email proof (link token in the URL fragment, hashed, single-use, 30-minute lifetime, bounded overlap) | D-07, D-18, D-48, D-49, D-52.3, D-53 | Token model reshaped (1); **send-time generation done (2)**; overlap with resend |
 | Credential-proven activation (token + current candidate credential, under the identity anchor, no session) | D-18, D-36, D-39, D-41, D-53 | **Done (1)** |
 | Resend endpoint and flow (not restart; reuses the implemented cooldown and committed-intent budget) | D-48, D-49, D-50, D-52.5, D-53 | Not started |
 | Pending cleanup after 7 days | D-17, D-52.6 | Not started |
-| Asynchronous security-email delivery (worker, provider abstraction) | D-22, D-47, D-51, D-52 | Not started (outbox table done in 1) |
+| Asynchronous security-email delivery (worker, provider abstraction) | D-22, D-47, D-51, D-52 | **Done (2)**, except a vendor adapter (outbox table done in 1) |
 
 The email vendor is not locked (D-22). Public registration also needs the
 Terms and Privacy pages (Layer 1 C-21, launch blocker).
@@ -654,9 +661,10 @@ change after product/architecture review, especially as the open decisions in
 3. **Next — V2 Pending Identity Lifecycle** (§7.2). ~~Slice 1: registration,
    candidate credential binding, registration restart, verification intent,
    credential-proven activation, restart abuse controls~~ — **done**.
-   Remaining: asynchronous security-email delivery with send-time tokens,
-   resend (on the same abuse control), pending cleanup — implementing the rest of
-   D-17 and D-47 to D-53.
+   ~~Slice 2: security-email worker, provider abstraction, send-time
+   tokens~~ — **done** (no vendor adapter). Remaining: resend (on the same
+   abuse control) with D-48 overlap, pending cleanup, a vendor adapter —
+   implementing the rest of D-17 and D-47 to D-53.
 4. Frontend authentication lifecycle, following the backend semantics of
    step 3.
 5. Password recovery (D-10), on the same security-email substrate.

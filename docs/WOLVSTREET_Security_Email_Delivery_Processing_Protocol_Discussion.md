@@ -1,6 +1,7 @@
 # WOLVSTREET — Security Email Delivery: Processing Protocol
 
 **Status:** AGREED PROTOCOL BASELINE (council convergence pass, PR #85, 2026-10-07) — the basis for a separately scoped slice 2 implementation task. Not a decision record: it creates no decision and is subordinate to D-51/D-52/D-53. §14 is the agreed protocol; §15 records how each question was resolved; §16 lists follow-ups outside this PR, §17 what is not decided. Sections 0–13 are kept as the reasoning record.
+**Implementation:** P-1 to P-15 are implemented by pending-lifecycle slice 2 (`backend/app/services/security_email_worker.py`, `security_email_delivery.py`; revision `5c8e2a7d4f19`). Not implemented: a vendor adapter (D-22); the optional breaker and alerting (§10.2); token pruning (Q7); D-48 overlap (P-15).
 **Baseline:** `dev` at `4cbbc74` (merge of PR #84, pending-registration lifecycle slice 1). Alembic head `fbf22b5d1b4c`.
 **Governed by:** D-22, D-47 to D-53 ([Layer 1 Architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md) §6.7–§6.10). This document creates no decision (no D-54) and does not reinterpret D-51, D-52 or D-53. Where it proposes a reading of their text, it says so and lists the point in §15.
 
