@@ -1,5 +1,21 @@
-from app.models.identity import AuthSession, EmailVerificationToken, LegalConsent, LoginThrottle, UserAccount, UserRole
-from app.models.enums import AccountStatus, IdentityRole, LegalDocumentType, SessionRevocationReason
+from app.models.identity import (
+    AuthSession,
+    EmailVerificationToken,
+    LegalConsent,
+    LoginThrottle,
+    SecurityEmailIntent,
+    UserAccount,
+    UserRole,
+)
+from app.models.enums import (
+    AccountStatus,
+    IdentityRole,
+    LegalDocumentType,
+    SecurityEmailFailureClass,
+    SecurityEmailIntentState,
+    SecurityEmailPurpose,
+    SessionRevocationReason,
+)
 from app.models.academy import (
     AcademyAttendanceAuditAction,
     AcademyAttendanceMethod,
@@ -28,6 +44,7 @@ __all__ = [
     "UserAccount",
     "UserRole",
     "EmailVerificationToken",
+    "SecurityEmailIntent",
     "LegalConsent",
     "AuthSession",
     "LoginThrottle",
@@ -35,6 +52,9 @@ __all__ = [
     "IdentityRole",
     "LegalDocumentType",
     "SessionRevocationReason",
+    "SecurityEmailPurpose",
+    "SecurityEmailIntentState",
+    "SecurityEmailFailureClass",
     "AcademyParticipant",
     "AcademyEvent",
     "AcademyEventSession",

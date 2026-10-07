@@ -31,6 +31,16 @@ counter per identity (``record_password_change_attempt``), counted and
 committed before Argon2id and never under the identity lock. Only a holder of
 a valid session for the identity can count against it, and a window ends, so
 it cannot become a permanent lockout.
+
+Email verification (D-53) also verifies a password -- the pending identity's
+current candidate credential -- so it follows the same pattern: one counter
+per client IP (``record_email_verification_attempt``), counted and committed
+before Argon2id and before the identity serialization transaction.
+
+Registration (D-50 request-level limit) screens and hashes a password too:
+one counter per client IP (``record_registration_attempt``), counted and
+committed before the request is validated, screened or hashed. It never
+depends on whether the address has an identity.
 """
 import hashlib
 import hmac
@@ -84,6 +94,16 @@ def password_change_throttle_key(settings: Settings, *, user_id: uuid.UUID) -> s
     """The per-identity current-password counter key (its own namespace,
     distinct from every login key)."""
     return throttle_key_digest(settings.LOGIN_THROTTLE_SECRET, "password-change", "identity", str(user_id))
+
+
+def email_verification_throttle_key(settings: Settings, *, client_ip: str) -> str:
+    """The per-client-IP email verification counter key (its own namespace)."""
+    return throttle_key_digest(settings.LOGIN_THROTTLE_SECRET, "verify-email", "ip", throttle_subject(client_ip))
+
+
+def registration_throttle_key(settings: Settings, *, client_ip: str) -> str:
+    """The per-client-IP registration counter key (its own namespace)."""
+    return throttle_key_digest(settings.LOGIN_THROTTLE_SECRET, "register", "ip", throttle_subject(client_ip))
 
 
 def _upsert(db: Session):
@@ -146,6 +166,37 @@ def record_password_change_attempt(db: Session, *, user_id: uuid.UUID, now: Opti
     window = timedelta(seconds=settings.LOGIN_THROTTLE_WINDOW_SECONDS)
     attempts, started = _increment(db, password_change_throttle_key(settings, user_id=user_id), now=now, window=window)
     if attempts > settings.PASSWORD_CHANGE_THROTTLE_MAX_ATTEMPTS:
+        return _refused(started, window, now)
+    return ThrottleDecision(allowed=True)
+
+
+def record_email_verification_attempt(db: Session, *, client_ip: str, now: Optional[datetime] = None,
+                                      settings: Optional[Settings] = None) -> ThrottleDecision:
+    """Count one email verification attempt from ``client_ip`` and decide
+    whether it may proceed to verification. Like ``record_login_attempt``:
+    stages the counter, and the caller commits at once, in a transaction of
+    its own, whatever the decision. Successful attempts count too."""
+    settings = settings or get_settings()
+    now = now or utc_now_naive()
+    window = timedelta(seconds=settings.LOGIN_THROTTLE_WINDOW_SECONDS)
+    attempts, started = _increment(db, email_verification_throttle_key(settings, client_ip=client_ip),
+                                   now=now, window=window)
+    if attempts > settings.EMAIL_VERIFICATION_THROTTLE_MAX_ATTEMPTS_PER_IP:
+        return _refused(started, window, now)
+    return ThrottleDecision(allowed=True)
+
+
+def record_registration_attempt(db: Session, *, client_ip: str, now: Optional[datetime] = None,
+                                settings: Optional[Settings] = None) -> ThrottleDecision:
+    """Count one registration request from ``client_ip`` and decide whether it
+    may proceed to validation and password hashing. Like
+    ``record_login_attempt``: stages the counter, and the caller commits at
+    once, in a transaction of its own, whatever the decision."""
+    settings = settings or get_settings()
+    now = now or utc_now_naive()
+    window = timedelta(seconds=settings.LOGIN_THROTTLE_WINDOW_SECONDS)
+    attempts, started = _increment(db, registration_throttle_key(settings, client_ip=client_ip), now=now, window=window)
+    if attempts > settings.REGISTRATION_THROTTLE_MAX_ATTEMPTS_PER_IP:
         return _refused(started, window, now)
     return ThrottleDecision(allowed=True)
 

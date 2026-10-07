@@ -47,3 +47,35 @@ class SessionRevocationReason(str, Enum):
     SUSPENDED = "SUSPENDED"                # identity suspended by an ADMIN
     DEACTIVATED = "DEACTIVATED"            # identity deactivated by an ADMIN
     PRIVILEGE_CHANGE = "PRIVILEGE_CHANGE"  # D-36: ADMIN granted or removed
+
+
+class SecurityEmailPurpose(str, Enum):
+    """What a durable security-email intent is for (architecture D-52).
+
+    Stored as a constrained VARCHAR (``ck_security_email_intent_purpose``).
+    Only email verification exists so far; password reset (D-10) adds its
+    purpose when it is built.
+    """
+
+    EMAIL_VERIFICATION = "EMAIL_VERIFICATION"
+
+
+class SecurityEmailIntentState(str, Enum):
+    """Lifecycle of a durable security-email intent (D-52.4). ``PENDING`` is
+    the only unsent state; the other three are terminal. Retrying is an
+    in-progress condition of ``PENDING``, not a state of its own.
+
+    Stored as a constrained VARCHAR (``ck_security_email_intent_state``).
+    """
+
+    PENDING = "PENDING"        # committed, not yet sent (possibly being retried)
+    SENT = "SENT"              # the provider accepted the submission
+    FAILED = "FAILED"          # permanent failure, or retries exhausted (D-51)
+    CANCELLED = "CANCELLED"    # became invalid before sending (D-52.2); not a delivery failure
+
+
+class SecurityEmailFailureClass(str, Enum):
+    """Coarse terminal failure classification of a ``FAILED`` intent (D-52.6)."""
+
+    PERMANENT = "PERMANENT"                    # non-recoverable provider or configuration failure
+    RETRIES_EXHAUSTED = "RETRIES_EXHAUSTED"    # transient failures until the retry limit or deadline

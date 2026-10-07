@@ -1,5 +1,5 @@
-"""Identity provisioning, public registration, email verification and
-credential verification.
+"""Identity provisioning, public registration (with registration restart),
+credential-bound email verification and credential verification.
 
 This module knows about identities, credentials and roles only. It must not
 decide Academy, Lab, Floor or Mind participation.
@@ -9,14 +9,26 @@ import secrets
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from enum import Enum
 from typing import Iterable, Optional
 
 from pydantic import EmailStr, TypeAdapter, ValidationError
+from sqlalchemy import delete
 from sqlmodel import Session, select
 
-from app.core.passwords import hash_password
+from app.core.config import get_settings
 from app.core.time import utc_now_naive
-from app.models import AccountStatus, EmailVerificationToken, IdentityRole, SessionRevocationReason, UserAccount, UserRole
+from app.models import (
+    AccountStatus,
+    EmailVerificationToken,
+    IdentityRole,
+    LegalConsent,
+    LegalDocumentType,
+    SecurityEmailPurpose,
+    SessionRevocationReason,
+    UserAccount,
+    UserRole,
+)
 from app.services.auth_sessions import (
     IssuedSession,
     create_session,
@@ -34,6 +46,7 @@ from app.services.credentials import (
     verify_credential,
 )
 from app.services.credentials.breach import BreachedPasswordChecker
+from app.services.security_email import cancel_unsent_intents, create_intent, verification_intent_allowed
 
 
 _EMAIL = TypeAdapter(EmailStr)
@@ -71,8 +84,10 @@ def create_user(
     No role is implied: an identity created without ``roles`` holds none, and
     ADMIN is only ever granted when explicitly requested. Identities
     provisioned by an operator are vouched for by that operator and start
-    verified and ACTIVE; public registration passes ``email_verified=False``,
-    which stages a PENDING_VERIFICATION identity.
+    verified and ACTIVE; ``email_verified=False`` stages a bare
+    PENDING_VERIFICATION identity (fixtures). Public registration does not use
+    this: ``apply_registration`` also commits its consent and verification
+    intent.
 
     ``password`` is hashed as given; callers accepting a user-chosen password
     run ``assess_new_password`` first.
@@ -322,9 +337,41 @@ def apply_password_change(session: Session, prepared: PreparedPasswordChange, *,
     return create_session(session, user_id=user.id, verified_password_hash=prepared.new_hash, now=now)
 
 
-# --- Public registration --------------------------------------------------------
+# --- Public registration (D-06, D-17, D-20, D-51, D-52, D-53) --------------------
+#
+#   prepare_registration  validate and normalise the request, check the legal
+#                         consent, screen the candidate password (policy,
+#                         breached passwords) and hash it -- no database
+#                         access, so nothing is open or locked meanwhile
+#   apply_registration    one short transaction on the serialization anchor
+#                         (the identity row, locked FOR UPDATE when it exists):
+#                           no identity            → new PENDING_VERIFICATION identity
+#                           PENDING_VERIFICATION   → registration restart (D-53) if the
+#                                                    verification-email abuse control
+#                                                    allows it; otherwise nothing changes
+#                           any other state        → nothing changes
+#                         the first two also record the accepted Terms and
+#                         Privacy versions and commit one verification-email
+#                         intent with the identity change; caller commits
+#
+# A pending identity holds exactly one candidate credential: the ordinary
+# ``hashed_password``. A restart replaces it, deletes the identity's
+# unconsumed verification tokens, cancels its unsent verification intents and
+# commits a new intent, all in that one transaction, and keeps ``created_at``
+# -- the start of the 7-day pending lifetime (D-17) -- unchanged. A restart
+# must first pass the per-identity verification-email abuse control (D-49
+# cooldown, D-50 budget of committed intents, D-52.5), evaluated under the
+# identity lock before anything changes; a refused restart changes nothing.
+# The request-level limit (D-50) is applied by the route before
+# ``prepare_registration`` validates or hashes anything. No token is
+# generated here: the security-email worker generates it at send time
+# (D-52.1). Every outcome costs the same (one screening, one Argon2id hash)
+# and the route answers identically, so registration never reveals whether an
+# address has an identity or in which state (§11.1 item 7). No role, no
+# product participation and no session is ever created.
 
 FULL_NAME_MAX_LENGTH = 200
+PENDING_IDENTITY_LIFETIME = timedelta(days=7)  # D-17: then eligible for cleanup
 
 
 class RegistrationError(ValueError):
@@ -332,28 +379,37 @@ class RegistrationError(ValueError):
     safe to show: it describes the input, never the state of any account."""
 
 
+class RegistrationOutcome(str, Enum):
+    """What ``apply_registration`` did. For the caller's tests and internal
+    use only: the API answers identically in every case."""
+
+    CREATED = "created"
+    RESTARTED = "restarted"
+    REFUSED = "refused"        # a restart refused by the verification-email abuse control; nothing changed
+    UNCHANGED = "unchanged"
+
+
 @dataclass(frozen=True)
-class Registration:
-    """Outcome of ``register_account``.
+class PreparedRegistration:
+    """A validated registration with its screened, hashed candidate
+    credential; the plaintext password is not kept."""
 
-    ``verification_token`` is the plaintext secret for the (future)
-    notification step that emails it; it must never be persisted, logged or
-    returned by the API. Both fields are None when the address already
-    belongs to an account, which is left untouched.
-    """
-
-    user: Optional[UserAccount]
-    verification_token: Optional[str]
+    email: str
+    full_name: str
+    terms_of_service_version: str
+    privacy_policy_version: str
+    candidate_hash: str = field(repr=False)
 
 
-def register_account(session: Session, *, email: str, password: str, full_name: str) -> Registration:
-    """Stage a self-registered identity on ``session``; the caller commits.
+def prepare_registration(*, email: str, password: str, full_name: str, accepted_terms_of_service_version: str,
+                         accepted_privacy_policy_version: str,
+                         breach_checker: Optional[BreachedPasswordChecker] = None) -> PreparedRegistration:
+    """Validate a registration request and hash its candidate credential.
+    Raises ``RegistrationError``; touches no database.
 
-    The identity is PENDING_VERIFICATION, so it cannot sign in until its email
-    address is verified. It holds no role (the generic MEMBER role is retired)
-    and no product participation. An address that already has an
-    account yields an empty ``Registration`` after the same password-hashing
-    cost, so callers can answer identically either way.
+    The accepted versions must be the currently published ones (D-20; none is
+    published while the settings are empty). The candidate password is judged
+    by the full password policy against this request's email and name.
     """
     try:
         email = validated_email(email)
@@ -362,25 +418,136 @@ def register_account(session: Session, *, email: str, password: str, full_name: 
     full_name = full_name.strip()
     if not full_name or len(full_name) > FULL_NAME_MAX_LENGTH:
         raise RegistrationError(f"Full name must be 1-{FULL_NAME_MAX_LENGTH} characters.")
+    settings = get_settings()
+    published = (settings.TERMS_OF_SERVICE_VERSION, settings.PRIVACY_POLICY_VERSION)
+    if not all(published) or (accepted_terms_of_service_version, accepted_privacy_policy_version) != published:
+        raise RegistrationError("The current Terms of Service and Privacy Policy must be accepted.")
     try:
-        assess_new_password(password, email=email, full_name=full_name)
+        assess_new_password(password, email=email, full_name=full_name, breach_checker=breach_checker)
     except PasswordRejected as exc:
         raise RegistrationError(str(exc)) from None
-    if find_user_by_email(session, email) is not None:
-        hash_password(password)
-        return Registration(user=None, verification_token=None)
-    user = create_user(session, email=email, password=password, full_name=full_name, email_verified=False)
-    return Registration(user=user, verification_token=issue_email_verification_token(session, user))
+    return PreparedRegistration(email=email, full_name=full_name, terms_of_service_version=published[0],
+                                privacy_policy_version=published[1], candidate_hash=hash_new_password(password))
 
 
-# --- Email verification ---------------------------------------------------------
+def apply_registration(session: Session, prepared: PreparedRegistration, *,
+                       now: Optional[datetime] = None) -> RegistrationOutcome:
+    """Stage the registration on ``session``; the caller commits at once.
 
-EMAIL_VERIFICATION_TTL = timedelta(hours=24)
+    A restart refused by the verification-email abuse control returns
+    ``REFUSED`` having staged nothing. Everything it stages -- identity, candidate credential, consent records,
+    token invalidation and intents -- commits or rolls back together. A new
+    address that a concurrent registration claims first fails the flush with
+    ``IntegrityError`` (the unique email); the caller rolls back and may apply
+    again, which then finds that identity.
+    """
+    user = session.exec(
+        select(UserAccount).where(UserAccount.email == prepared.email)
+        .with_for_update().execution_options(populate_existing=True)
+    ).first()
+    now = now or utc_now_naive()  # read after any wait for the lock: later than what the lock holder committed
+    if user is None:
+        user = UserAccount(email=prepared.email, full_name=prepared.full_name, hashed_password=prepared.candidate_hash,
+                           status=AccountStatus.PENDING_VERIFICATION, email_verified_at=None,
+                           created_at=now, updated_at=now)
+        session.add(user)
+        session.flush()
+        outcome = RegistrationOutcome.CREATED
+    elif user.status == AccountStatus.PENDING_VERIFICATION:
+        # Registration restart (D-53). The abuse control is decided first,
+        # under the lock, so a refused restart changes nothing.
+        if not verification_intent_allowed(session, user.id, now=now):
+            return RegistrationOutcome.REFUSED
+        # No proof issued for the old candidate credential survives, and the
+        # pending lifetime is not extended.
+        _invalidate_verification_proofs(session, user.id, now=now)
+        store_new_password(user, prepared.candidate_hash)
+        user.full_name = prepared.full_name
+        session.add(user)
+        outcome = RegistrationOutcome.RESTARTED
+    else:
+        return RegistrationOutcome.UNCHANGED
+    session.add_all([
+        LegalConsent(user_id=user.id, document_type=LegalDocumentType.TERMS_OF_SERVICE,
+                     document_version=prepared.terms_of_service_version, accepted_at=now),
+        LegalConsent(user_id=user.id, document_type=LegalDocumentType.PRIVACY_POLICY,
+                     document_version=prepared.privacy_policy_version, accepted_at=now),
+    ])
+    create_intent(session, user.id, SecurityEmailPurpose.EMAIL_VERIFICATION, now=now)
+    return outcome
+
+
+def pending_cleanup_deadline(user: UserAccount) -> datetime:
+    """When a PENDING_VERIFICATION identity becomes eligible for cleanup
+    (D-17). Fixed at registration: a restart never moves it (D-53)."""
+    return user.created_at + PENDING_IDENTITY_LIFETIME
+
+
+def _invalidate_verification_proofs(session: Session, user_id: uuid.UUID, *, now: datetime,
+                                    keep: Optional[uuid.UUID] = None) -> None:
+    """Delete the identity's unconsumed verification tokens (except ``keep``)
+    and cancel its unsent verification intents, in the caller's transaction
+    (D-52.2). The caller holds the identity lock."""
+    statement = delete(EmailVerificationToken).where(EmailVerificationToken.user_id == user_id,
+                                                     EmailVerificationToken.consumed_at.is_(None))
+    if keep is not None:
+        statement = statement.where(EmailVerificationToken.id != keep)
+    session.execute(statement.execution_options(synchronize_session=False))
+    cancel_unsent_intents(session, user_id, SecurityEmailPurpose.EMAIL_VERIFICATION, now=now)
+
+
+# --- Email verification: two proofs (D-07, D-18, D-36, D-39, D-52.2, D-53) --------
+#
+#   prepare_email_verification  read the token and its identity, END the read
+#                               transaction, then verify the candidate
+#                               credential with Argon2id -- with no
+#                               transaction or lock open
+#   apply_email_verification    one short transaction on the serialization
+#                               anchor: lock the identity FOR UPDATE, re-check
+#                               it is still PENDING_VERIFICATION with the
+#                               credential that was verified, lock and
+#                               re-check the token, consume it, activate the
+#                               identity, delete its other unconsumed tokens
+#                               and cancel its unsent verification intents;
+#                               caller commits
+#
+# A token proves control of the mailbox; only the current candidate credential
+# proves who registered. Neither activates alone. An identity without recorded
+# Terms and Privacy acceptance (D-20) never completed a registration -- such
+# as one created before consent was captured -- and is never activated; a
+# registration restart records consent and makes it eligible. A restart replaces the
+# credential and deletes the tokens under the same lock, so a proof issued
+# before it can never activate after it. The route counts the attempt first
+# (record_email_verification_attempt, committed on its own, D-41 pattern).
+# No session is created: the identity signs in through normal login (D-18).
 
 
 class EmailVerificationFailed(Exception):
-    """Unknown, expired or already-used verification token. Deliberately one
-    error for every case, so a caller cannot tell them apart."""
+    """Unknown, expired, consumed or superseded token; wrong or superseded
+    candidate password; an identity that is not PENDING_VERIFICATION; or
+    one without recorded Terms and Privacy acceptance (D-20).
+    Deliberately one error for every case, so a caller cannot tell them apart."""
+
+
+@dataclass(frozen=True)
+class PreparedEmailVerification:
+    """A token and candidate credential verified together, as of the read that
+    preceded verification; ``apply_email_verification`` re-checks both."""
+
+    token_id: uuid.UUID
+    user_id: uuid.UUID
+    verified_hash: str = field(repr=False)
+
+
+_REGISTRATION_CONSENT = {LegalDocumentType.TERMS_OF_SERVICE, LegalDocumentType.PRIVACY_POLICY}
+
+
+def _has_registration_consent(session: Session, user_id: uuid.UUID) -> bool:
+    """Whether the identity has recorded acceptance of both the Terms of
+    Service and the Privacy Policy (D-20). Any recorded version counts:
+    re-acceptance of changed documents is deferred (§9)."""
+    accepted = session.exec(select(LegalConsent.document_type).where(LegalConsent.user_id == user_id)).all()
+    return _REGISTRATION_CONSENT <= set(accepted)
 
 
 def _token_digest(token: str) -> str:
@@ -389,44 +556,66 @@ def _token_digest(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def issue_email_verification_token(session: Session, user: UserAccount, *, now: Optional[datetime] = None) -> str:
-    """Stage a new single-use token for ``user`` and return its plaintext; the caller commits.
+def prepare_email_verification(session: Session, token: str, password: str, *,
+                               now: Optional[datetime] = None) -> PreparedEmailVerification:
+    """Check ``token`` and verify ``password`` against its identity's current
+    candidate credential. Raises ``EmailVerificationFailed``; writes nothing.
 
-    Only the newest token is usable: the user's earlier unconsumed tokens are
-    withdrawn. Only the digest is stored.
+    The read transaction is ended *before* Argon2id runs, so nothing is open
+    or locked while hashing: call it with nothing uncommitted (the route has
+    already committed its throttle counter). Argon2id runs whatever the token,
+    so a failure costs the same in every case.
     """
     now = now or utc_now_naive()
-    outstanding = select(EmailVerificationToken).where(
-        EmailVerificationToken.user_id == user.id, EmailVerificationToken.consumed_at.is_(None))
-    for stale in session.exec(outstanding).all():
-        session.delete(stale)
-    token = secrets.token_urlsafe(32)
-    session.add(EmailVerificationToken(user_id=user.id, token_hash=_token_digest(token), created_at=now,
-                                       expires_at=now + EMAIL_VERIFICATION_TTL))
-    return token
+    row = session.exec(
+        select(EmailVerificationToken, UserAccount)
+        .join(UserAccount, UserAccount.id == EmailVerificationToken.user_id)
+        .where(EmailVerificationToken.token_hash == _token_digest(token))
+        .execution_options(populate_existing=True)
+    ).first()
+    snapshot = None
+    if row is not None:
+        record, user = row
+        if (record.consumed_at is None and record.expires_at > now
+                and user.status == AccountStatus.PENDING_VERIFICATION and user.email_verified_at is None):
+            snapshot = (record.id, user.id, user.hashed_password)
+    session.rollback()  # ends the read; nothing is staged
+    check = verify_credential(password, snapshot[2] if snapshot else None)
+    if snapshot is None or not check.valid:
+        raise EmailVerificationFailed()
+    return PreparedEmailVerification(token_id=snapshot[0], user_id=snapshot[1], verified_hash=snapshot[2])
 
 
-def verify_email(session: Session, token: str, *, now: Optional[datetime] = None) -> UserAccount:
-    """Consume ``token`` and mark its account's email address verified; the caller commits.
+def apply_email_verification(session: Session, prepared: PreparedEmailVerification, *,
+                             now: Optional[datetime] = None) -> UserAccount:
+    """Stage ``PENDING_VERIFICATION → ACTIVE``; the caller commits at once.
 
-    The token identifies the account: nothing the caller supplies can point it
-    at another one. A PENDING_VERIFICATION identity becomes ACTIVE; any other
-    state is left unchanged, so a SUSPENDED or DEACTIVATED identity stays
-    unable to sign in. No role or product record changes. Raises
-    ``EmailVerificationFailed`` for any unusable token, without writing.
+    Locks the identity ``FOR UPDATE`` (D-36) before the token, as a restart
+    does, and re-checks under the lock that the identity is still
+    PENDING_VERIFICATION with the candidate credential that was verified and
+    recorded Terms and Privacy acceptance (D-20), and that the token is still
+    its own, unconsumed and unexpired. A concurrent
+    restart or verification therefore either commits first -- and this
+    refuses -- or waits for this commit. Raises ``EmailVerificationFailed``
+    otherwise; the caller rolls back. Grants no role and no product access.
     """
-    now = now or utc_now_naive()
+    user = lock_identity(session, prepared.user_id)
+    now = now or utc_now_naive()  # read after any wait for the lock
+    if (user is None or user.status != AccountStatus.PENDING_VERIFICATION or user.email_verified_at is not None
+            or not secrets.compare_digest(user.hashed_password.encode(), prepared.verified_hash.encode())
+            or not _has_registration_consent(session, user.id)):
+        raise EmailVerificationFailed()
     record = session.exec(
-        select(EmailVerificationToken).where(EmailVerificationToken.token_hash == _token_digest(token)).with_for_update()
-    ).first()  # the row lock makes a concurrent replay wait, then see the token consumed
-    if record is None or record.consumed_at is not None or record.expires_at <= now:
+        select(EmailVerificationToken).where(EmailVerificationToken.id == prepared.token_id)
+        .with_for_update().execution_options(populate_existing=True)
+    ).first()
+    if record is None or record.user_id != user.id or record.consumed_at is not None or record.expires_at <= now:
         raise EmailVerificationFailed()
     record.consumed_at = now
     session.add(record)
-    user = session.get(UserAccount, record.user_id)
-    if user.email_verified_at is None:
-        user.email_verified_at = now
-        if user.status == AccountStatus.PENDING_VERIFICATION:
-            user.status = AccountStatus.ACTIVE
-        session.add(user)
+    _invalidate_verification_proofs(session, user.id, now=now, keep=record.id)
+    user.email_verified_at = now
+    user.status = AccountStatus.ACTIVE
+    session.add(user)
+    session.flush()
     return user
