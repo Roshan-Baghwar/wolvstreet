@@ -4,6 +4,7 @@ deadline and limit semantics, the confirmed-commit plaintext boundary, and
 secrecy. Lock and race behaviour needs real row locks and is tested on
 PostgreSQL in tests/test_postgres_security_email_worker.py."""
 import logging
+import socket
 from datetime import timedelta
 
 import pytest
@@ -18,12 +19,14 @@ from app.services import security_email_worker as worker
 from app.services.identity import EmailVerificationFailed
 from app.services.security_email_delivery import (
     DeliveryOutcome,
+    DeliveryResult,
     SecurityEmailMessage,
     build_verification_email,
     verification_link,
 )
 from app.services.security_email_worker import ProcessResult, process_due_intents, process_intent, retry_delay
 from tests.security_email_helpers import (
+    ACCEPTED,
     CONFIGURATION,
     PASSWORD,
     PERMANENT,
@@ -31,6 +34,7 @@ from tests.security_email_helpers import (
     UNKNOWN,
     RaisingProvider,
     RecordingProvider,
+    check_send_is_bounded,
     digest,
     failing_first_commit,
     identity,
@@ -354,6 +358,74 @@ def test_the_intent_row_still_holds_no_secret_or_recipient():
     [row] = intents_of(engine, user_id)
     values = " ".join(str(value) for value in row.model_dump().values())
     assert email not in values and provider.tokens[0] not in values and digest(provider.tokens[0]) not in values
+
+
+# --- Provider time bound (P-7): the adapter owns it; the worker passes and watches it --------------
+
+def test_the_worker_hands_the_configured_bound_to_the_provider(monkeypatch):
+    monkeypatch.setattr(get_settings(), "SECURITY_EMAIL_PROVIDER_TIMEOUT_SECONDS", 7)
+    register(engine)
+    provider = RecordingProvider()
+    run(provider)
+    assert provider.timeouts == [7]
+
+
+class _Clock:
+    def __init__(self, *readings):
+        self.readings = list(readings)
+
+    def monotonic(self):
+        return self.readings.pop(0)
+
+
+@pytest.mark.parametrize("result,expected", [(RETRYABLE, ProcessResult.RETRY_SCHEDULED),
+                                             (ACCEPTED, ProcessResult.SENT)])
+def test_an_overrunning_provider_is_logged_but_its_result_is_recorded_as_classified(monkeypatch, caplog,
+                                                                                    result, expected):
+    caplog.set_level(logging.WARNING, logger="app.security_email")
+    timeout = get_settings().SECURITY_EMAIL_PROVIDER_TIMEOUT_SECONDS
+    register(engine)
+    monkeypatch.setattr(worker, "time", _Clock(0.0, timeout + 5.0))
+    assert run(RecordingProvider(result)) == [expected]  # a contract breach, not a delivery outcome
+    assert "security_email.provider_overran" in caplog.text
+
+
+def test_a_provider_within_its_bound_is_not_reported(caplog):
+    caplog.set_level(logging.WARNING, logger="app.security_email")
+    register(engine)
+    assert run(RecordingProvider()) == [ProcessResult.SENT]  # well under the bound
+    assert "provider_overran" not in caplog.text
+
+
+class _SocketAdapter:
+    """A minimal stand-in for a network adapter: connect, write, read one
+    response. ``bounded`` applies the timeout to every step, as P-7 requires."""
+
+    def __init__(self, host, port, bounded):
+        self.address, self.bounded = (host, port), bounded
+
+    def send(self, message, *, timeout):
+        sent = False
+        try:
+            with socket.create_connection(self.address, timeout=timeout if self.bounded else None) as connection:
+                connection.settimeout(timeout if self.bounded else None)
+                connection.sendall(b"SUBMIT\r\n")
+                sent = True
+                connection.recv(1024)
+            return DeliveryResult(DeliveryOutcome.UNKNOWN, "no_answer")
+        except OSError:  # socket.timeout included
+            return DeliveryResult(DeliveryOutcome.UNKNOWN if sent else DeliveryOutcome.RETRYABLE, "timeout")
+
+
+def test_the_adapter_contract_check_accepts_an_adapter_that_bounds_its_io():
+    elapsed = check_send_is_bounded(lambda host, port: _SocketAdapter(host, port, bounded=True), timeout=0.3)
+    assert elapsed < 2.3
+
+
+def test_the_adapter_contract_check_catches_an_adapter_that_ignores_its_bound():
+    with pytest.raises(AssertionError, match="ignored its"):
+        check_send_is_bounded(lambda host, port: _SocketAdapter(host, port, bounded=False),
+                              timeout=0.2, margin=0.5)
 
 
 # --- The worker loop and its entrypoint -----------------------------------------------------------

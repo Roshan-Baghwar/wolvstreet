@@ -48,6 +48,7 @@ import logging
 import random
 import secrets
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -267,13 +268,24 @@ def process_intent(engine: Engine, provider: SecurityEmailProvider, intent_id: u
     # The token's digest is durably committed: only now may the plaintext
     # become an email (P-4).
     message = build_verification_email(attempt.recipient, attempt.token)
+    timeout = get_settings().SECURITY_EMAIL_PROVIDER_TIMEOUT_SECONDS
+    started = time.monotonic()
     try:
-        result = provider.send(message)
+        # The adapter enforces the bound on its own I/O (P-7); the worker
+        # only passes it and watches for adapters that break it.
+        result = provider.send(message, timeout=timeout)
     except Exception as exc:  # a provider that broke its contract: it may have sent
         logger.warning("security_email.provider_error intent=%s attempt=%d error=%s",
                        attempt.intent_id, attempt.fence, type(exc).__name__)
         result = DeliveryResult(DeliveryOutcome.UNKNOWN, "provider_exception")
     del message
+    elapsed = time.monotonic() - started
+    if elapsed > timeout:
+        # A contract breach, not a delivery outcome: the result is recorded as
+        # classified. T2's fence keeps a late answer from touching a newer
+        # attempt; past the lease, a duplicate email is possible (D-51).
+        logger.warning("security_email.provider_overran intent=%s attempt=%d elapsed=%.1fs timeout=%ss",
+                       attempt.intent_id, attempt.fence, elapsed, timeout)
 
     with Session(engine) as session:
         record = record_outcome(session, attempt.intent_id, attempt.fence, result, now=now)

@@ -21,8 +21,21 @@ Provider contract:
 
 * ``send`` never raises for a provider or network condition; it classifies
   it. (The worker treats an unexpected exception as UNKNOWN anyway.)
-* It must give up well within the worker's lease
-  (``SECURITY_EMAIL_PROVIDER_TIMEOUT_SECONDS``).
+* **The adapter owns the time bound (P-7).** ``send`` receives ``timeout``
+  (``SECURITY_EMAIL_PROVIDER_TIMEOUT_SECONDS``, validated at startup to be at
+  most half the worker's lease) and must return within it. It applies the
+  bound to every blocking step it takes: DNS, connect, TLS, writing the
+  request and reading the response. That means a socket or HTTP-client
+  timeout on each step, plus an overall deadline across retries inside the
+  adapter (which should normally make none). When the bound expires before
+  the request was sent, the result is RETRYABLE; once the request may have
+  been sent, it is UNKNOWN. Only the adapter can abort its own network I/O,
+  so the worker does not try. It passes the bound, measures the call and logs
+  ``security_email.provider_overran`` when an adapter breaks it.
+  An overrun is never a safety problem, because T2 is fenced and conditional
+  on PENDING (P-6, P-9). An overrun past the lease can cost a duplicate
+  email, because another worker may claim the intent meanwhile
+  (at-least-once, D-51).
 * It never logs, stores or returns the message body, the action URL or the
   recipient address. ``DeliveryResult.reason`` is a short, secret-free code
   for operational logs only. Raw provider responses are never kept (D-52.6).
@@ -70,8 +83,10 @@ class SecurityEmailMessage:
 
 
 class SecurityEmailProvider(Protocol):
-    def send(self, message: SecurityEmailMessage) -> DeliveryResult:
-        """Submit ``message``; classify the result. Never raises for provider conditions."""
+    def send(self, message: SecurityEmailMessage, *, timeout: float) -> DeliveryResult:
+        """Submit ``message`` and classify the result, returning within
+        ``timeout`` seconds (see the contract above). Never raises for
+        provider or network conditions."""
         ...
 
 

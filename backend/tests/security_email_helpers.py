@@ -2,7 +2,9 @@
 PostgreSQL): an in-memory fake provider and small registration/inspection
 helpers. The fake never writes a token anywhere but its own memory."""
 import hashlib
+import socket
 import threading
+import time
 import uuid
 from typing import Callable, Optional
 
@@ -15,7 +17,12 @@ from app.services.identity import (
     prepare_email_verification,
     prepare_registration,
 )
-from app.services.security_email_delivery import DeliveryOutcome, DeliveryResult, SecurityEmailMessage
+from app.services.security_email_delivery import (
+    DeliveryOutcome,
+    DeliveryResult,
+    SecurityEmailMessage,
+    build_verification_email,
+)
 
 TERMS, PRIVACY = "terms-test-1", "privacy-test-1"  # tests/conftest.py
 PASSWORD, NEW_PASSWORD = "candidate-alpha-phrase", "candidate-bravo-phrase"
@@ -35,12 +42,14 @@ class RecordingProvider:
     def __init__(self, *results: DeliveryResult, on_send: Optional[Callable[[SecurityEmailMessage], None]] = None):
         self.results = list(results)
         self.sent: list[SecurityEmailMessage] = []
+        self.timeouts: list[float] = []
         self.on_send = on_send
         self._lock = threading.Lock()
 
-    def send(self, message: SecurityEmailMessage) -> DeliveryResult:
+    def send(self, message: SecurityEmailMessage, *, timeout: float) -> DeliveryResult:
         with self._lock:
             self.sent.append(message)
+            self.timeouts.append(timeout)
             result = self.results.pop(0) if self.results else ACCEPTED
         if self.on_send:
             self.on_send(message)
@@ -57,9 +66,50 @@ class RaisingProvider:
     def __init__(self):
         self.calls = 0
 
-    def send(self, message):
+    def send(self, message, *, timeout):
         self.calls += 1
         raise ConnectionResetError("connection reset by peer")
+
+
+def check_send_is_bounded(make_provider: Callable[[str, int], object], *, timeout: float = 0.5,
+                          margin: float = 2.0) -> float:
+    """Provider-adapter contract check (P-7): **every network adapter's
+    tests must pass this.** ``make_provider(host, port)`` builds the adapter
+    pointed at a local server that accepts connections and never answers.
+    ``send(..., timeout=timeout)`` must return within ``timeout`` plus a
+    margin, without raising, as RETRYABLE or UNKNOWN. Returns the elapsed
+    seconds."""
+    server = socket.create_server(("127.0.0.1", 0))
+    host, port = server.getsockname()
+    held = []
+
+    def accept_forever():
+        try:
+            while True:
+                held.append(server.accept()[0])  # accept, then never answer
+        except OSError:
+            pass
+
+    threading.Thread(target=accept_forever, daemon=True).start()
+    outcome = {}
+
+    def call():
+        message = build_verification_email("contract-check@example.invalid", "contract-check-token")
+        outcome["result"] = make_provider(host, port).send(message, timeout=timeout)
+
+    caller = threading.Thread(target=call, daemon=True)
+    started = time.monotonic()
+    caller.start()
+    caller.join(timeout + margin)
+    elapsed, hung = time.monotonic() - started, caller.is_alive()
+    server.close()
+    for connection in held:
+        connection.close()  # releases an adapter that ignored the bound
+    caller.join(5)
+    assert not hung, f"send() ignored its {timeout}s timeout (still running after {elapsed:.1f}s)"
+    assert "result" in outcome, "send() raised instead of classifying the failure"
+    assert outcome["result"].outcome in (DeliveryOutcome.RETRYABLE, DeliveryOutcome.UNKNOWN)
+    return elapsed
 
 
 def failing_first_commit(after_commit: bool) -> type[Session]:

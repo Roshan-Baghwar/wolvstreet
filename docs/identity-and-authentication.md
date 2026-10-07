@@ -312,6 +312,19 @@ Further behaviour:
 
   A provider that raises is treated as `UNKNOWN`. Provider idempotency is
   not used.
+- **Time bound (P-7): the adapter owns it.** `send(message, *, timeout)`
+  receives `SECURITY_EMAIL_PROVIDER_TIMEOUT_SECONDS`, which is validated at
+  startup to be at most half the lease. The adapter must apply it to every
+  blocking step (DNS, connect, TLS, write, read) and return within it: as
+  `RETRYABLE` if nothing was sent, `UNKNOWN` once the request may have left.
+  The worker cannot abort an adapter's network I/O and does not try. It
+  passes the bound, measures the call, and logs
+  `security_email.provider_overran` if an adapter overruns. An overrun is not
+  a delivery outcome and never a safety problem, because T2 is fenced and
+  conditional on `PENDING`. Past the lease it can cost a duplicate email.
+  Every network adapter's tests must pass
+  `tests/security_email_helpers.py::check_send_is_bounded`, which points it at
+  a local server that accepts connections and never answers.
 - **Logs.** They carry intent ids, attempt numbers, outcomes and coarse
   reason codes. They never carry a token, digest, URL, body or recipient.
 - **Running it.** `run_worker` loops `process_due_intents`. Any number of
