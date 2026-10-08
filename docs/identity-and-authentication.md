@@ -486,8 +486,10 @@ contract and unchanged:
   trusting a 0. The process exits 0 only when every part is `complete`.
 - **Safety.** No network calls, no lock held across identities, no new
   schema; repeatable, and safe to run concurrently with the API, the
-  security-email worker and another run (`SKIP LOCKED`). Logs carry counts
-  and statuses only.
+  security-email worker and another run (`SKIP LOCKED`). The entrypoint's
+  own log lines carry counts and statuses only; the pending-cleanup service
+  it calls still logs a failed deletion with the identity id and error class
+  (`identity.pending_cleanup_failed`), unchanged.
 - **Invocation.** Manual or by any external scheduler; nothing in the
   repository schedules it, and correctness never depends on when it runs.
 - **Not included.** Purging consumed or expired verification tokens and

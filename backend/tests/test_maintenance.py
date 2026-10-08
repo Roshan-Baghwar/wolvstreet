@@ -266,7 +266,7 @@ def test_session_and_throttle_batches_are_each_committed_in_a_fresh_session(monk
     assert len(seen) == 3 + 2 and len({id(session) for session in seen}) == len(seen)
 
 
-def test_the_run_logs_counts_and_statuses_but_no_identity_data(caplog):
+def test_the_entrypoint_logs_counts_and_statuses_but_no_email_address(caplog):
     identity_row("private.person@example.com")
     with caplog.at_level(logging.INFO):
         run_maintenance(engine, now=NOW)
