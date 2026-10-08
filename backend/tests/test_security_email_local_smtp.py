@@ -82,6 +82,10 @@ class Catcher:
             while not self.release.wait(0.05):
                 connection.sendall(b"2")
             return False
+        if isinstance(action, str) and action.startswith("partial:"):
+            connection.sendall(action.split(":", 1)[1].encode())  # a reply cut short: no CRLF, ever
+            self.release.wait(10)
+            return False
         if isinstance(action, tuple):
             time.sleep(action[1] if len(action) > 2 else 0.2)
             action = action[1] if len(action) == 2 else action[2]
@@ -231,6 +235,19 @@ def test_the_bound_covers_the_whole_attempt_not_each_step(catcher_factory):
 def test_a_catcher_trickling_bytes_cannot_stretch_the_attempt(catcher_factory):
     result, elapsed = send(catcher_factory(greeting="trickle"))
     assert (result.outcome, result.reason) == (DeliveryOutcome.RETRYABLE, "timeout")
+    assert elapsed < TIMEOUT + MARGIN
+
+
+@pytest.mark.parametrize("step, outcome", [("greeting", DeliveryOutcome.RETRYABLE),
+                                           ("RCPT", DeliveryOutcome.RETRYABLE),
+                                           ("END", DeliveryOutcome.UNKNOWN)])
+def test_a_reply_cut_off_by_the_deadline_is_never_trusted(catcher_factory, step, outcome):
+    # "250" arrives without its CRLF; the deadline then shuts the socket
+    # down. The fragment must not read as a 2xx -- after the terminator that
+    # would turn an unconfirmed submission into ACCEPTED.
+    code = {"greeting": "220", "RCPT": "250", "END": "250"}[step]
+    result, elapsed = send(catcher_factory(**{step: f"partial:{code}"}))
+    assert (result.outcome, result.reason) == (outcome, "timeout")
     assert elapsed < TIMEOUT + MARGIN
 
 

@@ -19,7 +19,9 @@ or authentication: the connection never leaves the machine.
 **Time bound (P-7).** ``send`` returns within ``timeout``. Every socket
 operation gets the time left as its timeout, and a watchdog shuts the
 socket down when the overall deadline passes, so a catcher that answers
-slowly, or trickles bytes, cannot stretch an attempt.
+slowly, or trickles bytes, cannot stretch an attempt. A reply read after
+that shutdown is never trusted: it may be a fragment (a cut-off "250" must
+not become ACCEPTED), so the attempt ends as a timeout for its stage.
 
 **Classification (P-7, P-8)** depends on the stage the failure happens in:
 
@@ -120,10 +122,18 @@ class LocalSmtpProvider:
                 except OSError:
                     pass
 
+        def trusted(code: int) -> int:
+            # Once the watchdog has shut the socket down, a reply may be a
+            # fragment cut off by that shutdown (on Linux the read just ends,
+            # and smtplib parses what arrived): never act on it.
+            if expired.is_set():
+                raise _DeadlineExpired()
+            return code
+
         def reply_to(command) -> int:
             smtp.sock.settimeout(remaining())
             code, _ = command()
-            return code
+            return trusted(code)
 
         watchdog = threading.Timer(timeout, abort)
         watchdog.daemon = True
@@ -132,7 +142,7 @@ class LocalSmtpProvider:
             watchdog.start()
             smtp.timeout = remaining()
             code, _ = smtp.connect(self._host, self._port)
-            if code != 220:
+            if trusted(code) != 220:
                 return _by_reply(code)
             for command, accepted in ((smtp.ehlo, range(200, 300)),
                                       (lambda: smtp.mail(self._sender), range(200, 300)),
