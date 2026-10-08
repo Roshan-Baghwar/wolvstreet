@@ -87,5 +87,7 @@ jobs:
           pip install -r requirements.txt
           pip install pytest==9.1.1
 
-      - name: Build empty PostgreSQL databases from migrations and run session, auth cutover, pending-registration and security-email worker races
-        run: pytest -q tests/test_postgres_migrations.py tests/test_postgres_auth_sessions.py tests/test_postgres_auth_cutover.py tests/test_postgres_pending_registration.py tests/test_postgres_security_email_worker.py
+      # Every PostgreSQL suite, by pattern: a new test_postgres_*.py runs here
+      # without editing this file (they all skip without WOLVS_TEST_POSTGRES_URL).
+      - name: Build empty PostgreSQL databases from migrations and run every PostgreSQL race suite
+        run: pytest -q tests/test_postgres_*.py

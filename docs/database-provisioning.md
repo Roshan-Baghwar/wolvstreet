@@ -94,7 +94,8 @@ cannot race.
 ## Automated PostgreSQL migration tests
 
 `backend/tests/test_postgres_migrations.py` runs in CI (job *Backend PostgreSQL
-migrations*, PostgreSQL 16 service). Locally it is skipped unless
+migrations*, PostgreSQL 16 service), together with every other
+`backend/tests/test_postgres_*.py` race suite, selected by that pattern. Locally it is skipped unless
 `WOLVS_TEST_POSTGRES_URL` points to a PostgreSQL server with CREATEDB permission:
 
 ```powershell
