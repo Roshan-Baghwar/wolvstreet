@@ -1,6 +1,6 @@
 from functools import lru_cache
-from ipaddress import IPv4Network, IPv6Network, ip_network
-from typing import Literal
+from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
+from typing import Literal, Optional
 from urllib.parse import urlsplit
 
 from pydantic import Field, model_validator
@@ -113,6 +113,18 @@ class Settings(BaseSettings):
     SECURITY_EMAIL_POLL_INTERVAL_SECONDS: float = Field(default=5.0, gt=0, le=300)
     SECURITY_EMAIL_BATCH_SIZE: int = Field(default=20, gt=0, le=1000)
 
+    # Local SMTP catcher provider (Issue #90 task B, delivery protocol Q12):
+    # a non-production security-email provider that hands verification
+    # emails to an SMTP catcher (e.g. Mailpit) on this machine, so the worker
+    # can run end to end without a vendor (D-22). Off by default. Enabling it
+    # is refused unless ENVIRONMENT is explicitly development or test and
+    # the host is loopback (a loopback IP or exactly "localhost"); see
+    # local_smtp_refusal and app/services/security_email_local_smtp.py.
+    SECURITY_EMAIL_LOCAL_SMTP_ENABLED: bool = False
+    SECURITY_EMAIL_LOCAL_SMTP_HOST: str = "127.0.0.1"
+    SECURITY_EMAIL_LOCAL_SMTP_PORT: int = Field(default=1025, gt=0, lt=65536)
+    SECURITY_EMAIL_LOCAL_SMTP_SENDER: str = Field(default="security@wolvstreet.localhost", max_length=254)
+
     # The currently published Terms of Service and Privacy Policy versions
     # (D-20, §9): stable identifiers a registration must accept and that are
     # recorded in legal_consent. Empty means no version is published, so no
@@ -140,6 +152,9 @@ class Settings(BaseSettings):
         if self.EMAIL_VERIFICATION_TOKEN_OVERLAP_SECONDS > self.EMAIL_VERIFICATION_TOKEN_LIFETIME_SECONDS:
             # D-48: the overlap only ever shortens an earlier token's lifetime.
             raise ValueError("EMAIL_VERIFICATION_TOKEN_OVERLAP_SECONDS must not exceed the token lifetime.")
+        refusal = local_smtp_refusal(self)
+        if refusal:
+            raise ValueError(refusal)
         if self.ENVIRONMENT in {"staging", "production"}:
             if not self.DATABASE_URL.startswith("postgresql+psycopg://"):
                 raise ValueError("Production/staging requires DATABASE_URL using postgresql+psycopg.")
@@ -167,6 +182,38 @@ class Settings(BaseSettings):
     def app_host(self) -> str:
         """``host[:port]`` of APP_ORIGIN, as the ``Host`` header carries it."""
         return urlsplit(self.APP_ORIGIN).netloc
+
+
+_LOCAL_SMTP_ENVIRONMENTS = frozenset({"development", "test"})
+
+
+def is_loopback_host(host: str) -> bool:
+    """A loopback IP literal, or exactly ``localhost``. Nothing else: no
+    other hostname, however it resolves, and no prefix or substring match."""
+    if host == "localhost":
+        return True
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def local_smtp_refusal(settings: "Settings") -> Optional[str]:
+    """Why the local SMTP catcher provider may not be enabled with these
+    settings, or None when it is disabled or inside its envelope: explicitly
+    enabled, ENVIRONMENT explicitly set to development or test (the default
+    does not count), a loopback host and a plain sender address. Checked at
+    startup (``Settings``) and again by the provider itself."""
+    if not settings.SECURITY_EMAIL_LOCAL_SMTP_ENABLED:
+        return None
+    if "ENVIRONMENT" not in settings.model_fields_set or settings.ENVIRONMENT not in _LOCAL_SMTP_ENVIRONMENTS:
+        return "The local SMTP email provider requires ENVIRONMENT to be explicitly set to development or test."
+    if not is_loopback_host(settings.SECURITY_EMAIL_LOCAL_SMTP_HOST):
+        return "The local SMTP email provider only connects to a loopback host (a loopback IP or localhost)."
+    sender = settings.SECURITY_EMAIL_LOCAL_SMTP_SENDER
+    if sender.count("@") != 1 or any(character.isspace() for character in sender) or "<" in sender or ">" in sender:
+        return "SECURITY_EMAIL_LOCAL_SMTP_SENDER must be a plain email address."
+    return None
 
 
 @lru_cache

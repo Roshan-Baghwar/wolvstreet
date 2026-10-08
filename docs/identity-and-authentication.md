@@ -331,9 +331,48 @@ Further behaviour:
   reason codes. They never carry a token, digest, URL, body or recipient.
 - **Running it.** `run_worker` loops `process_due_intents`. Any number of
   workers may run, because T1 serialises them.
-  `python -m app.scripts.security_email_worker` **refuses to start**, because
-  no vendor adapter exists (D-22). Until one does, nothing is sent outside
-  the tests (architecture C-20).
+  `python -m app.scripts.security_email_worker` runs it with the configured
+  provider. No vendor adapter exists (D-22), so outside development and test
+  it **refuses to start**, and no real inbox receives anything (architecture
+  C-20). In development and test it can use the local SMTP catcher provider
+  (below).
+- **Local SMTP catcher provider** (`services/security_email_local_smtp.py`,
+  Issue #90 task B, protocol Q12): a real `SecurityEmailProvider` that hands
+  the email to an SMTP catcher such as Mailpit on this machine, so the
+  worker runs end to end without a vendor.
+  - *Envelope (fail closed).* `SECURITY_EMAIL_LOCAL_SMTP_ENABLED=true`
+    (default off), `ENVIRONMENT` explicitly set to `development` or `test`
+    (the unset default does not count), `SECURITY_EMAIL_LOCAL_SMTP_HOST` a
+    loopback IP or exactly `localhost`, and `SECURITY_EMAIL_LOCAL_SMTP_SENDER`
+    a plain address. `Settings` refuses anything else at startup, so a
+    staging or production process with it enabled does not start at all;
+    the provider re-checks when built. A catcher reached by a Docker
+    service name is outside the envelope on purpose: publish its SMTP port
+    on `127.0.0.1` (for example Mailpit's 1025) and set
+    `SECURITY_EMAIL_LOCAL_SMTP_PORT`. No TLS or authentication: the
+    connection never leaves the machine.
+  - *Classification by stage.* Refused connection, or no answer before the
+    DATA terminator: `RETRYABLE`. A 4xx reply at any stage: `RETRYABLE`; a
+    5xx: `PERMANENT`. Another unexpected reply before the terminator:
+    `RETRYABLE`. After the terminator was sent, a 2xx is `ACCEPTED`, and a
+    timeout, a lost connection or an unexpected reply is `UNKNOWN`. A
+    message that cannot be encoded safely (e.g. a line break in a header) is
+    `PERMANENT` and nothing is sent.
+  - *Time bound (P-7).* Every socket operation gets the time left, and a
+    watchdog shuts the socket down at the overall deadline, so slow or
+    trickling replies cannot stretch an attempt. The EHLO name is fixed,
+    which avoids the DNS lookup of the local host name smtplib otherwise
+    makes outside any timeout.
+  - *Secrecy.* The catcher stores the delivered email, token included, as a
+    real inbox does: that is the delivery destination, not WOLVSTREET-side
+    persistence (Q12). The provider logs nothing, keeps smtplib debug
+    output off and returns only coarse reason codes.
+  - *Tests.* `tests/test_security_email_local_smtp.py`: a scripted SMTP
+    server on `127.0.0.1` for every stage and outcome, the time bound
+    (including `check_send_is_bounded`), dot-stuffing, secrecy, the
+    envelope, and the worker boundary (SENT, then activation with the
+    emailed token; UNKNOWN keeps its token and retries; a 5xx recipient
+    fails the intent).
 - **Deferred.** An operational provider-configuration breaker and alerting
   are deferred. The configuration fault itself is already `PERMANENT`.
   Pruning the tokens of attempts that were definitely not accepted is
