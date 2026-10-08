@@ -286,15 +286,20 @@ class LegalConsent(SQLModel, table=True):
     """One acceptance of one version of a legal document by one identity.
 
     Append-only (architecture D-20): a row is written when an identity accepts
-    a document version and is never updated or deleted by the application.
+    a document version and is never updated by the application.
     There is no "current consent" flag; an identity's accepted version of a
     document is its latest row for that ``document_type``, and accepting a
     new version adds a row. ``document_version`` is the stable identifier of
     the published version. No IP address or user agent is recorded.
 
-    Rows are not deleted with their identity (no ON DELETE CASCADE): removing
-    an identity that has accepted a document is a retention decision, which
-    is deferred.
+    Rows are not deleted with their identity (no ON DELETE CASCADE). The one
+    exception is D-17 pending cleanup
+    (``delete_expired_pending_identity`` in app/services/identity.py), which
+    deletes the rows of an abandoned, never-activated PENDING_VERIFICATION
+    identity in the same transaction as the identity: consent recorded before
+    email ownership was proven belongs to no proven subject. Removing an
+    identity that ever became ACTIVE is a retention decision, which is
+    deferred.
     """
 
     __tablename__ = "legal_consent"

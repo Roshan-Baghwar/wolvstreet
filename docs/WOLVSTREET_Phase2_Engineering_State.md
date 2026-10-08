@@ -20,9 +20,10 @@
 > delivery processing protocol P-1 to P-15; no vendor adapter yet, so no email
 > is sent outside the tests) and slice 3 (verification-email resend on the
 > same abuse controls, with the D-48 bounded overlap materialised at an
-> issuance's first token-hash commit; no migration). Its remaining slice —
-> pending cleanup — and a vendor adapter are the next implementation seam
-> (§7.2, §10). Frontend authentication waits
+> issuance's first token-hash commit; no migration) and slice 4 (D-17
+> pending cleanup, removing an expired pending identity with its
+> pending-phase consent; no migration). A vendor adapter is the next
+> implementation seam (§7.2, §10). Frontend authentication waits
 > for that backend lifecycle. Password recovery is separate and comes later. No D-54
 > exists; a new decision is recorded only if a genuine architectural ambiguity
 > appears (§9 rule 13).
@@ -128,7 +129,8 @@ Layer 1 authentication tasks (canonical record:
 | — | Security-email delivery processing protocol (P-1 to P-15), discussion only | **AGREED** | PR #85; [protocol](WOLVSTREET_Security_Email_Delivery_Processing_Protocol_Discussion.md) |
 | 05 | V2 Pending Identity Lifecycle, slice 2: security-email worker, provider abstraction, send-time tokens (revision `5c8e2a7d4f19`); no vendor adapter | **IMPLEMENTED V2** | §7.2 |
 | 06 | V2 Pending Identity Lifecycle, slice 3: verification-email resend (`POST /auth/resend-verification`) and D-48 bounded overlap (no migration) | **IMPLEMENTED V2** | §7.2 |
-| **Next** | **V2 Pending Identity Lifecycle**, remaining slice: pending cleanup; a vendor adapter (procurement) | **NOT STARTED** | §7.2, §10 |
+| 07 | V2 Pending Identity Lifecycle, slice 4: D-17 pending cleanup (`delete_expired_pending_identities`; consent removed with the abandoned identity per the ratified D-17/D-20 clarification; no migration, no scheduler) | **IMPLEMENTED V2** | §7.2 |
+| **Next** | **V2 Pending Identity Lifecycle**, remaining: a vendor adapter (procurement) | **NOT STARTED** | §7.2, §10 |
 
 ---
 
@@ -188,7 +190,7 @@ This section is a summary; the specification governs Academy product behaviour.
   acknowledgement (OQ-4); notifications (OQ-5); STAFF operations (OQ-16).
   Account acquisition (OQ-1) is resolved at the architectural/identity level
   (§4.4), but self-service launch still needs the V2 Pending Identity
-  Lifecycle's remaining work (§7.2: a vendor adapter, pending cleanup) and
+  Lifecycle's remaining work (§7.2: a vendor adapter) and
   the legal pages (Layer 1 C-21). The participant model (OQ-13) and the
   legacy paid-course cut-over (OQ-17) are resolved by the Clean-Slate Decisions.
 
@@ -281,8 +283,8 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
 - Registration, registration restart and credential-bound verification
   implement Layer 1 D-06, D-17, D-20 and D-53 with the D-51/D-52 intent
   boundary (pending-lifecycle slice 1, §7.2), asynchronous delivery (slice
-  2) and resend with the D-48 overlap (slice 3); a vendor adapter and
-  pending cleanup are still to come.
+  2), resend with the D-48 overlap (slice 3) and pending cleanup (slice 4);
+  a vendor adapter is still to come.
 - *(Historical: Phase 3 Task 09 first created ACTIVE, unverified accounts
   holding `MEMBER`. Revision `38eeed05f0b0` replaced that model: four identity
   states, `MEMBER` retired.)*
@@ -501,6 +503,7 @@ subsection only summarises.
 
 | Verification-email resend (slice 3) | `POST /auth/resend-verification {email}`: unauthenticated, no password, no session; one generic 202 for every address and outcome; counted per client IP first (429 + `Retry-After`). Under the identity lock: no pending identity with recorded consent → nothing; an unsent intent that can still send (waiting, in backoff, or under a live lease even past its deadline) → merge, nothing changes; else the shared cooldown/budget gate decides, and an exhausted unsent intent (the worker's P-12 boundary) is finished as P-12 classifies it before the new intent (new issuance, one budget unit) is committed. PostgreSQL race tests against resend, T1, T2, verification and restart | D-48 to D-50, D-52, D-53 |
 | D-48 bounded overlap (slice 3) | One verification intent = one issuance; it materialises in the worker T1 that commits its first token (`attempt_count` 0 → 1), and only that T1 caps the identity's other issuances' unconsumed tokens at `LEAST(expires_at, now + EMAIL_VERIFICATION_TOKEN_OVERLAP_SECONDS)` (600 s). Intent commit, provider acceptance and retries never shorten a token; a restart deletes them instead (D-53) | D-48, D-49, D-52.3, D-52.4, D-53 |
+| Pending cleanup (slice 4) | `delete_expired_pending_identities` (`services/identity.py`): bounded pass, candidates oldest first as a hint, one transaction per identity: `UserAccount` `FOR UPDATE SKIP LOCKED`, `now` read after the lock, re-check `PENDING_VERIFICATION`, unverified and `now` ≥ `created_at` + 7 days; delete its `legal_consent` and `userrole` rows and the identity; intents, tokens and sessions cascade. Restart, resend and the worker never move `created_at`. A failing identity rolls back alone. No scheduler wired (correctness does not depend on invocation). No migration |
 
 **LOCKED, NOT YET IMPLEMENTED** (remaining slices of the pending lifecycle):
 
@@ -508,9 +511,7 @@ subsection only summarises.
   is not selected). Until it exists **no verification email is sent** outside
   the tests (Layer 1 C-20), although the worker, the abstraction and
   send-time tokens are implemented (slice 2). The operational
-  provider-configuration breaker and alerting are deferred with it;
-- **pending cleanup** after 7 days (D-17, D-52.6), including how a pending
-  identity's non-cascading `legal_consent` rows are handled.
+  provider-configuration breaker and alerting are deferred with it.
 
 **LOCKED TARGET.** The pending-registration lifecycle is governed by D-06
 (registration fields), D-17 (pending ownership, 7-day cleanup), D-20 (legal
@@ -533,7 +534,7 @@ by a locked decision; the Slice column records which slice implemented it:
 | Email proof (link token in the URL fragment, hashed, single-use, 30-minute lifetime, bounded overlap) | D-07, D-18, D-48, D-49, D-52.3, D-53 | Token model reshaped (1); **send-time generation done (2)**; **overlap done (3)** |
 | Credential-proven activation (token + current candidate credential, under the identity anchor, no session) | D-18, D-36, D-39, D-41, D-53 | **Done (1)** |
 | Resend endpoint and flow (not restart; reuses the implemented cooldown and committed-intent budget) | D-48, D-49, D-50, D-52.5, D-53 | **Done (3)** |
-| Pending cleanup after 7 days | D-17, D-52.6 | Not started |
+| Pending cleanup after 7 days (pending-phase consent removed with the identity) | D-17, D-20 (clarified), D-52.6, D-53 | **Done (4)** |
 | Asynchronous security-email delivery (worker, provider abstraction) | D-22, D-47, D-51, D-52 | **Done (2)**, except a vendor adapter (outbox table done in 1) |
 
 The email vendor is not locked (D-22). Public registration also needs the
@@ -667,8 +668,8 @@ change after product/architecture review, especially as the open decisions in
    credential-proven activation, restart abuse controls~~ — **done**.
    ~~Slice 2: security-email worker, provider abstraction, send-time
    tokens~~ — **done** (no vendor adapter). ~~Slice 3: resend (on the same
-   abuse control) with D-48 overlap~~ — **done**. Remaining: pending cleanup,
-   a vendor adapter — implementing the rest of D-17 and D-47 to D-53.
+   abuse control) with D-48 overlap~~ — **done**. ~~Slice 4: pending
+   cleanup~~ — **done**. Remaining: a vendor adapter (D-22, D-47 to D-53).
 4. Frontend authentication lifecycle, following the backend semantics of
    step 3.
 5. Password recovery (D-10), on the same security-email substrate.

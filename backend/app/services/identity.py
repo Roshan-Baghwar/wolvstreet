@@ -1,11 +1,12 @@
 """Identity provisioning, public registration (with registration restart),
-verification-email resend, credential-bound email verification and
-credential verification.
+verification-email resend, credential-bound email verification,
+credential verification and pending-identity cleanup.
 
 This module knows about identities, credentials and roles only. It must not
 decide Academy, Lab, Floor or Mind participation.
 """
 import hashlib
+import logging
 import secrets
 import uuid
 from dataclasses import dataclass, field
@@ -14,7 +15,8 @@ from enum import Enum
 from typing import Iterable, Optional
 
 from pydantic import EmailStr, TypeAdapter, ValidationError
-from sqlalchemy import delete
+from sqlalchemy import Engine, delete
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, select
 
 from app.core.config import get_settings
@@ -57,6 +59,8 @@ from app.services.security_email import (
     verification_intent_allowed,
 )
 
+
+logger = logging.getLogger("app.identity")
 
 _EMAIL = TypeAdapter(EmailStr)
 
@@ -503,6 +507,112 @@ def _invalidate_verification_proofs(session: Session, user_id: uuid.UUID, *, now
         statement = statement.where(EmailVerificationToken.id != keep)
     session.execute(statement.execution_options(synchronize_session=False))
     cancel_unsent_intents(session, user_id, SecurityEmailPurpose.EMAIL_VERIFICATION, now=now)
+
+
+# --- Pending-identity cleanup (D-17, D-52.6, D-53) --------------------------------
+#
+#   expired_pending_identities         candidate ids, oldest first: a hint, not
+#                                      a claim (nothing is locked)
+#   delete_expired_pending_identity    one short transaction on the
+#                                      serialization anchor: lock the identity
+#                                      FOR UPDATE SKIP LOCKED, read ``now``,
+#                                      re-check eligibility on the fresh row,
+#                                      then delete its consent and role rows
+#                                      and the identity; caller commits
+#   delete_expired_pending_identities  one bounded pass, one transaction per
+#                                      identity
+#
+# Eligible: PENDING_VERIFICATION, no verified address, and ``now`` at or past
+# ``pending_cleanup_deadline`` -- anchored to the original ``created_at``,
+# which nothing after registration writes, so restarts, resends, intents,
+# tokens and worker retries never move it (D-53). Eligible is not invalid:
+# until cleanup runs, the identity may still verify, and once ACTIVE it is
+# never eligible again.
+#
+# The identity's LegalConsent rows are deleted with it: consent recorded for
+# an abandoned, never-activated registration belongs to no proven subject
+# (D-17 clarification of D-20). Only this function deletes consent, and only
+# for an identity it has just re-checked as pending under the lock; consent of
+# identities that ever became ACTIVE is untouched (retention deferred,
+# §12.1). Role rows, which a pending identity should not have, are deleted
+# too, since their foreign key does not cascade. The database cascades remove
+# the identity's security-email intents, verification tokens and sessions
+# (D-52.6: no unsent intent outlives its identity). A worker attempt in flight
+# finds nothing afterwards: its T2 changes nothing and its emailed token no
+# longer exists (delivery protocol §14, case 14). LoginThrottle rows are not
+# tied to identities and are left to their own windows.
+#
+# Lock order is identity → intent → token (P-14): every flow that can compete
+# locks the identity row first, so whichever commits first wins -- a waiting
+# verification, resend or worker T1 then finds no identity, and a waiting
+# registration finds none and creates a new one. An identity locked by
+# another transaction is skipped and found again by a later pass. Cleanup
+# correctness does not depend on when, or how often, a pass runs.
+
+PENDING_CLEANUP_BATCH_SIZE = 100
+
+
+def pending_cleanup_due(user: UserAccount, *, now: datetime) -> bool:
+    """Whether ``user`` may be removed by pending cleanup at ``now`` (D-17)."""
+    return (user.status == AccountStatus.PENDING_VERIFICATION and user.email_verified_at is None
+            and now >= pending_cleanup_deadline(user))
+
+
+def expired_pending_identities(session: Session, *, now: datetime,
+                               limit: int = PENDING_CLEANUP_BATCH_SIZE) -> list[uuid.UUID]:
+    """Ids of identities that look eligible for pending cleanup at ``now``,
+    oldest first. A hint, not a claim: each is re-checked under its lock."""
+    if limit <= 0:
+        raise ValueError("limit must be positive.")
+    return list(session.exec(
+        select(UserAccount.id)
+        .where(UserAccount.status == AccountStatus.PENDING_VERIFICATION, UserAccount.email_verified_at.is_(None),
+               UserAccount.created_at <= now - PENDING_IDENTITY_LIFETIME)
+        .order_by(UserAccount.created_at, UserAccount.id).limit(limit)
+    ).all())
+
+
+def delete_expired_pending_identity(session: Session, user_id: uuid.UUID, *,
+                                    now: Optional[datetime] = None) -> bool:
+    """Stage the removal of one pending identity whose cleanup deadline has
+    passed; the caller commits at once. Returns False, having staged
+    nothing, when the identity is gone, locked by another transaction or no
+    longer eligible."""
+    user = session.exec(
+        select(UserAccount).where(UserAccount.id == user_id)
+        .with_for_update(skip_locked=True).execution_options(populate_existing=True)
+    ).first()
+    now = now or utc_now_naive()  # read after the lock
+    if user is None or not pending_cleanup_due(user, now=now):
+        return False
+    for table, column in ((LegalConsent, LegalConsent.user_id), (UserRole, UserRole.user_id),
+                          (UserAccount, UserAccount.id)):
+        session.execute(delete(table).where(column == user_id).execution_options(synchronize_session=False))
+    session.expunge(user)
+    return True
+
+
+def delete_expired_pending_identities(engine: Engine, *, now: Optional[datetime] = None,
+                                      limit: int = PENDING_CLEANUP_BATCH_SIZE) -> int:
+    """One pending-cleanup pass: remove up to ``limit`` expired pending
+    identities, each in its own transaction; returns how many. Repeat until
+    it returns 0. An identity whose removal fails -- for example because an
+    unexpected row still refers to it -- is rolled back alone and logged;
+    the others are unaffected."""
+    with Session(engine) as session:
+        candidates = expired_pending_identities(session, now=now or utc_now_naive(), limit=limit)
+    deleted = 0
+    for user_id in candidates:
+        try:
+            with Session(engine) as session:
+                if delete_expired_pending_identity(session, user_id, now=now):
+                    session.commit()
+                    deleted += 1
+        except SQLAlchemyError as exc:
+            logger.warning("identity.pending_cleanup_failed user=%s error=%s", user_id, type(exc).__name__)
+    if deleted:
+        logger.info("identity.pending_cleanup deleted=%d", deleted)
+    return deleted
 
 
 # --- Verification-email resend (D-48 to D-50, D-52, D-53) ------------------------

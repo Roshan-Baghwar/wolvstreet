@@ -2,7 +2,8 @@
 
 Implementation-state note for Layer 1 identity and authentication (first
 written for Phase 2 Task 02; reconciled 2026-10-06, `dev` after PR #82;
-updated 2026-10-07 for slice 1 of the V2 pending-registration lifecycle). It
+updated 2026-10-07 for slice 1 of the V2 pending-registration lifecycle and
+2026-10-08 for slice 4, pending cleanup). It
 describes **what the code does today**. The target architecture is the
 [Layer 1 Authentication & Identity Architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md),
 whose locked decisions D-01 to D-53 win wherever this note differs; its §13.1
@@ -13,8 +14,8 @@ maps current vs target. Product intent lives in
 
 | Label | Scope | Sections below |
 |---|---|---|
-| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle; **slice 2**: the security-email worker (send-time tokens, lease and attempt fence, retries, deadline) and the provider abstraction, without a vendor adapter; **slice 3**: verification-email resend and the D-48 bounded overlap | *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification*, *Security-email delivery*, *Resend and token overlap* |
-| **ARCHITECTURE / TARGET** | The rest of the pending-identity lifecycle (D-17, D-47 to D-53): a transactional email vendor adapter (D-22), pending cleanup, the frontend lifecycle | *Remaining target lifecycle* |
+| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle; **slice 2**: the security-email worker (send-time tokens, lease and attempt fence, retries, deadline) and the provider abstraction, without a vendor adapter; **slice 3**: verification-email resend and the D-48 bounded overlap; **slice 4**: D-17 pending cleanup | *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification*, *Security-email delivery*, *Resend and token overlap*, *Pending cleanup* |
+| **ARCHITECTURE / TARGET** | The rest of the pending-identity lifecycle (D-17, D-47 to D-53): a transactional email vendor adapter (D-22), the frontend lifecycle | *Remaining target lifecycle* |
 | **DEFERRED / OPEN** | Password recovery (separate, later), MFA, passkeys, social login, email change and others | *Deferred and separate* |
 | **LEGACY / RETIRED** | JWT, bearer tokens, `/auth/token`, CORS, bcrypt, `ACTIVE`/`DISABLED`, the `MEMBER` role, ACTIVE-unverified self-registration | Mentioned only where they explain a migration |
 
@@ -38,7 +39,7 @@ Task 10 clean-slate reset.
 |---|---|---|
 | `useraccount` (`UserAccount`) | The single WOLVSTREET identity and its v1 profile | Identity: `id` UUID PK, `email` (unique, stored lower-case, `ck_useraccount_email_lowercase`), `hashed_password` (Argon2id PHC string, the only scheme — see *Password credentials*), `status` (`accountstatus`: PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED), `email_verified_at` (nullable; NULL = unverified; `ck_useraccount_status_email_verification`), `created_at`, `updated_at`. Profile: `full_name` |
 | `userrole` (`UserRole`) | Global operator roles held by a user | PK (`user_id` → `useraccount.id`, `role` `identityrole`: STAFF, MENTOR, ADMIN), `created_at` |
-| `legal_consent` (`LegalConsent`) | Append-only record of accepted legal document versions | `id` UUID PK, `user_id` → `useraccount.id` (no `ON DELETE`), `document_type` (`legaldocumenttype`: TERMS_OF_SERVICE, PRIVACY_POLICY), `document_version` (≤ 64, not blank), `accepted_at`; index (`user_id`, `document_type`, `accepted_at`) |
+| `legal_consent` (`LegalConsent`) | Append-only record of accepted legal document versions | `id` UUID PK, `user_id` → `useraccount.id` (no `ON DELETE`; deleted explicitly only by pending cleanup), `document_type` (`legaldocumenttype`: TERMS_OF_SERVICE, PRIVACY_POLICY), `document_version` (≤ 64, not blank), `accepted_at`; index (`user_id`, `document_type`, `accepted_at`) |
 | `security_email_intent` (`SecurityEmailIntent`) | Durable security-email outbox: one row per committed decision to send a security email (D-51, D-52) | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`), `purpose` (constrained VARCHAR: `EMAIL_VERIFICATION`), `state` (constrained VARCHAR: `PENDING`, `SENT`, `FAILED`, `CANCELLED`), `created_at`, `send_deadline` (after `created_at`), `attempt_count` (≥ 0), `next_attempt_at` (set exactly while `PENDING`), `finished_at` (set exactly when terminal, not before `created_at`), `failure_class` (`PERMANENT`/`RETRIES_EXHAUSTED`, set exactly when `FAILED`); partial unique index `uq_security_email_intent_unsent` on (`user_id`, `purpose`) where `PENDING`; index (`user_id`, `purpose`, `created_at`); partial index `ix_security_email_intent_due` on `next_attempt_at` where `PENDING` (the worker's scan, revision `5c8e2a7d4f19`). While `PENDING`, `next_attempt_at` is the earliest next claim or the live attempt's lease, and `attempt_count` counts committed attempts (one token each) and is the worker's fence. No token, URL, body, recipient or credential column |
 | `email_verification_token` (`EmailVerificationToken`) | Single-use email-ownership secrets, generated at send time | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`, indexed), `intent_id` → `security_email_intent.id` (`ON DELETE CASCADE`, indexed; the issuance, D-52.3), `token_hash` (hex SHA-256, unique), `created_at`, `expires_at` (`ck_email_verification_token_expiry`: after `created_at`), `consumed_at` (nullable) |
 | `auth_session` (`AuthSession`) | Server-managed browser sessions (Phase 03A, active since 03B; see *Server-side sessions*) | `id` UUID PK, `user_id` → `useraccount.id` (`ON DELETE CASCADE`), `token_hash` (lowercase hex SHA-256, unique, `ck_auth_session_token_hash_sha256_hex`), `created_at`, `last_seen_at`, `absolute_expires_at`, `revoked_at` + `revoked_reason` (both NULL or both set; reason is a constrained VARCHAR); partial index on `user_id` where unrevoked; index on `absolute_expires_at` |
@@ -408,6 +409,60 @@ POST /auth/resend-verification {email}   no authentication, no password
   `tests/test_postgres_verification_resend.py` (races of resend against
   resend, T1, T2, verification, restart, B′ and the first-token cap).
 
+## Pending cleanup (IMPLEMENTED V2 — slice 4)
+
+D-17: a `PENDING_VERIFICATION` identity is eligible for removal once `now`
+reaches `pending_cleanup_deadline(user)` = `created_at` + 7 days
+(`PENDING_IDENTITY_LIFETIME`). No migration.
+
+- **Pass** (`delete_expired_pending_identities(engine, now=None, limit=100)`,
+  `app/services/identity.py`): reads up to `limit` candidate ids, oldest
+  first (`created_at`, `id`) -- a hint, nothing locked -- then handles each
+  in its own short transaction and returns how many it removed. Repeat until
+  it returns 0.
+- **Per identity** (`delete_expired_pending_identity`): lock the
+  `UserAccount` row `FOR UPDATE SKIP LOCKED`; read `now` after the lock;
+  re-check `status = PENDING_VERIFICATION`, `email_verified_at IS NULL` and
+  `now` ≥ the deadline on the fresh row; delete the identity's `legal_consent`
+  rows, its `userrole` rows (their FK does not cascade; a pending identity
+  should have none) and the identity. The database cascades remove its
+  `security_email_intent` rows (every state), `email_verification_token`
+  rows and `auth_session` rows (none should exist). A vanished, locked or
+  no-longer-eligible identity is skipped; `login_throttle` rows are not tied
+  to identities and are untouched.
+- **Consent.** The pending phase's `legal_consent` rows are deleted with the
+  identity (architecture §5.2 and §9: D-17 clarification of D-20, ratified
+  2026-10-08). This is the only code that deletes consent, and only for an
+  identity just re-checked as never activated; consent of identities that
+  became `ACTIVE` is never touched (retention deferred).
+- **The deadline never moves.** `created_at` is written only when the
+  identity is created: restart, resend, intent creation, token issuance and
+  worker retries leave it alone (D-53). Eligible is not invalid: until a
+  pass removes it, the identity may still verify, and an `ACTIVE` identity is
+  never eligible again.
+- **Concurrency.** Every competing flow locks the identity row first
+  (identity → intent → token, P-14), so whichever commits first wins.
+  Cleanup never waits for a held identity lock (it skips, and a later pass
+  retries). A verification, resend or T1 waiting behind cleanup finds no
+  identity; a registration waiting behind it finds the row gone (READ
+  COMMITTED drops a deleted row from `SELECT … FOR UPDATE`) and creates a new
+  identity with a new deadline. T2 locks only the intent row: cleanup waits
+  for it in the cascade, or T2 waits for cleanup and then changes nothing.
+  An email already handed to the provider carries a token that no longer
+  exists (delivery protocol §14, case 14).
+- **Failures.** A transaction that fails -- for example an unexpected row
+  still referring to the identity -- is rolled back alone and logged
+  (`identity.pending_cleanup_failed`, identity id and error class only);
+  the rest of the pass continues.
+- **Invocation.** Nothing schedules a pass yet; like session and throttle
+  cleanup, it is housekeeping whose timing never affects correctness: an
+  overdue pending identity still cannot authenticate (D-45) or activate
+  without both proofs (D-53).
+- **Tests.** `tests/test_pending_cleanup.py` (SQLite, foreign keys enforced)
+  and `tests/test_postgres_pending_cleanup.py` (races against verification,
+  restart, resend, T1 and T2 in both orders, a provider call in flight,
+  rollback, `SKIP LOCKED`, concurrent passes).
+
 ## Remaining target lifecycle (ARCHITECTURE / TARGET — not implemented)
 
 The target is defined by the
@@ -419,9 +474,6 @@ not here (§5.2, §6.1, §6.2, §6.8–§6.10). What the code still lacks:
   the four outcomes. Until it exists no verification email is sent, so
   self-registered users cannot complete verification. The vendor is a
   procurement decision.
-- **Pending cleanup** after 7 days (D-17; `pending_cleanup_deadline`). Cleanup must also settle how
-  a pending identity's `legal_consent` rows are handled, since they do not
-  cascade (retention is deferred).
 - **Frontend** verification and registration screens.
 
 Exact provider, templates and throttle numbers are
