@@ -46,8 +46,10 @@ Provider contract:
   circuit breaker, is not a delivery outcome. The configuration fault itself
   is PERMANENT (D-51).
 
-No vendor adapter exists yet: the vendor is not selected (D-22). Tests use
-an in-memory fake (tests/security_email_helpers.py).
+No vendor adapter exists yet: the vendor is not selected (D-22). For
+development and test only, ``security_email_local_smtp.LocalSmtpProvider``
+delivers to an SMTP catcher on the same machine. Tests also use an
+in-memory fake (tests/security_email_helpers.py).
 """
 from dataclasses import dataclass, field
 from enum import Enum
