@@ -454,14 +454,48 @@ reaches `pending_cleanup_deadline(user)` = `created_at` + 7 days
   still referring to the identity -- is rolled back alone and logged
   (`identity.pending_cleanup_failed`, identity id and error class only);
   the rest of the pass continues.
-- **Invocation.** Nothing schedules a pass yet; like session and throttle
-  cleanup, it is housekeeping whose timing never affects correctness: an
-  overdue pending identity still cannot authenticate (D-45) or activate
-  without both proofs (D-53).
+- **Invocation.** The maintenance entrypoint runs it (see
+  [Maintenance](#maintenance-entrypoint)); nothing schedules that yet. Like
+  session and throttle cleanup, it is housekeeping whose timing never affects
+  correctness: an overdue pending identity still cannot authenticate (D-45)
+  or activate without both proofs (D-53).
 - **Tests.** `tests/test_pending_cleanup.py` (SQLite, foreign keys enforced)
   and `tests/test_postgres_pending_cleanup.py` (races against verification,
   restart, resend, T1 and T2 in both orders, a provider call in flight,
   rollback, `SKIP LOCKED`, concurrent passes).
+
+## Maintenance entrypoint
+
+`python -m app.scripts.maintenance` (`app/scripts/maintenance.py`, Issue #90
+task A) runs the existing cleanup functions once, each under its own
+contract and unchanged:
+
+- **Parts.** Pending identities (`delete_expired_pending_identities`, D-17;
+  it owns its per-identity transactions), sessions (`delete_stale_sessions`,
+  D-38) and login throttles (`delete_stale_login_throttles`, D-41); the last
+  two in one fresh session and transaction per batch, committed by the
+  entrypoint. Each part repeats until its function returns 0, at most
+  `MAINTENANCE_MAX_BATCHES` (100) times.
+- **Status.** Each part reports `complete`, `incomplete` (the batch bound
+  was reached, or pending identities eligible when the run started are
+  still there) or `failed` (a database error; logged with its class only,
+  and the other parts still run). Candidates for pending cleanup are taken
+  oldest first, so an identity whose deletion keeps failing heads every pass
+  and a pass can return 0 while eligible identities wait behind it: the
+  entrypoint therefore re-reads the candidates after its passes instead of
+  trusting a 0. The process exits 0 only when every part is `complete`.
+- **Safety.** No network calls, no lock held across identities, no new
+  schema; repeatable, and safe to run concurrently with the API, the
+  security-email worker and another run (`SKIP LOCKED`). The entrypoint's
+  own log lines carry counts and statuses only; the pending-cleanup service
+  it calls still logs a failed deletion with the identity id and error class
+  (`identity.pending_cleanup_failed`), unchanged.
+- **Invocation.** Manual or by any external scheduler; nothing in the
+  repository schedules it, and correctness never depends on when it runs.
+- **Not included.** Purging consumed or expired verification tokens and
+  terminal security-email intents: no bounded, contract-complete operation
+  for them exists yet.
+- **Tests.** `tests/test_maintenance.py`.
 
 ## Remaining target lifecycle (ARCHITECTURE / TARGET — not implemented)
 
@@ -592,9 +626,9 @@ session layer of [the Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Ide
   verification (`apply_registration`, `apply_email_verification`).
 - **Cleanup** (`delete_stale_sessions`, D-38): bounded batches (`SKIP LOCKED`)
   of sessions revoked, absolutely expired or idle-expired more than 30 days
-  ago; the caller commits each batch. No scheduler yet; validity never
-  depends on it. `delete_stale_login_throttles` does the same for ended
-  throttle windows.
+  ago; the caller commits each batch. Run by the maintenance entrypoint
+  (below); no scheduler yet; validity never depends on it.
+  `delete_stale_login_throttles` does the same for ended throttle windows.
 - **Cookie** (`set_session_cookie` / `clear_session_cookie`):
   `__Host-wolvstreet_session`, `Secure`, `HttpOnly`, `SameSite=Strict`,
   `Path=/`, no `Domain`, `Max-Age` up to the absolute expiry; set only by
