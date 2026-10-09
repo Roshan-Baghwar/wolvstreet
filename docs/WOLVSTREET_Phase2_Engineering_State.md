@@ -136,7 +136,8 @@ Layer 1 authentication tasks (canonical record:
 | 08 | Layer 1 maintenance entrypoint (`python -m app.scripts.maintenance`): runs D-17 pending, D-38 session and login-throttle cleanup unchanged, bounded, with per-part complete/incomplete/failed status and a non-zero exit unless all complete; no scheduler, no migration (Issue #90 task A) | **IMPLEMENTED V2** | §7.2 |
 | 09 | Local SMTP catcher provider for development and test (`services/security_email_local_smtp.py`): a real `SecurityEmailProvider` with stage-based classification and an overall time bound, refused at startup outside its envelope (explicit opt-in, `ENVIRONMENT` explicitly development/test, loopback host); no vendor adapter (Issue #90 task B) | **IMPLEMENTED V2** | §7.2 |
 | 10 | Browser/backend authentication contract surface (Issue #94): `GET /auth/registration-terms` (fail-closed consent-version discovery), verification link `APP_ORIGIN/auth/verify#token=…`, stable `{code, message}` error codes with identical generic answers, request-validation errors without `input`/`ctx`, frontend API client reads `detail.code`; D-18 intent representation documented (Layer 1 §10); no migration | **IMPLEMENTED V2** | §7.2 |
-| **Next** | **Frontend Layer 1 lifecycle** on the application host: sign-in, registration with consent discovery, check-email/resend, verification (token + password), `/auth/me` state, D-18 intent | **NOT STARTED** | §7.2, §10 |
+| 11 | Frontend Layer 1 lifecycle, slice A (Issue #98): session foundation on the application host: `AppLayout` and `appUrl()` (`VITE_APP_ORIGIN`), the four-state `/auth/me` session view (`resolving` / `authenticated` / `anonymous` / `unavailable`) with bounded focus revalidation, the protected-route boundary, `/auth/sign-in`, sign-out claimed only on its 204, the minimal Layer 1 home `/account`; API client exposes `retryAfter` and 422 `fields`; Playwright/Chromium browser suite against the real API (trial CI job, not yet required); no backend change | **IMPLEMENTED V2** | §7.2 |
+| **Next** | **Frontend Layer 1 lifecycle**, slice C (D-18 intent module, the public CTA unchanged), then slice B (registration with consent discovery gated on a valid intent, check-email/resend, verification with token + password); Issue #98 | **NOT STARTED** | §7.2, §10 |
 | — | Transactional email vendor adapter | **DEFERRED** (vendor selection) | §7.2 |
 
 ---
@@ -573,9 +574,12 @@ semantics and must not become their source of truth. The browser contract it
 builds on is settled (Issue #94): routes and hosts in Layer 1 §6.2 and §3.2,
 the D-18 intent representation in Layer 1 §10, consent discovery and the
 error codes in [identity-and-authentication.md](identity-and-authentication.md).
-It is the next seam (§10). Today `frontend/src` makes no authentication call;
-its API client already reads `detail.code`, and the public Access page says
-participant sign-in is not yet open.
+It is the current seam (§10), in slices agreed in Issue #98 (A → C → B).
+Slice A is implemented: sign-in, `/auth/me`, sign-out and the protected-route
+boundary on the application host, and the public Access page now offers
+sign-in to existing identities while stating that event registration, and so
+account creation, is not yet open (FQ-20 stays open). Registration,
+verification and the D-18 intent are not yet in `frontend/src`.
 
 ---
 
@@ -691,9 +695,10 @@ change after product/architecture review, especially as the open decisions in
    **done**. Remaining: a vendor adapter (D-22, D-47 to D-53), its vendor
    selection deliberately deferred.
 4. **Next — frontend Layer 1 lifecycle** on the application host, following
-   the settled browser contract (Issue #94): sign-in, registration with
-   consent discovery, check-email/resend, verification, `/auth/me` state,
-   D-18 intent.
+   the settled browser contract (Issue #94) in the Issue #98 slices:
+   ~~A: sign-in, `/auth/me` state, sign-out, protected routes~~ — **done**.
+   Remaining: C, the D-18 intent module; then B, registration with consent
+   discovery, check-email/resend and verification.
 5. Password recovery (D-10), on the same security-email substrate.
 6. Lab domain model & persistence design (from the Lab spec, including the V2
    billing design; no legacy migration), then Lab implementation slices.

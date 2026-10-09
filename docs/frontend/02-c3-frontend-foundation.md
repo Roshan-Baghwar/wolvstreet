@@ -56,3 +56,17 @@ These are either C3R-adjacent effects the brief excluded or lab scaffolding, not
 - Page content goes in `content/`. Sections use `.ws-section` for the margins.
 - Mark an element with `data-reveal` to give it the one-time reveal.
 - If the wordmark's font, weight or width changes, re-measure `LETTER_X`: `getExtentOfChar(i).x / 10` for each of the ten glyphs, after `document.fonts.load("900 115px 'Archivo Variable'")`.
+
+## Application host pages (Issue #98)
+
+The application host (`app.wolvstreet.com`) uses the same foundation with its own shell.
+
+- **Two layouts, one build.** Public pages render in `SiteLayout`: the public header, navigation and footer. The authentication and application pages render in `AppLayout`: an operational header with the mark and, once signed in, the identity and Sign out (UX DD-18), with no public navigation or footer. Only `AppLayout` holds the session view; public pages never read authentication state. Application pages are `noindex`.
+- **Links into the application** use `appUrl()` or `AppTextLink`. They follow the build-time `VITE_APP_ORIGIN` and take fixed internal paths only. The app never detects its host. Which host serves which paths is a hosting rule. The API is always the relative `/api/v1`.
+- **Forms.**
+  - Fields are ink-ruled rectangles with a visible label and a 52px height.
+  - A field in error gets the 2px ultramarine rule and its message in words, linked by `aria-describedby`.
+  - After a failed submission, focus moves to the form's message (a 2px ink frame).
+  - A wait shows its remaining seconds. Nothing retries by itself.
+  - There is no red: errors are never shown by colour alone.
+- **Session states.** A neutral "Checking your session" while `/auth/me` is first in flight; a retryable "Not available" when the session can't be checked. An outage never redirects to sign-in.

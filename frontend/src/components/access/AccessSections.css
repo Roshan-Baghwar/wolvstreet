@@ -56,3 +56,4 @@
   .ws-access-path > li:nth-child(n) { padding-left: 0; border-left: 0; }
   .ws-access-path > li:nth-child(n + 2) { border-top: 1px solid var(--ws-rule); }
 }
+.ws-access-note .ws-text-link { margin-top: 6px; color: var(--ws-ink); }

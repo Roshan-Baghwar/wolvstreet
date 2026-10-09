@@ -202,15 +202,16 @@ test('access sets out the boundary: public, participant, environments, internal,
   assert.match(page, /Access follows capability\. We do not expose systems before they are ready\./)
 })
 
-test('access makes the Academy the participant example and states that sign-in is not yet open', () => {
+test('access makes the Academy the participant example and states that registration is not yet open', () => {
   const html = render('/access')
   const path = html.match(/<ol class="ws-access-path" aria-label="Academy participation">([\s\S]*?)<\/ol>/)[1]
   assert.deepEqual([...path.matchAll(/<h3>([^<]+)<\/h3>[\s\S]*?<span class="ws-visually-hidden">Status: <\/span>([^<]+)<\/p>/g)].map(([, step, state]) => [step, state]), [
     ['Public Academy', 'Open'], ['Choose an event', 'Open'], ['Register', 'Not yet open'], ['Participate', 'Not yet open'],
   ])
   const page = text(html)
-  assert.match(page, /Participant sign-in not yet open/)
-  assert.match(page, /Participant sign-in is not yet open on this site, so event registration cannot be completed here today\./)
+  assert.match(page, /Event registration not yet open/)
+  assert.match(page, /Event registration cannot be completed here yet, and accounts are created only through it\./)
+  assert.match(html, /<a class="ws-text-link" href="\/auth\/sign-in"[^>]*><span>Sign in/, 'an existing identity can sign in')
   assert.match(page, /one WOLVSTREET identity/, 'identity is distinct from participation')
 })
 
@@ -233,7 +234,7 @@ test('access shows no authentication interface, funnel, claim or future layer', 
   const html = render('/access')
   const main = html.match(/<main[\s\S]*?<\/main>/)[0]
   assert.doesNotMatch(main, /<form|<input|<button|<textarea|<select|type="password"|autocomplete=/i, 'no form or credential field')
-  assert.doesNotMatch(main, /href="\/(login|signup|sign-in|register|portal|account|dashboard)/i, 'no auth or account destinations')
+  assert.deepEqual([...main.matchAll(/href="(\/[^"]*)"/g)].map(([, href]) => href).filter(href => /login|signup|sign-in|register|portal|account|dashboard|auth/i.test(href)), ['/auth/sign-in'], 'sign-in is the one auth destination; no signup')
   const page = text(main)
   assert.doesNotMatch(page, /sign ?up|log ?in|create (an |your )?account|join|get started|unlock|exclusive|world-class|password|verify|verification|forgot/i, 'no signup or login funnel')
   assert.doesNotMatch(page, /guarantee|financial freedom|income|returns|profit|testimonial|trusted by|%|₹|\$|\d{2,}\+/i, 'no marketing or outcome claims')
