@@ -21,6 +21,7 @@ the suite.
 import atexit
 import email
 import faulthandler
+import itertools
 import json
 import os
 import shutil
@@ -151,15 +152,34 @@ import uvicorn  # noqa: E402
 from app.main import app  # noqa: E402
 
 # --- Diagnostics (the suite's own harness; nothing here changes the API) -----------------
-# A request slower than SLOW_SECONDS is logged when it finishes; one still in
-# flight after STALL_SECONDS dumps every thread's stack once, so an
-# intermittent stall leaves evidence in the CI log (stderr: Playwright pipes
-# only a web server's stderr). Only the method and path
-# are logged: never a body, header, cookie or query string.
+# For the intermittent /auth/me stall seen once in CI (Issue #98). The root
+# cause is unconfirmed; these leave evidence if it recurs, they do not fix it.
+#
+# A request slower than SLOW_SECONDS is logged when it finishes, and one still
+# in flight after STALL_SECONDS dumps every thread's stack once. Healthy runs
+# print nothing. Output goes to stderr, which Playwright pipes (it discards a
+# web server's stdout).
+#
+# What is logged: the method and the path (`scope["path"]`, which never
+# includes the query string). Never a body, header, cookie, session token or
+# verification token (those are in bodies, cookies or the URL fragment, which
+# a browser never sends). faulthandler prints file, line and function names
+# only, never variable values. Writing a diagnostic can never replace a
+# request's own outcome, and a failing watchdog is reported, never fatal.
 SLOW_SECONDS = 2.0
 STALL_SECONDS = 8.0
+request_ids = itertools.count(1)  # unique per request; id(scope) can be reused
 in_flight: dict[int, tuple[str, str, float]] = {}
 in_flight_lock = threading.Lock()
+
+
+def diagnose(message: str, *, stacks: bool = False) -> None:
+    try:
+        print(f"[e2e-diag] {message}", file=sys.stderr, flush=True)
+        if stacks:
+            faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
+    except Exception:  # noqa: BLE001 (a diagnostic must never raise into the app)
+        pass
 
 
 class RequestTimer:
@@ -169,7 +189,7 @@ class RequestTimer:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.inner(scope, receive, send)
-        key, started = id(scope), time.monotonic()
+        key, started = next(request_ids), time.monotonic()
         with in_flight_lock:
             in_flight[key] = (scope["method"], scope["path"], started)
         try:
@@ -179,22 +199,26 @@ class RequestTimer:
                 in_flight.pop(key, None)
             elapsed = time.monotonic() - started
             if elapsed > SLOW_SECONDS:
-                print(f"[e2e-diag] slow request {scope['method']} {scope['path']} {elapsed:.1f}s", file=sys.stderr, flush=True)
+                diagnose(f"slow request {scope['method']} {scope['path']} {elapsed:.1f}s")
 
 
 def stall_watchdog():
     reported = set()
     while True:
         time.sleep(1)
-        now = time.monotonic()
-        with in_flight_lock:
-            stalled = [(key, method, path, now - started) for key, (method, path, started) in in_flight.items()
-                       if now - started > STALL_SECONDS and key not in reported]
-        for key, method, path, age in stalled:
-            reported.add(key)
-            print(f"[e2e-diag] request in flight {age:.1f}s: {method} {path}; "
-                  f"{len(in_flight)} in flight; {threading.active_count()} threads; stacks follow", file=sys.stderr, flush=True)
-            faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
+        try:
+            now = time.monotonic()
+            with in_flight_lock:
+                total = len(in_flight)
+                stalled = [(key, method, path, now - started) for key, (method, path, started) in in_flight.items()
+                           if now - started > STALL_SECONDS and key not in reported]
+                reported.intersection_update(in_flight)  # forget finished requests
+            for key, method, path, age in stalled:
+                reported.add(key)
+                diagnose(f"request in flight {age:.1f}s: {method} {path}; {total} in flight; "
+                         f"{threading.active_count()} threads; stacks follow", stacks=True)
+        except Exception as exc:  # noqa: BLE001 (keep watching; never take the harness down)
+            diagnose(f"watchdog error {type(exc).__name__}")
 
 
 threading.Thread(target=stall_watchdog, daemon=True).start()

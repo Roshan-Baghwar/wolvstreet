@@ -8,6 +8,10 @@ import { defineConfig, devices } from '@playwright/test'
 // WOLVS_E2E_PYTHON is the backend's Python (default: backend/.venv).
 const python = process.env.WOLVS_E2E_PYTHON
   ?? (process.platform === 'win32' ? '../backend/.venv/Scripts/python.exe' : '../backend/.venv/bin/python')
+// WOLVS_E2E_PROXY_DEBUG=1 turns on Vite's proxy debug log (DEBUG=vite:proxy),
+// one line per proxied /api request, for a diagnostic run only. It is off by
+// default, so normal runs stay quiet (Issue #98 /auth/me stall investigation).
+const proxyDebug = process.env.WOLVS_E2E_PROXY_DEBUG === '1' ? { DEBUG: 'vite:proxy' } : undefined
 
 export default defineConfig({
   testDir: 'e2e',
@@ -23,7 +27,6 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     { command: `"${python}" e2e/backend.py`, url: 'http://127.0.0.1:8000/api/v1/health', reuseExistingServer: false, timeout: 60_000 },
-    // DIAGNOSTIC (Issue #98 stall investigation, not for merge): Vite's proxy debug log on stderr.
-    { command: 'npm run dev', url: 'http://localhost:5174/', reuseExistingServer: !process.env.CI, timeout: 60_000, env: { DEBUG: 'vite:proxy' } },
+    { command: 'npm run dev', url: 'http://localhost:5174/', reuseExistingServer: !process.env.CI, timeout: 60_000, env: proxyDebug },
   ],
 })

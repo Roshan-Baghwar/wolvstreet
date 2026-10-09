@@ -131,4 +131,12 @@ npm run e2e
 
 Playwright starts the real API with `e2e/backend.py`, with a throwaway SQLite database seeded with the test identities in `e2e/identity.json` (`backend/.env` is not read). Alongside it run the backend's own security-email worker and local SMTP catcher provider, which deliver to a catcher in that process, readable at `127.0.0.1:8025`. Playwright also starts the Vite dev server, then runs the journeys in `e2e/` in Chromium with no retries. The backend's Python defaults to `backend/.venv`; set `WOLVS_E2E_PYTHON` to use another. CI runs it as **Frontend Browser Suite**, a trial job that is not yet required (promotion criterion in `.github/workflows/frontend-e2e.yml`).
 
+**Diagnostics.** `e2e/backend.py` logs any API request slower than 2 s. If a request is still in flight after 8 s, it dumps every thread's stack once. Only the method and path are logged, to stderr, and healthy runs print nothing. This was added after one unexplained CI stall of `/auth/me`; the cause is **unconfirmed**, and the diagnostics only leave evidence if it recurs. For a diagnostic run, also log every request Vite proxies:
+
+```powershell
+$env:WOLVS_E2E_PROXY_DEBUG = '1'; npm run e2e
+```
+
+On bash it is `WOLVS_E2E_PROXY_DEBUG=1 npm run e2e`. The variable is off by default.
+
 The suite proves the local, single-origin setup only. Production `www` → `app` navigation, deep links on the application host, the `__Host-` cookie over HTTPS, `/api` routing and real email delivery are deployment and release acceptance checks.
