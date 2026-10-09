@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { CURRENT, ENVIRONMENT_ACCESS, INTERNAL, PARTICIPANT, PUBLIC } from '../../content/access'
-import { TextLink } from '../actions/Actions'
+import { AppTextLink, TextLink } from '../actions/Actions'
 import { ledgerRow } from '../ledger/ledger'
 import { Facts } from '../page/PageIntro'
 import './AccessSections.css'
@@ -52,7 +52,10 @@ export function ParticipantSection() {
           </li>
         ))}
       </ol>
-      <p className="ws-access-note" data-reveal>{PARTICIPANT.note}</p>
+      <div className="ws-access-note" data-reveal>
+        <p>{PARTICIPANT.note}</p>
+        <AppTextLink to={PARTICIPANT.signIn.to}>{PARTICIPANT.signIn.label}</AppTextLink>
+      </div>
     </section>
   )
 }

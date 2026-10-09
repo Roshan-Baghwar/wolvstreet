@@ -69,8 +69,9 @@ export const EVENT_PAGE = {
   sessionsTitle: 'Sessions',
   aboutTitle: 'About this event',
   registrationTitle: 'Registration',
-  // Participant sign-in is not yet built (pages/Access.jsx); the action leads
-  // to Access, which states that, instead of to a speculative form.
-  accountNote: 'Registering uses your WOLVSTREET account, through Access. Participant sign-in is not yet open.',
+  // Event registration is not yet built (Issue #98 keeps this action until
+  // its destination exists); the action leads to Access, which states that,
+  // instead of to a speculative form.
+  accountNote: 'Registering uses your WOLVSTREET account, through Access. Event registration is not yet open.',
   otherEvents: 'See other Academy events',
 }

@@ -1,0 +1,26 @@
+import { TextLink } from '../../components/actions/Actions'
+import { Facts } from '../../components/page/PageIntro'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { useSession } from '../../session/useSession'
+import './Auth.css'
+
+// The minimal Layer 1 home (Issue #98 slice A): who is signed in, and that no
+// environment is open here yet. The account layer itself is a later design.
+// Shown only inside RequireSession; the details are the last /auth/me answer.
+export default function Account() {
+  useDocumentTitle('Your account')
+  const { user } = useSession()
+  return (
+    <section className="ws-section ws-auth" aria-labelledby="page-title">
+      <div className="ws-auth-head">
+        <p className="ws-info">WOLVSTREET identity</p>
+        <h1 id="page-title">Your account</h1>
+      </div>
+      <Facts items={[['Name', user.full_name], ['Email', user.email]]} />
+      <div className="ws-auth-aside">
+        <p>No environment is open to you here yet. Academy participation will appear here when event registration opens.</p>
+        <TextLink to="/academy">Browse the Academy</TextLink>
+      </div>
+    </section>
+  )
+}

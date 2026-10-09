@@ -1,11 +1,13 @@
 // Public Access page copy derived from the product architecture (§30, §48.1)
 // and the current implementation. It describes access as it is today:
-// browsing is open, participant sign-in is not yet open on this site.
+// browsing is open; an existing WOLVSTREET identity can sign in on the
+// application host; event registration, and so account creation, is not yet
+// open (Issue #98: no standalone signup, FQ-20).
 
 export const INTRO = {
   label: 'WOLVSTREET',
   title: 'Access',
-  status: 'Participant sign-in not yet open',
+  status: 'Event registration not yet open',
   line: 'Access to WOLVSTREET is contextual to the environment you are participating in.',
 }
 
@@ -32,7 +34,8 @@ export const PARTICIPANT = {
     ['Register', 'Register for an event, or for its waitlist when it is full, using a WOLVSTREET identity.', 'Not yet open'],
     ['Participate', 'With authenticated participant access, see your registrations, your attendance and the event’s resources.', 'Not yet open'],
   ],
-  note: 'Participant sign-in is not yet open on this site, so event registration cannot be completed here today. Registering on an event page leads to this page until it is.',
+  note: 'Event registration cannot be completed here yet, and accounts are created only through it. Registering on an event page leads to this page until it can. If you already have a WOLVSTREET identity, you can sign in.',
+  signIn: { to: '/auth/sign-in', label: 'Sign in' },
 }
 
 // [id, name, current access model, contextual entry]

@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { appUrl, isCrossOrigin } from '../../app/appUrl'
 import './actions.css'
 
 // The C3 button: a solid rectangle, ink on bone and ultramarine on ink.
@@ -13,4 +14,14 @@ export function TextLink({ to, arrow = true, className = '', children, ...rest }
       <span>{children}{arrow && <> <span aria-hidden="true">→</span></>}</span>
     </Link>
   )
+}
+
+// A text link into the application host: a router link on the same origin,
+// a plain link when the application is on its own host (appUrl).
+export function AppTextLink({ to, arrow = true, className = '', children, ...rest }) {
+  const label = <span>{children}{arrow && <> <span aria-hidden="true">→</span></>}</span>
+  const classes = `ws-text-link ${className}`.trim()
+  return isCrossOrigin()
+    ? <a href={appUrl(to)} className={classes} {...rest}>{label}</a>
+    : <Link to={to} className={classes} {...rest}>{label}</Link>
 }

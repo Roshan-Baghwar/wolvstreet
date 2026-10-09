@@ -144,7 +144,7 @@ test('registration is stated as a state, and the action goes to Access', async (
   assert.match(open, /<p class="ws-info ws-event-state"><span class="ws-visually-hidden">Registration: <\/span>Places available<\/p>/)
   assert.match(block(open), /<p class="ws-event-register-state">Places available<\/p><p class="ws-event-register-note">Registration is free\.<\/p>/)
   assert.match(block(open), /<a class="ws-button" aria-describedby="event-account-note" href="\/access"[^>]*><span>Register<span class="ws-visually-hidden"> for Risk Management Fundamentals<\/span><\/span><span aria-hidden="true">→<\/span><\/a>/)
-  assert.match(block(open), /id="event-account-note">Registering uses your WOLVSTREET account, through Access\. Participant sign-in is not yet open\./)
+  assert.match(block(open), /id="event-account-note">Registering uses your WOLVSTREET account, through Access\. Event registration is not yet open\./)
 
   assert.match(block(page({ capacity_state: 'waitlist' })), /Full — waitlist open[\s\S]*<span>Join waitlist<span/)
 

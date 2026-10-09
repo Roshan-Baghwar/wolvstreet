@@ -1,0 +1,13 @@
+.ws-app-header {
+  display: flex; align-items: center; gap: 24px; min-height: 64px; padding-inline: var(--ws-pad);
+  border-bottom: 1px solid var(--ws-rule);
+}
+.ws-app-header .ws-mark { margin-right: auto; }
+.ws-app-identity { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-app-signout { min-height: 44px; }
+.ws-app-notice { padding: 14px var(--ws-pad); border-bottom: 2px solid var(--ws-ink); font-size: 15px; }
+.ws-app-notice:focus { outline: none; }
+
+@media (max-width: 720px) {
+  .ws-app-identity { display: none; }
+}

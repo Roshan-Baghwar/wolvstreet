@@ -1,17 +1,28 @@
 import { Route, Routes } from 'react-router-dom'
 import { ENVIRONMENTS } from '../content/site'
+import AppLayout from '../layouts/AppLayout'
 import SiteLayout from '../layouts/SiteLayout'
 import About from '../pages/About'
 import Academy from '../pages/Academy'
 import AcademyEvent from '../pages/AcademyEvent'
 import Access from '../pages/Access'
+import Account from '../pages/app/Account'
+import SignIn from '../pages/app/SignIn'
 import EnvironmentPage from '../pages/EnvironmentPage'
 import Home from '../pages/Home'
 import NotFound from '../pages/NotFound'
+import RequireSession from '../session/RequireSession'
 
+// The public site (SiteLayout) and the application host's pages (AppLayout,
+// app.wolvstreet.com) are one build. Which host serves which paths is a
+// hosting rule, not something the app detects.
 export default function App() {
   return (
     <Routes>
+      <Route element={<AppLayout />}>
+        <Route path="/auth/sign-in" element={<SignIn />} />
+        <Route path="/account" element={<RequireSession><Account /></RequireSession>} />
+      </Route>
       <Route element={<SiteLayout />}>
         <Route index element={<Home />} />
         <Route path="/academy" element={<Academy />} />
