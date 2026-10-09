@@ -13,11 +13,12 @@ export const SIGN_IN_COPY = Object.freeze({
   notKept: 'You signed in, but this browser did not keep the session. Check that cookies are allowed for this site, then try again.',
 })
 
-// { message, fields, retryAfter, clearPassword }
+// { message, fields, retryAfter, clearPassword }, plus verificationRequired
+// when the page should offer the way to verify.
 export function describeSignInError(error) {
   const base = { fields: {}, retryAfter: null, clearPassword: false }
   if (error?.status === 401 && error.code === 'invalid_credentials') return { ...base, message: SIGN_IN_COPY.invalid, clearPassword: true }
-  if (error?.status === 403 && error.code === 'email_verification_required') return { ...base, message: SIGN_IN_COPY.verification, clearPassword: true }
+  if (error?.status === 403 && error.code === 'email_verification_required') return { ...base, message: SIGN_IN_COPY.verification, clearPassword: true, verificationRequired: true }
   if (error?.status === 429) return { ...base, message: SIGN_IN_COPY.throttled, retryAfter: error.retryAfter ?? null }
   if (error?.status === 422 && Object.keys(error.fields ?? {}).length) {
     return { ...base, message: 'Check the highlighted fields.', fields: { ...error.fields } }

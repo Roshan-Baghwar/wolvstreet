@@ -138,7 +138,8 @@ Layer 1 authentication tasks (canonical record:
 | 10 | Browser/backend authentication contract surface (Issue #94): `GET /auth/registration-terms` (fail-closed consent-version discovery), verification link `APP_ORIGIN/auth/verify#token=…`, stable `{code, message}` error codes with identical generic answers, request-validation errors without `input`/`ctx`, frontend API client reads `detail.code`; D-18 intent representation documented (Layer 1 §10); no migration | **IMPLEMENTED V2** | §7.2 |
 | 11 | Frontend Layer 1 lifecycle, slice A (Issue #98): session foundation on the application host: `AppLayout` and `appUrl()` (`VITE_APP_ORIGIN`), the four-state `/auth/me` session view (`resolving` / `authenticated` / `anonymous` / `unavailable`) with bounded focus revalidation, the protected-route boundary, `/auth/sign-in`, sign-out claimed only on its 204, the minimal Layer 1 home `/account`; API client exposes `retryAfter` and 422 `fields`; Playwright/Chromium browser suite against the real API (trial CI job, not yet required); no backend change | **IMPLEMENTED V2** | §7.2 |
 | 12 | Frontend Layer 1 lifecycle, slice C (Issue #98): the D-18 return-intent module (`frontend/src/intent/returnIntent.js`): one versioned `localStorage` record `{v: 1, kind, params, created_at}`, closed registry (`academy.event.register`, strict slug), deliberate-entry-only writes with the parameters stripped from the address bar, a fixed 60-minute lifetime, clearing on consumption, an invalid or expired read, cancellation and a proven sign-out; storage failures safe. `academy.event.register` has no destination yet, so sign-in leads to the Layer 1 home and keeps the intent; the public Register CTA is unchanged; **end-to-end resumption is deferred** to the participant destination | **IMPLEMENTED V2** (module; resumption deferred) | §7.2, Layer 1 §10 |
-| **Next** | **Frontend Layer 1 lifecycle**, slice B: registration with consent discovery (form gated on a valid intent; FQ-20 open), check-email/resend, verification with token + password; Issue #98 | **NOT STARTED** | §7.2, §10 |
+| 13 | Frontend Layer 1 lifecycle, slice B (Issue #98). `/auth/register`: the form is shown only with a valid `academy.event.register` intent, with a fallback otherwise (FQ-20 open); consent versions are discovered at runtime, fail closed, and are sent back exactly. `/auth/check-email`: ungated; user-triggered resend with a generic answer; the address is kept in page memory only. `/auth/verify#token=…`: the token is read from the fragment and removed at once; token and candidate password are required (D-53); no session is created. Errors map from stable codes, with `Retry-After` countdowns and no automatic retries. Browser journeys run through the backend's worker and local SMTP catcher provider. No backend change. Registration is unreachable from the public product; there is no production email vendor (D-22) and no participant destination | **IMPLEMENTED V2** (frontend; release dependencies remain) | §7.2, §10 |
+| **Next** | To be decided after review of the Issue #98 lifecycle. Open release dependencies: the transactional email vendor adapter; a participant destination plus the public CTA switch with end-to-end D-18 resumption; the Terms/Privacy pages (D-20); FQ-20; deployment acceptance (hosts, `__Host-` cookie over HTTPS, deep links, delivery) | — | §7.2 |
 | — | Transactional email vendor adapter | **DEFERRED** (vendor selection) | §7.2 |
 
 ---
@@ -582,8 +583,16 @@ sign-in to existing identities while stating that event registration, and so
 account creation, is not yet open (FQ-20 stays open). Slice C is implemented:
 the D-18 intent module, wired to deliberate entry, sign-in and sign-out; its
 one kind has no destination yet, so end-to-end resumption waits for the
-participant destination and the public CTA is unchanged. Registration and
-verification (slice B) are not yet in `frontend/src`.
+participant destination and the public CTA is unchanged. Slice B is
+implemented:
+- registration gated on a valid intent, with runtime consent discovery;
+- check-email, with resend only when the person asks;
+- verification with the token and the password, creating no session.
+
+Registration stays unreachable from the public product: no CTA emits an
+intent, and FQ-20 is open. There is no production email vendor, and the
+Terms/Privacy pages that D-20 requires before public registration do not
+exist yet.
 
 ---
 
@@ -702,8 +711,13 @@ change after product/architecture review, especially as the open decisions in
    the settled browser contract (Issue #94) in the Issue #98 slices:
    ~~A: sign-in, `/auth/me` state, sign-out, protected routes~~ — **done**.
    ~~C: the D-18 intent module~~ — **done** (end-to-end resumption deferred
-   to the participant destination). Remaining: B, registration with consent
-   discovery, check-email/resend and verification.
+   to the participant destination). ~~B: registration with consent
+   discovery, check-email/resend and verification~~ — **done** (frontend).
+   Release dependencies remain:
+   - the email vendor adapter;
+   - the participant destination, with end-to-end D-18 resumption;
+   - the Terms/Privacy pages;
+   - deployment acceptance.
 5. Password recovery (D-10), on the same security-email substrate.
 6. Lab domain model & persistence design (from the Lab spec, including the V2
    billing design; no legacy migration), then Lab implementation slices.

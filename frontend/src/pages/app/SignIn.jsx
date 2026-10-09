@@ -8,6 +8,7 @@ import { signedInDestination } from '../../session/destinations'
 import { SessionPending } from '../../session/RequireSession'
 import { ANONYMOUS, AUTHENTICATED, RESOLVING } from '../../session/sessionModel'
 import { useSession } from '../../session/useSession'
+import { rememberPendingEmail } from '../../session/pendingRegistration'
 import { describeSignInError, SIGN_IN_COPY } from '../../session/signInErrors'
 import './Auth.css'
 
@@ -80,6 +81,9 @@ export function SignInForm({ refresh, signedOut = false, submit = signIn }) {
         <div className="ws-form-error" ref={summary} tabIndex={-1}>
           <p><span className="ws-visually-hidden">Error: </span>{failure.message}</p>
           {wait > 0 && <p className="ws-info">Try again in {wait} s</p>}
+          {failure.verificationRequired && (
+            <TextLink to="/auth/check-email" onClick={() => rememberPendingEmail(email)}>Request a new verification link</TextLink>
+          )}
         </div>
       )}
       <form className="ws-form" onSubmit={onSubmit} aria-busy={pending}>

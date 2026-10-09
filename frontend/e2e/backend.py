@@ -5,6 +5,13 @@ throwaway database, seeds the ACTIVE identities e2e/identity.json describes
 (test values only) and serves the API on 127.0.0.1:8000, where the Vite dev
 server proxies /api with the browser's Host kept (vite.config.js).
 
+Verification email (slice B) goes the real way: the backend's own
+security-email worker, with the backend's local SMTP catcher provider
+(Issue #90 task B), delivers to a minimal SMTP catcher in this process on
+127.0.0.1:2525. The suite reads what arrived from MAILBOX_URL. This proves the
+local provider path only: there is no production email vendor (D-22), and
+nothing here says anything about real delivery.
+
 The database is SQLite in a temporary directory, built from the models as the
 backend's own HTTP tests build theirs (PostgreSQL behaviour is covered by the
 backend's PostgreSQL suites). The process runs from that directory, so
@@ -12,16 +19,23 @@ backend/.env is never read and no deployment setting or credential can reach
 the suite.
 """
 import atexit
+import email
 import json
 import os
 import shutil
+import socketserver
 import sys
 import tempfile
+import threading
+from email import policy
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 E2E = Path(__file__).resolve().parent
 BACKEND = E2E.parent.parent / "backend"
 IDENTITY = json.loads((E2E / "identity.json").read_text(encoding="utf-8"))
+SMTP_PORT = 2525
+MAILBOX_PORT = 8025  # GET / → every caught message, as JSON
 
 workdir = Path(tempfile.mkdtemp(prefix="wolvstreet-e2e-"))
 atexit.register(shutil.rmtree, workdir, ignore_errors=True)
@@ -29,22 +43,95 @@ database_url = f"sqlite:///{(workdir / 'e2e.sqlite').as_posix()}"
 os.environ.update({
     "ENVIRONMENT": "test",
     "DATABASE_URL": database_url,
-    "APP_ORIGIN": "http://localhost:5174",  # the Vite dev server (D-40)
+    "APP_ORIGIN": "http://localhost:5174",  # the Vite dev server (D-40); the verification link's origin
     "LOGIN_THROTTLE_SECRET": "e2e-only-login-throttle-key",
     "TRUSTED_HOSTS": "",
     "TRUSTED_PROXIES": "",
     "BREACHED_PASSWORD_CHECK": "disabled",
     "TERMS_OF_SERVICE_VERSION": "terms-e2e-1",
     "PRIVACY_POLICY_VERSION": "privacy-e2e-1",
+    "SECURITY_EMAIL_LOCAL_SMTP_ENABLED": "true",
+    "SECURITY_EMAIL_LOCAL_SMTP_HOST": "127.0.0.1",
+    "SECURITY_EMAIL_LOCAL_SMTP_PORT": str(SMTP_PORT),
+    "SECURITY_EMAIL_POLL_INTERVAL_SECONDS": "0.2",
 })
 os.chdir(workdir)
 sys.path.insert(0, str(BACKEND))
 
+
+# --- The SMTP catcher and its mailbox --------------------------------------------------
+
+caught: list[dict] = []
+caught_lock = threading.Lock()
+
+
+class SmtpCatcher(socketserver.StreamRequestHandler):
+    """Accepts every message: just enough SMTP for the backend's provider
+    (EHLO, MAIL, RCPT, DATA, QUIT)."""
+
+    def reply(self, line: str) -> None:
+        self.wfile.write(f"{line}\r\n".encode())
+
+    def handle(self) -> None:
+        self.reply("220 e2e-catcher")
+        while line := self.rfile.readline():
+            verb = line.decode(errors="replace").strip().split(" ", 1)[0].upper()
+            if verb in ("EHLO", "HELO"):
+                self.reply("250 e2e-catcher")
+            elif verb in ("MAIL", "RCPT", "RSET", "NOOP"):
+                self.reply("250 OK")
+            elif verb == "DATA":
+                self.reply("354 End data with <CR><LF>.<CR><LF>")
+                data = bytearray()
+                while (chunk := self.rfile.readline()) not in (b".\r\n", b""):
+                    data += chunk[1:] if chunk.startswith(b"..") else chunk
+                message = email.message_from_bytes(bytes(data), policy=policy.default)
+                with caught_lock:
+                    caught.append({"to": message["To"], "subject": message["Subject"],
+                                   "body": message.get_content()})
+                self.reply("250 OK queued")
+            elif verb == "QUIT":
+                self.reply("221 Bye")
+                return
+            else:
+                self.reply("502 Not implemented")
+
+
+class Mailbox(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:  # noqa: N802 (http.server's name)
+        with caught_lock:
+            body = json.dumps(caught).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args) -> None:  # quiet
+        pass
+
+
+class ThreadingTCPServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+smtp_server = ThreadingTCPServer(("127.0.0.1", SMTP_PORT), SmtpCatcher)
+threading.Thread(target=smtp_server.serve_forever, daemon=True).start()
+mailbox_server = ThreadingHTTPServer(("127.0.0.1", MAILBOX_PORT), Mailbox)
+threading.Thread(target=mailbox_server.serve_forever, daemon=True).start()
+
+
+# --- The database, the worker and the API -----------------------------------------------
+
 from sqlmodel import Session, SQLModel  # noqa: E402  (after the environment is fixed)
 
 import app.models  # noqa: E402,F401  (registers every table)
+from app.core.config import get_settings  # noqa: E402
 from app.core.deps import engine  # noqa: E402
 from app.services.identity import create_user  # noqa: E402
+from app.services.security_email_local_smtp import LocalSmtpProvider  # noqa: E402
+from app.services.security_email_worker import run_worker  # noqa: E402
 
 SQLModel.metadata.create_all(engine)
 with Session(engine) as session:
@@ -52,6 +139,10 @@ with Session(engine) as session:
         create_user(session, email=IDENTITY["email"].replace("{n}", str(n)), password=IDENTITY["password"],
                     full_name=IDENTITY["full_name"])
     session.commit()
+
+stop_worker = threading.Event()
+threading.Thread(target=run_worker, args=(engine, LocalSmtpProvider(get_settings()), stop_worker), daemon=True).start()
+atexit.register(stop_worker.set)
 
 import uvicorn  # noqa: E402
 

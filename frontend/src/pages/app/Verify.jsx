@@ -1,0 +1,114 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { verifyEmail } from '../../api/auth'
+import { ButtonLink, TextLink } from '../../components/actions/Actions'
+import { Field, FormMessage } from '../../components/forms/Form'
+import { useCountdown } from '../../hooks/useCountdown'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { describeVerificationError, verificationToken } from '../../session/lifecycleErrors'
+import './Auth.css'
+
+// /auth/verify#token=… (Layer 1 §6.2, D-53; Issue #98 slice B). The token is
+// read once from the fragment, held in this page's memory and removed from
+// the address bar at once, so it is not left in history, a reload or a
+// shared address; it is never stored, logged or sent anywhere but
+// POST /auth/verify-email. Activation needs it **and** the password chosen at
+// registration. Verifying creates no session (D-18): the person then signs
+// in. The page is not gated by a session or an intent, and changes neither.
+export default function Verify() {
+  useDocumentTitle('Verify your email address')
+  const { hash, pathname, search } = useLocation()
+  const navigate = useNavigate()
+  const [token] = useState(() => verificationToken(hash))
+
+  useEffect(() => {
+    if (hash) navigate({ pathname, search, hash: '' }, { replace: true })
+  }, [hash, pathname, search, navigate])
+
+  return <VerifyForm token={token} />
+}
+
+export function VerifyForm({ token: linkToken, submit = verifyEmail }) {
+  const id = useId()
+  const [token, setToken] = useState(linkToken)
+  const [verified, setVerified] = useState(false)
+  const password = useRef(null)
+  const message = useRef(null)
+  const heading = useRef(null)
+  const [pending, setPending] = useState(false)
+  const [failure, setFailure] = useState(null)
+  const [attempt, setAttempt] = useState(0)
+  const wait = useCountdown(failure?.retryAfter ?? null, attempt)
+
+  useEffect(() => { if (failure) message.current?.focus() }, [failure, attempt])
+  useEffect(() => { if (verified) heading.current?.focus() }, [verified])
+
+  const onSubmit = async event => {
+    event.preventDefault()
+    if (!token || pending || wait > 0) return
+    setPending(true)
+    setFailure(null)
+    try {
+      await submit({ token, password: password.current.value })
+    } catch (error) {
+      const described = describeVerificationError(error)
+      if (described.clearPassword && password.current) password.current.value = ''
+      setFailure(described)
+      setAttempt(value => value + 1)
+      setPending(false)
+      return
+    }
+    setToken(null) // used: nothing keeps it
+    setPending(false)
+    setVerified(true)
+  }
+
+  if (verified) {
+    return (
+      <section className="ws-section ws-auth" aria-labelledby="page-title">
+        <div className="ws-auth-head">
+          <p className="ws-info">WOLVSTREET identity</p>
+          <h1 id="page-title" ref={heading} tabIndex={-1}>Email address verified</h1>
+        </div>
+        <p className="ws-auth-line" role="status">Your email address is verified. Sign in to continue.</p>
+        <ButtonLink to="/auth/sign-in">Sign in</ButtonLink>
+      </section>
+    )
+  }
+
+  if (!token) {
+    return (
+      <section className="ws-section ws-auth" aria-labelledby="page-title">
+        <div className="ws-auth-head">
+          <p className="ws-info">WOLVSTREET identity</p>
+          <h1 id="page-title">Verification link not available</h1>
+        </div>
+        <p className="ws-auth-line">This page has no verification link to use. Open the link again from its email. Once the page has read a link, it removes it from the address bar, so reloading the page cannot use it again.</p>
+        <div className="ws-auth-aside">
+          <TextLink to="/auth/check-email">Request a new verification link</TextLink>
+          <TextLink to="/auth/sign-in">Sign in</TextLink>
+        </div>
+      </section>
+    )
+  }
+
+  return (
+    <section className="ws-section ws-auth" aria-labelledby="page-title">
+      <div className="ws-auth-head">
+        <p className="ws-info">WOLVSTREET identity</p>
+        <h1 id="page-title">Verify your email address</h1>
+      </div>
+      <p className="ws-auth-line">Enter the password you chose when you registered. It confirms that this registration is yours.</p>
+      <FormMessage failure={failure} wait={wait} messageRef={message} />
+      <form className="ws-form" onSubmit={onSubmit} aria-busy={pending}>
+        <Field id={`${id}-password`} label="Password" name="password" type="password" autoComplete="current-password" required maxLength={1024}
+          inputRef={password} />
+        <button type="submit" className="ws-button" disabled={pending || wait > 0}>{pending ? 'Verifying' : 'Verify email address'}</button>
+      </form>
+      <div className="ws-auth-aside">
+        <p>Link expired or no longer working?</p>
+        <TextLink to="/auth/check-email">Request a new verification link</TextLink>
+      </div>
+    </section>
+  )
+}

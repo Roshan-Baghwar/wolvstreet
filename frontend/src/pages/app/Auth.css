@@ -23,3 +23,19 @@
 .ws-form-error { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 2px solid var(--ws-ink); font-size: 16px; line-height: 1.45; }
 .ws-form-error:focus-visible { outline: 2px solid var(--ws-focus); outline-offset: 3px; }
 .ws-facts + .ws-auth-aside { padding-top: 0; border-top: 0; }
+
+/* Registration and verification (Issue #98 slice B). */
+.ws-field-hint { font-size: 14px; line-height: 1.4; color: var(--ws-ink-2); }
+.ws-field input:disabled { border-color: var(--ws-rule); color: var(--ws-muted); cursor: not-allowed; }
+.ws-consents { display: flex; flex-direction: column; gap: 14px; width: 100%; margin: 0; padding: 16px 0 0; border: 0; border-top: 1px solid var(--ws-rule); }
+.ws-consents legend { padding: 0; margin-bottom: 4px; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-stretch: var(--ws-width-action); }
+.ws-consent { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; align-items: start; font-size: 16px; line-height: 1.45; }
+.ws-consent input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--ws-ink); }
+.ws-consent input[aria-invalid='true'] { outline: 2px solid var(--ws-blue); outline-offset: 2px; }
+.ws-version { font-variant-numeric: tabular-nums; font-weight: 700; }
+.ws-intent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding: 14px 16px; border-left: 2px solid var(--ws-blue); background: var(--ws-bone); outline: 1px solid var(--ws-rule); }
+.ws-intent .ws-info { flex-basis: 100%; }
+.ws-intent-title { flex: 1; font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.ws-auth-part h2 { font-size: 20px; font-weight: 800; font-stretch: var(--ws-width-heading); letter-spacing: -.01em; }
+.ws-auth-part { display: flex; flex-direction: column; gap: 8px; padding-top: 20px; border-top: 1px solid var(--ws-rule); }
+.ws-auth-head h1:focus { outline: none; }
