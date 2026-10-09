@@ -198,13 +198,42 @@ test('the verification token has one owner, and success drops it', async () => {
   const { initialVerification, verificationReducer } = await import('../src/session/verificationLink.js')
   const token = 'WGrE-qI4apPz0Y2m0S0n88D37EJv1uchYDQF0pfvUqc'
   const opened = initialVerification(`#token=${token}`)
-  assert.deepEqual(opened, { token, verified: false })
-  assert.deepEqual(initialVerification('?token=abc'), { token: null, verified: false }, 'the fragment only')
+  assert.deepEqual(opened, { token, verified: false, link: 0 })
+  assert.deepEqual(initialVerification('?token=abc'), { token: null, verified: false, link: 0 }, 'the fragment only')
   const after = verificationReducer(opened, { type: 'verified' })
-  assert.deepEqual(after, { token: null, verified: true }, 'success clears the only copy')
+  assert.deepEqual(after, { token: null, verified: true, link: 0 }, 'success clears the only copy')
   assert.equal(JSON.stringify(after).includes(token), false)
   assert.equal(verificationReducer(opened, { type: 'unknown' }), opened)
+})
 
+test('F1: a link opened on a page already showing replaces its state, never dropped or merged', async () => {
+  const { initialVerification, verificationReducer } = await import('../src/session/verificationLink.js')
+  const first = 'WGrE-qI4apPz0Y2m0S0n88D37EJv1uchYDQF0pfvUqc'
+  const second = 'ooreRbUolDUSIwgruhiiSo8K8hgt6a7LHSdPTPj--g0'
+  // From "link not available" (a reload, a direct visit) to a valid link.
+  const unavailable = initialVerification('')
+  assert.deepEqual(verificationReducer(unavailable, { type: 'opened', hash: `#token=${first}` }), { token: first, verified: false, link: 1 })
+  // From "verified" to a different link: the success does not carry over.
+  const verified = verificationReducer(initialVerification(`#token=${first}`), { type: 'verified' })
+  const next = verificationReducer(verified, { type: 'opened', hash: `#token=${second}` })
+  assert.deepEqual(next, { token: second, verified: false, link: 1 })
+  // The same link again still starts a new link, so the form starts afresh.
+  assert.equal(verificationReducer(next, { type: 'opened', hash: `#token=${second}` }).link, 2)
+  // A malformed or absent token replaces the old one with none.
+  for (const hash of ['#token=has space', '#other=1', '#']) {
+    assert.deepEqual(verificationReducer(next, { type: 'opened', hash }), { token: null, verified: false, link: 2 }, hash)
+  }
+
+  // The route dispatches it for each new location carrying a fragment, then
+  // strips the fragment; the form is keyed on the link.
+  const source = (await (await import('node:fs/promises')).readFile(new URL('../src/pages/app/Verify.jsx', import.meta.url), 'utf8'))
+    .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+  const route = source.slice(source.indexOf('export default function Verify'), source.indexOf('export function VerifyForm'))
+  assert.match(route, /if \(location !== handled\.current\) \{\s*handled\.current = location\s*if \(hash\) dispatch\(\{ type: 'opened', hash \}\)/)
+  assert.match(route, /<VerifyForm key=\{state\.link\}/)
+})
+
+test('the verification form keeps no copy of the token; the route owns it', async () => {
   // The form holds no copy: no token state, only the prop and a success callback.
   const source = (await (await import('node:fs/promises')).readFile(new URL('../src/pages/app/Verify.jsx', import.meta.url), 'utf8'))
     .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')

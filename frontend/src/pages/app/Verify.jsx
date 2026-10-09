@@ -17,18 +17,30 @@ import './Auth.css'
 // registration. Verifying creates no session (D-18): the person then signs
 // in. The page is not gated by a session or an intent, and changes neither.
 // This route is the token's only owner (session/verificationLink.js): the
-// form receives it and reports success, which drops it.
+// form receives it and reports success, which drops it. A link opened while
+// the page is showing (a fragment-only navigation: a new location, but the
+// same document) replaces the state before its fragment is removed, and the
+// form starts afresh for it (`key`). Locations are compared as objects:
+// location keys cannot tell these navigations apart, because a browser
+// fragment navigation carries no history state and so the same "default" key
+// as the first load.
 export default function Verify() {
   useDocumentTitle('Verify your email address')
-  const { hash, pathname, search } = useLocation()
+  const location = useLocation()
+  const { hash, pathname, search } = location
   const navigate = useNavigate()
   const [state, dispatch] = useReducer(verificationReducer, hash, initialVerification)
+  const handled = useRef(location) // the location the state was last built from
 
   useEffect(() => {
+    if (location !== handled.current) {
+      handled.current = location
+      if (hash) dispatch({ type: 'opened', hash })
+    }
     if (hash) navigate({ pathname, search, hash: '' }, { replace: true })
-  }, [hash, pathname, search, navigate])
+  }, [location, hash, pathname, search, navigate])
 
-  return <VerifyForm token={state.token} verified={state.verified} onVerified={() => dispatch({ type: 'verified' })} />
+  return <VerifyForm key={state.link} token={state.token} verified={state.verified} onVerified={() => dispatch({ type: 'verified' })} />
 }
 
 // Holds no copy of the token: it uses the one it is given, and on success
