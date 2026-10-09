@@ -708,7 +708,8 @@ def test_failed_logins_are_indistinguishable_in_response():
         client = app_client()
         responses = [login(client, email, password) for email, password in
                      (("nobody@example.com", WRONG), ("argon@example.com", WRONG), ("bcrypt@example.com", GOOD))]
-        assert {(r.status_code, r.text) for r in responses} == {(401, '{"detail":"Incorrect email or password"}')}
+        assert {(r.status_code, r.text) for r in responses} == {
+            (401, '{"detail":{"code":"invalid_credentials","message":"Incorrect email or password."}}')}
         assert stored_hash("bcrypt@example.com") == BCRYPT_HASHES_OF_GOOD[1]
     finally:
         app.dependency_overrides.clear()

@@ -80,7 +80,7 @@ def test_a_pending_intent_is_sent_once_with_a_token_generated_at_send_time():
     assert message.recipient == email == identity(engine, email).email  # resolved from the identity at send time
     token = token_in(message)
     assert message.action_url == verification_link(token)
-    assert message.action_url.startswith(f"{get_settings().APP_ORIGIN}/verify-email#token=")  # fragment (D-07)
+    assert message.action_url.startswith(f"{get_settings().APP_ORIGIN}/auth/verify#token=")  # fragment (D-07)
     [row] = tokens_of(engine, queued.id)
     assert row.token_hash == digest(token) and token not in row.token_hash
     assert row.user_id == user_id and row.consumed_at is None

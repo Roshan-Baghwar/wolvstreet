@@ -33,6 +33,15 @@
 >   applies only as restated here, and only where C3 adopts it.
 > - Descriptions of the site "as current" in §2 describe the pre-C3 legacy site
 >   at `19c5edc`. That site has been removed.
+> - **Authentication follows the v2 contract, never v1** (corrected
+>   2026-10-09, Issue #94). Where this document described the retired v1
+>   authentication (bearer JWT, `localStorage`, a single 401 for unverified
+>   accounts, token-only verification, `returnDestination`, deferred
+>   resend), the passage is marked superseded. The current contract is the
+>   [Layer 1 architecture](../WOLVSTREET_Layer1_Authentication_Identity_Architecture.md)
+>   (§3.2 hosts, §6.2 verification and reset links, §10 return intent) and
+>   [identity-and-authentication.md](../identity-and-authentication.md)
+>   (endpoints, consent discovery, error codes).
 
 **Status:** Design / UX specification and research document, document version 1 (29 September 2026; status clarified 2026-09-30). It informs C3 implementation where explicitly adopted. It is **not** a frontend architecture, not an implementation plan and not a product specification.
 **Derives from:** [WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md](../WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md) (product source of truth, especially §2, §30, §38–§41, §48–§50, §53), [WOLVS_Academy_Product_Specification.md](../WOLVS_Academy_Product_Specification.md), [WOLVS_Lab_Product_Specification.md](../WOLVS_Lab_Product_Specification.md), [identity-and-authentication.md](../identity-and-authentication.md), [identity-product-participant-boundary.md](../identity-product-participant-boundary.md), [authorization-boundaries.md](../authorization-boundaries.md)
@@ -103,11 +112,11 @@ Identifiers are stable: design principles `DP-nn`, decisions `DD-nn`, open quest
 - No register, verify-email, password-reset, Academy event, My Academy or Portal pages exist. Unknown URLs redirect to `/login`.
 - Public copy for Academy, Lab, Home and FAQ still carries legacy positioning (paid three-month Academy, "funded trader preparation" Lab) that contradicts v2 (Engineering State §6.4; Lab spec §32 C2).
 
-**Current state of the backend relevant to UX** `[confirmed]`:
+**State of the backend at `19c5edc` — historical, superseded by v2.** The three items below described the retired v1 authentication (bearer JWT, a token-only 24-hour verification link, a single 401 for unverified accounts) and are kept only as the record this document was written against. **They are not the v2 contract**; never implement them. The current browser contract is the [Layer 1 architecture](../WOLVSTREET_Layer1_Authentication_Identity_Architecture.md) §6.2, §7.6 and §10 and [identity-and-authentication.md](../identity-and-authentication.md), settled in Issue #94:
 
-- `POST /auth/register` (202, identical response for existing addresses — no account enumeration), `POST /auth/verify-email` (single-use token, 24 h), `POST /auth/login` → bearer JWT (HS256, `sub` + `exp`, default 12 h), `GET /auth/me` → identity and roles only.
-- Login returns the **same** 401 for unknown, wrong-password, disabled and unverified accounts.
-- **Deferred:** email delivery (tokens are currently discarded), resend verification, rate limiting / abuse protection, password reset, MFA, OAuth/social login. Academy self-service is **not production-ready** until these land (Engineering State §4.4).
+- ~~`POST /auth/register` (202 …), `POST /auth/verify-email` (single-use token, 24 h), `POST /auth/login` → bearer JWT, `GET /auth/me`.~~ **v2:** a server-managed session in the host-only HttpOnly cookie `__Host-wolvstreet_session`, on `app.wolvstreet.com` only; no JWT, no bearer token, nothing authentication-related in `localStorage` or `sessionStorage`. Registration answers the same 202 for every address; verification needs the link's token **and** the password chosen at registration (D-53), creates no session and is followed by a normal sign-in (D-18).
+- ~~Login returns the same 401 for unknown, wrong-password, disabled and unverified accounts.~~ **v2:** one `401 invalid_credentials` for unknown, wrong-password, suspended and deactivated; a **correct** password on a not-yet-verified account returns `403 email_verification_required` (D-45).
+- ~~Deferred: email delivery, resend verification, rate limiting / abuse protection, password reset …~~ **v2:** resend verification and abuse protection (throttling with `Retry-After`) exist; security email is delivered asynchronously, but no production email vendor is selected yet; **password reset does not exist yet**, so copy must not promise it.
 - Academy public API (`/academy/events…`) and participant API (`/academy/me/…`: register, cancel, my registrations, attendance, registrant resources, join details). The first registration creates the `AcademyParticipant`.
 - **No endpoint returns a user's product relationships.** The identity layer is test-guarded against importing product modules. No Lab, Floor or Mind backend routes exist yet.
 
@@ -138,7 +147,7 @@ The v0.1 draft is **retired** and archived. It is not a technical reference and 
 |---|---|
 | Visual identity, vertical accent hues, vertical motifs, card tilt | Retired (superseded here, then by C3) |
 | Information architecture and navigation | Replaced by §9–§10 of this document |
-| Authenticated areas as sub-trees of verticals | Replaced by §15–§16 (domain/path question open, FQ-01) |
+| Authenticated areas as sub-trees of verticals | Replaced by §15–§16 (domain/path resolved: `app.wolvstreet.com`, FQ-01) |
 | Design north star "make the underlying architecture visible"; ecosystem-visualisation idea | Restated in §8.9 and §22 as design direction |
 | Anti-hype rules | Restated and reinforced in §6 |
 | Motion hierarchy principles | Restated in §18 as principles; technique is C3's |
@@ -643,7 +652,7 @@ With no global `Sign Up | Log In`, returning users must still reach their enviro
 
 1. **Authentication happens inside the intent.** The user sees the thing they were doing (event title, date; "Lab application") throughout, as a persistent context strip.
 2. **The account is WOLVSTREET's.** Copy says "your WOLVSTREET account", never "your Academy account" `[confirmed, identity-and-authentication.md]`.
-3. **No account enumeration by design.** The backend deliberately returns identical responses for existing and new addresses and a single 401 for all failed sign-ins `[confirmed]`. The UX must **not** use an "enter email first, then we'll tell you whether you have an account" pattern. The bridge offers two explicit, equal choices: **Sign in** / **Create a WOLVSTREET account**.
+3. **No account enumeration by design.** The backend deliberately returns identical responses for existing and new addresses and a single `401 invalid_credentials` for every failed sign-in `[confirmed]`; the one distinct answer, `403 email_verification_required`, needs the correct password (D-45). The UX must **not** use an "enter email first, then we'll tell you whether you have an account" pattern. The bridge offers two explicit, equal choices: **Sign in** / **Create a WOLVSTREET account**.
 4. **Return to the intent, then confirm.** After authentication (and verification), the user returns to the originating context with the action ready to confirm — the system does not silently complete an action the user has not seen the final state of (capacity may have changed; an acknowledgement may be required, Academy OQ-4).
 5. **Every dead end has a way back.** Every error state names what happened and offers the next step.
 6. **Password managers and paste always work**; no cognitive tests (WCAG 2.2 SC 3.3.8) `[decision]`.
@@ -671,10 +680,11 @@ Product context (e.g. Event detail)
 
 `[decision + open]`
 
-- The originating intent is represented as a **safe, same-origin return destination** (e.g. the event detail path plus an "intent: register" marker), validated against an allowlist of product paths — extending the principle already used by `returnDestination` for `/admin` `[confirmed pattern]`.
+- *(Superseded by v2.)* ~~The originating intent is represented as a safe, same-origin return destination … extending `returnDestination`.~~ `returnDestination` belonged to the retired v1 admin frontend. **v2:** the intent is a typed `{kind, params}` record from a closed registry, never a URL or path; it crosses from `www` to `app.wolvstreet.com` as an intent-bearing entry link; the browser holds at most one, for 60 minutes; the destination re-checks access and asks for confirmation (Layer 1 architecture §10, Issue #94).
 - **Email verification breaks device continuity.** The verification link may open on another device or inside a mail app's in-app browser, where any browser-stored intent is lost. Therefore:
   - The verify page must succeed **gracefully without intent**: "Your email is verified. Sign in to continue." → after sign-in, land in the account layer, which surfaces "You were registering for *Risk Management Weekend*" only if the intent is known, otherwise shows useful next routes.
-  - `[open, FQ-21]` Carrying the intent through the verification link (a server-issued, safe continuation parameter) or signing the user in on verification would remove a step. Both are **identity-domain decisions** with security implications and are not assumed here.
+  - `[resolved, FQ-21]` Neither: the verification link carries only its token (`app.wolvstreet.com/auth/verify#token=…`) and verification never signs the user in (D-18, Issue #94). In the same browser, the stored intent survives the verification tab and is used after sign-in; on another device the user lands on the Layer 1 home.
+  - The verify page asks for the password chosen at registration (D-53) — the link alone does not verify. Every failure is one answer (expired, used, replaced by a newer registration, wrong password, already verified), so its copy covers all of them: try the password again, request a new link, or sign in if already verified.
 - Intent is never carried in a way that exposes personal data in URLs `[confirmed privacy principle]`.
 
 ### 13.4 Flows
@@ -705,12 +715,12 @@ Each flow lists: entry point · CTA · auth requirement · account creation · v
 | CTA | **Register** (primary). State-aware: "Join waitlist" when full with waitlist; disabled with reason when closed/cancelled/completed `[confirmed states, Academy §7.3, §9.4]` |
 | Auth requirement | Yes — registration requires a verified WOLVSTREET identity; no guest registration `[confirmed, Academy OQ-1]` |
 | Account creation | Bridge → **Create a WOLVSTREET account**: full name, email, password (policy shown up front: 12+ characters; show/hide toggle; password-manager friendly) |
-| Verification | "Check your email" screen *with the context strip*: "After verifying, sign in and we'll bring you back to *Risk Management Weekend*." Includes: which address was used, what to do if it doesn't arrive (resend — **deferred backend**), and a way to correct a mistyped address (start again) |
+| Verification | "Check your email" screen *with the context strip*: "After verifying, sign in and we'll bring you back to *Risk Management Weekend*." Includes: which address was used, what to do if it doesn't arrive (resend — available, rate-limited), and a way to correct a mistyped address (start again) |
 | Relationship creation | Only when the user confirms registration: the first registration creates the Academy participant `[confirmed, BR-4]` — the UI never says "Academy account created" |
 | Destination | Back to the event → **Confirm registration** step (event summary, sessions in the user's timezone with the event timezone shown, delivery mode, what happens next, acknowledgement if OQ-4 requires one) → Result |
 | Result states | **Confirmed** ("You're registered. It's in My Academy.") · **Waitlisted** ("You're on the waitlist. Staff confirm places in order; we'll show changes in My Academy.") · **Refused** (full without waitlist / closed / cancelled — plain reason, links to other events) |
-| Error states | Verification link expired/invalid ("This link has expired. Create your account again or sign in if you verified already"); event changed while verifying (capacity, cancellation — show current truth); sign-in fails after verification (generic message + "Forgot password" when available) |
-| Recovery | Resend verification and password reset are **deferred backend capabilities** `[confirmed]`; until they exist, copy must not promise them. **Self-service launch is blocked on them** `[confirmed, Engineering State §4.4]` |
+| Error states | Verification failed — one answer for an expired, used or replaced link and a wrong password ("This link may have expired or been replaced, or the password didn't match. Try again, request a new link, or sign in if you've already verified"); event changed while verifying (capacity, cancellation — show current truth); sign-in fails after verification (generic message + "Forgot password" when available) |
+| Recovery | Resend verification exists (rate-limited; honour `Retry-After`). Password reset does **not** exist yet; copy must not promise it. **Self-service launch is blocked** on a production email vendor and the legal pages `[confirmed, Engineering State §4.4]` |
 | Return to intent | Same device/browser: return to confirm step. Other device: account layer with the event surfaced if known, else "Continue browsing events" (§13.3) |
 
 #### C. Existing user registering for an Academy event
@@ -721,7 +731,7 @@ Each flow lists: entry point · CTA · auth requirement · account creation · v
 | CTA | Register |
 | Auth | If signed in: straight to Confirm registration. If not: bridge → **Sign in** |
 | Account creation | None |
-| Verification | Only if never verified — the backend returns the same 401 as a wrong password, so the sign-in error copy must mention: "If you recently created your account, verify your email first." `[decision]` |
+| Verification | Only if never verified — with the correct password the backend returns `403 email_verification_required` (D-45), so sign-in shows "Verify your email first" with resend; a wrong password is the generic `401 invalid_credentials` `[confirmed, v2]` |
 | Relationship | Participant created on first registration; subsequent registrations reuse it |
 | Destination | Confirm registration → Result |
 | Error states | Already registered: idempotent — show "You're already registered" with a link to the event in My Academy `[confirmed, Academy §9.6]`; previously cancelled: "Register again" re-activates `[confirmed]`; Academy participant `SUSPENDED`: "Your Academy participation is currently restricted. Contact us." (no detail disclosure) |
@@ -770,7 +780,7 @@ Each flow lists: entry point · CTA · auth requirement · account creation · v
 - **Sign out** lives in the account control panel; after sign-out the user stays on the current public page, or goes to the public page of the environment they were in `[decision]`.
 - **Session expiry** re-authenticates in place, preserving context (§13.4 D).
 - **Account (identity) settings** — name, email, password, sessions — are WOLVSTREET-level, shown once, never duplicated inside products. Products display identity fields read-only `[confirmed, Academy §16, Lab §22.2]`. Most of these capabilities are deferred in the backend; the design reserves the place without promising features.
-- **Disabled account** — indistinguishable at sign-in by design (single 401) `[confirmed]`; copy offers "Contact us if you think this is wrong."
+- **Disabled account** — indistinguishable at sign-in by design (the single `401 invalid_credentials`) `[confirmed]`; copy offers "Contact us if you think this is wrong."
 
 ---
 
@@ -872,7 +882,7 @@ Every primary CTA is a verb for the actual next step. None says "Get started", "
 
 - **The account layer is thin.** It answers only: *who am I (account)*, *which environments do I have and in what state*, and *where should I go next*. It is not an aggregated dashboard, has no widgets, no feed, no cross-product metrics, no "overall progress".
 - **Environments own their experience.** My Academy (Academy §16) and the Lab dashboard (Lab §22) are designed by their products' needs, inside the shared visual language and environment chrome.
-- **This is the conceptual "Portal"** (v2 §48.1): the account layer + the environments behind the bridge. The term is architectural; the user-facing label is not "Portal" (§12.2). Its URL/domain stays **open** (FQ-01). No generic `/portal` route is proposed here `[confirmed constraint]`.
+- **This is the conceptual "Portal"** (v2 §48.1): the account layer + the environments behind the bridge. The term is architectural; the user-facing label is not "Portal" (§12.2). Its host is `app.wolvstreet.com` (FQ-01, resolved); its paths stay open. No generic `/portal` route is proposed here `[confirmed constraint]`.
 
 ### 15.2 What belongs where
 
@@ -953,7 +963,7 @@ The design above works with any of them; (c) is the minimal starting point.
 
 ### 16.4 Domain / path
 
-`[open, FQ-01]` Same origin (e.g. environments under paths) vs. a separate host (e.g. an app subdomain). Research shows institutions usually use a separate host `[research, §7.6]`. Considerations for the decision (not decided here): intent return and session handling are simpler on one origin; a separate host gives stronger isolation, a clearer boundary and independent deployment; SEO requires environments to be `noindex` either way. The current frontend stores the bearer token in `localStorage` `[confirmed]` — the session mechanism's security posture (e.g. cookie-based sessions) is an identity/security decision that should be made together with FQ-01.
+`[resolved, FQ-01]` A separate host: the public site is `www.wolvstreet.com` and every authenticated environment, the auth pages and `/admin` are on `app.wolvstreet.com`, each calling the same-origin `/api/v1` (Layer 1 D-02, D-14, D-40). The session is a server-managed HttpOnly `__Host-` cookie on `app` only; `www` never holds or reads authentication state, and navigation between the hosts is free (D-46). The v1 bearer token in `localStorage` is retired. Environments are `noindex`.
 
 ---
 
@@ -1149,7 +1159,7 @@ No statistics section until real, material operating facts exist (§7.6 finding 
 
 | ID | Question | Why it matters | Owner / next step |
 |---|---|---|---|
-| **FQ-01** | Portal / environment location: same origin (paths) vs. separate host | Session handling, intent return, isolation, deployment | Architecture + security; with session-mechanism review (v2 §48.1 [open]) |
+| ~~FQ-01~~ | *(Resolved: separate `app.wolvstreet.com` host with a cookie session, Layer 1 D-02, D-14, D-40; §16.4.)* | — | — |
 | FQ-10 | *(Closed by C3: Archivo is the single typeface.)* Monospace family | — | — |
 | FQ-11 | *(Closed by C3: Archivo only; any editorial serif would be a new C3 design decision.)* Heading font rendering; editorial serif | — | — |
 | FQ-12 | *(Closed by C3: no product colours or tints.)* Product identifier tints | — | — |
@@ -1161,7 +1171,7 @@ No statistics section until real, material operating facts exist (§7.6 finding 
 | FQ-18 | Signed-in account layer label ("Account", "My WOLVSTREET", name only) | Clarity for multi-environment users | Usability test |
 | FQ-19 | "Access" vs. "Sign in" as the header label | Returning-user speed | Usability test (5–8 returning-user tasks) |
 | FQ-20 | Should standalone account creation (no intent) ever exist? | DP-02 vs. user demand | Revisit with evidence |
-| FQ-21 | Carrying intent through email verification, or signing in on verification | Removes a step; security-sensitive | Identity-domain decision |
+| ~~FQ-21~~ | *(Resolved: neither; the link carries only its token and verification never signs in, D-18, Issue #94; §13.3.)* | — | — |
 | FQ-22 | Multi-environment default destination: account layer vs. last-used environment | Speed vs. orientation | Usability test |
 | FQ-23 | Mind relationship visibility in the account layer and switcher | Discretion / sensitivity | Product + Mind operating model (v2 §37) |
 | FQ-24 | How the account layer learns a user's environments (per-domain calls / composition outside identity / list-all) | Must not become `ProductMembership` | Technical architecture task |
@@ -1169,7 +1179,7 @@ No statistics section until real, material operating facts exist (§7.6 finding 
 | FQ-26 | Whether FAQ remains a standalone page or is distributed into product pages | IA simplicity | Content review |
 | FQ-27 | Careers label ("Careers" vs. "Join the team") and its relation to Desk | Avoid implying Academy → Desk progression | Content review |
 
-Inherited and still open (not answered here): Academy OQ-4 (registration acknowledgement), OQ-5 (notifications); Lab LOQ-1 (billing), LOQ-8 (admission), LOQ-28 (public copy); identity deferrals (email delivery, resend, password reset, abuse protection); v0.1 Q-01 (rendering), Q-02 (hosting), Q-16 (reference device), Q-19 (analytics/consent).
+Inherited and still open (not answered here): Academy OQ-4 (registration acknowledgement), OQ-5 (notifications); Lab LOQ-1 (billing), LOQ-8 (admission), LOQ-28 (public copy); identity deferrals (a production email vendor, password reset); v0.1 Q-01 (rendering), Q-02 (hosting), Q-16 (reference device), Q-19 (analytics/consent).
 
 ---
 
@@ -1212,7 +1222,7 @@ Documentation and design exploration only; no production code `[decision]`.
    - My Academy overview and the environment chrome/switcher.
    - Ecosystem diagram prototypes (FQ-15) with static, reduced-motion and mobile forms.
 3. **Usability testing** (5–8 participants per round, including first-time and returning users on phones): FQ-17, FQ-18, FQ-19, FQ-22; the question "what is the relationship between Academy and Lab?" (v0.1 §21.2).
-4. **Inputs required from other workstreams** before the corresponding UI can ship: identity email delivery, resend and password reset; abuse protection; Academy OQ-4; the FQ-01 location decision; the FQ-24 relationship-listing approach; approved public copy (LOQ-28).
+4. **Inputs required from other workstreams** before the corresponding UI can ship: a production email vendor and password reset; Academy OQ-4; the FQ-24 relationship-listing approach; approved public copy (LOQ-28).
 5. **Then** scoped implementation tasks **on the C3 foundation**, adopting the relevant decisions from this document explicitly in each task.
 
 ---

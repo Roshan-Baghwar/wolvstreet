@@ -93,9 +93,12 @@ class SecurityEmailProvider(Protocol):
 
 
 # The token travels in the URL fragment (D-07, D-18), so it is never sent to
-# a server in a request line or Referer. The page at this path is part of the
-# frontend lifecycle, which is not built yet.
-VERIFICATION_LINK_PATH = "/verify-email"
+# a server in a request line or Referer. The path is a frontend route on the
+# application host (architecture §6.2, Issue #94), not an API endpoint: the
+# page submits the token and the password to POST /api/v1/auth/verify-email,
+# and no GET verifies anything. Password reset will use /auth/reset the same
+# way.
+VERIFICATION_LINK_PATH = "/auth/verify"
 
 
 def verification_link(token: str) -> str:

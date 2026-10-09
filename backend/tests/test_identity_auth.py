@@ -40,7 +40,7 @@ from app.services.auth_sessions import (
     session_token_digest,
 )
 from app.services.identity import LoginRefused, create_user, grant_role, revoke_role, verify_login
-from tests.auth_helpers import app_client, cookie, session_for, sign_in
+from tests.auth_helpers import INVALID_CREDENTIALS, app_client, cookie, session_for, sign_in
 from tests.identity_helpers import user_account
 
 
@@ -182,7 +182,7 @@ def test_login_failures_are_indistinguishable(client, case):
     }[case]
     response = login(client, email, password)
     assert response.status_code == 401
-    assert response.json() == {"detail": "Incorrect email or password"}
+    assert response.json() == INVALID_CREDENTIALS
 
 
 def test_the_session_cookie_is_opaque_and_carries_no_identity(client):
@@ -239,7 +239,7 @@ def test_authentication_and_admin_authorisation_are_distinct(client, admin_probe
     assert client.get("/api/v1/auth/me", headers=member).status_code == 200
     denied = admin_probe.get(ADMIN_PROBE, headers=member)
     assert denied.status_code == 403
-    assert denied.json() == {"detail": "You do not have access to this resource."}
+    assert denied.json() == {"detail": {"code": "forbidden", "message": "You do not have access to this resource."}}
     assert admin_probe.get(ADMIN_PROBE, headers=bearer(client, "admin@example.com")).status_code == 200
 
 
@@ -440,6 +440,8 @@ NON_ADMIN_ROUTES = {
     # Revokes whatever session the cookie names, valid or not; idempotent.
     ("POST", "/auth/logout"): "public",
     # Public account acquisition (Academy OQ-1): creates a PENDING_VERIFICATION identity only.
+    # The published consent versions a registration must accept (D-20); identity-free.
+    ("GET", "/auth/registration-terms"): "public",
     ("POST", "/auth/register"): "public",
     ("POST", "/auth/verify-email"): "public",
     # Asks for another verification email for a pending identity; generic answer, no session.
@@ -489,4 +491,4 @@ def test_placeholder_password_hashes_fail_like_any_bad_credential(client):
         session.commit()
     response = client.post("/api/v1/auth/login", json={"email": "verifier@example.com", "password": "x"})
     assert response.status_code == 401
-    assert response.json() == {"detail": "Incorrect email or password"}
+    assert response.json() == INVALID_CREDENTIALS

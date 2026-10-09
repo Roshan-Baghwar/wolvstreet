@@ -33,6 +33,11 @@ POST /api/v1/auth/change-password   (session cookie; Origin/Fetch Metadata guard
 429  {"code": "password_change_throttled"} + Retry-After
 ```
 
+*(Since Issue #94 (2026-10-09) every error body above that is a plain string is a
+coded `{"detail": {"code", "message"}}` body, and validation errors no longer echo
+input; the current contract is the *Browser error contract* in
+[identity-and-authentication.md](identity-and-authentication.md).)*
+
 `Cache-Control: no-store` as for every `/auth/` response. No 401 clears the
 cookie. No hash, token or digest is ever returned.
 

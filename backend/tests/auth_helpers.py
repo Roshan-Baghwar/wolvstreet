@@ -26,6 +26,11 @@ LOGIN = "/api/v1/auth/login"
 LOGOUT = "/api/v1/auth/logout"
 ME = "/api/v1/auth/me"
 
+# The browser error contract's generic answers (Issue #94), written out
+# literally so a change to the wire format fails here.
+INVALID_CREDENTIALS = {"detail": {"code": "invalid_credentials", "message": "Incorrect email or password."}}
+AUTHENTICATION_REQUIRED = {"detail": {"code": "authentication_required", "message": "Authentication required."}}
+
 
 def app_client(application: Optional[FastAPI] = None, **kwargs) -> TestClient:
     """A browser on the application origin. Its cookie jar keeps what login

@@ -1,7 +1,7 @@
 # WOLVSTREET — Phase 2 Engineering State
 
 **Status:** Engineering checkpoint (not a product specification)
-**Checkpoint baseline:** `dev` at `e23dc0f` (merge of PR #82, Layer 1 decision D-53 recorded), 2026-10-06. Earlier checkpoints: `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
+**Checkpoint baseline:** `dev` at `118513d` (merge of PR #93, local SMTP catcher), 2026-10-08, plus the Issue #94 browser contract surface recorded below. Earlier checkpoints: `e23dc0f` (PR #82, D-53 recorded), `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
 **Alembic head:** `5c8e2a7d4f19` (pending-registration lifecycle slice 2, after this checkpoint). Active lineage: `67d220efa493` (V2 foundation baseline) → `36509b07b02c` → `15cfe65f434a` → `3ae223a8368d` → `38eeed05f0b0` → `643cc0a017ba` → `d27a193d68ca` → `fbf22b5d1b4c` → `5c8e2a7d4f19` (§6.1, §7.2)
 
 > **Where WOLVSTREET v2 stands (2026-10-06).** v2 is a clean architectural
@@ -22,9 +22,12 @@
 > same abuse controls, with the D-48 bounded overlap materialised at an
 > issuance's first token-hash commit; no migration) and slice 4 (D-17
 > pending cleanup, removing an expired pending identity with its
-> pending-phase consent; no migration). A vendor adapter is the next
-> implementation seam (§7.2, §10). Frontend authentication waits
-> for that backend lifecycle. Password recovery is separate and comes later. No D-54
+> pending-phase consent; no migration). The browser/backend authentication
+> contract is settled and its surface implemented (Issue #94: consent-version
+> discovery, the `/auth/verify` link, stable error codes; no migration). The
+> next implementation seam is the **frontend Layer 1 lifecycle** on the
+> application host (§7.2, §10). A vendor adapter remains; its selection is
+> deliberately deferred. Password recovery is separate and comes later. No D-54
 > exists; a new decision is recorded only if a genuine architectural ambiguity
 > appears (§9 rule 13).
 
@@ -132,7 +135,9 @@ Layer 1 authentication tasks (canonical record:
 | 07 | V2 Pending Identity Lifecycle, slice 4: D-17 pending cleanup (`delete_expired_pending_identities`; consent removed with the abandoned identity per the ratified D-17/D-20 clarification; no migration, no scheduler) | **IMPLEMENTED V2** | §7.2 |
 | 08 | Layer 1 maintenance entrypoint (`python -m app.scripts.maintenance`): runs D-17 pending, D-38 session and login-throttle cleanup unchanged, bounded, with per-part complete/incomplete/failed status and a non-zero exit unless all complete; no scheduler, no migration (Issue #90 task A) | **IMPLEMENTED V2** | §7.2 |
 | 09 | Local SMTP catcher provider for development and test (`services/security_email_local_smtp.py`): a real `SecurityEmailProvider` with stage-based classification and an overall time bound, refused at startup outside its envelope (explicit opt-in, `ENVIRONMENT` explicitly development/test, loopback host); no vendor adapter (Issue #90 task B) | **IMPLEMENTED V2** | §7.2 |
-| **Next** | **V2 Pending Identity Lifecycle**, remaining: a vendor adapter (procurement) | **NOT STARTED** | §7.2, §10 |
+| 10 | Browser/backend authentication contract surface (Issue #94): `GET /auth/registration-terms` (fail-closed consent-version discovery), verification link `APP_ORIGIN/auth/verify#token=…`, stable `{code, message}` error codes with identical generic answers, request-validation errors without `input`/`ctx`, frontend API client reads `detail.code`; D-18 intent representation documented (Layer 1 §10); no migration | **IMPLEMENTED V2** | §7.2 |
+| **Next** | **Frontend Layer 1 lifecycle** on the application host: sign-in, registration with consent discovery, check-email/resend, verification (token + password), `/auth/me` state, D-18 intent | **NOT STARTED** | §7.2, §10 |
+| — | Transactional email vendor adapter | **DEFERRED** (vendor selection) | §7.2 |
 
 ---
 
@@ -192,7 +197,8 @@ This section is a summary; the specification governs Academy product behaviour.
   acknowledgement (OQ-4); notifications (OQ-5); STAFF operations (OQ-16).
   Account acquisition (OQ-1) is resolved at the architectural/identity level
   (§4.4), but self-service launch still needs the V2 Pending Identity
-  Lifecycle's remaining work (§7.2: a vendor adapter) and
+  Lifecycle's remaining work (§7.2: the frontend lifecycle and a vendor
+  adapter) and
   the legal pages (Layer 1 C-21). The participant model (OQ-13) and the
   legacy paid-course cut-over (OQ-17) are resolved by the Clean-Slate Decisions.
 
@@ -506,14 +512,20 @@ subsection only summarises.
 | Verification-email resend (slice 3) | `POST /auth/resend-verification {email}`: unauthenticated, no password, no session; one generic 202 for every address and outcome; counted per client IP first (429 + `Retry-After`). Under the identity lock: no pending identity with recorded consent → nothing; an unsent intent that can still send (waiting, in backoff, or under a live lease even past its deadline) → merge, nothing changes; else the shared cooldown/budget gate decides, and an exhausted unsent intent (the worker's P-12 boundary) is finished as P-12 classifies it before the new intent (new issuance, one budget unit) is committed. PostgreSQL race tests against resend, T1, T2, verification and restart | D-48 to D-50, D-52, D-53 |
 | D-48 bounded overlap (slice 3) | One verification intent = one issuance; it materialises in the worker T1 that commits its first token (`attempt_count` 0 → 1), and only that T1 caps the identity's other issuances' unconsumed tokens at `LEAST(expires_at, now + EMAIL_VERIFICATION_TOKEN_OVERLAP_SECONDS)` (600 s). Intent commit, provider acceptance and retries never shorten a token; a restart deletes them instead (D-53) | D-48, D-49, D-52.3, D-52.4, D-53 |
 | Pending cleanup (slice 4) | `delete_expired_pending_identities` (`services/identity.py`): bounded pass, candidates oldest first as a hint, one transaction per identity: `UserAccount` `FOR UPDATE SKIP LOCKED`, `now` read after the lock, re-check `PENDING_VERIFICATION`, unverified and `now` ≥ `created_at` + 7 days; delete its `legal_consent` and `userrole` rows and the identity; intents, tokens and sessions cascade. Restart, resend and the worker never move `created_at`. A failing identity rolls back alone. Run by the maintenance entrypoint (`app/scripts/maintenance.py`, Issue #90 task A); no scheduler (correctness does not depend on invocation). No migration |
+| Browser contract surface (Issue #94) | `GET /auth/registration-terms`: exactly the published Terms/Privacy versions, `no-store`, `503 registration_unavailable` while either is unpublished. Verification link `APP_ORIGIN/auth/verify#token=…` (a frontend route; `/auth/reset` reserved). Every deliberate error is `{"detail": {"code", "message"}}` (`app/core/api_errors.py`): `verification_failed`, `invalid_credentials`, `authentication_required`, `forbidden`, `internal_error`, the input-only 422 codes and the existing codes; generic answers byte-identical across causes. Request-validation 422s keep FastAPI's list without `input`/`ctx`. The frontend client reads `detail.code`. No migration | D-07, D-18, D-20, D-45 |
 
-**LOCKED, NOT YET IMPLEMENTED** (remaining slices of the pending lifecycle):
+**LOCKED, NOT YET IMPLEMENTED** (remaining work of the pending lifecycle):
 
-- a **provider adapter** for the transactional email vendor (D-22; the vendor
-  is not selected). Until it exists **no verification email is sent** outside
-  the tests (Layer 1 C-20), although the worker, the abstraction and
-  send-time tokens are implemented (slice 2). The operational
-  provider-configuration breaker and alerting are deferred with it.
+- the **frontend lifecycle** on the application host (next, §10), following
+  the settled browser contract and the D-18 intent representation (Layer 1
+  §6.2, §10; [identity-and-authentication.md](identity-and-authentication.md),
+  *Browser error contract*);
+- a **provider adapter** for the transactional email vendor (D-22; vendor
+  selection deliberately deferred). Until it exists **no verification email
+  is sent** outside development and test (Layer 1 C-20), although the
+  worker, the abstraction and send-time tokens are implemented (slice 2).
+  The operational provider-configuration breaker and alerting are deferred
+  with it.
 
 **LOCKED TARGET.** The pending-registration lifecycle is governed by D-06
 (registration fields), D-17 (pending ownership, 7-day cleanup), D-20 (legal
@@ -557,9 +569,13 @@ Terms and Privacy pages (Layer 1 C-21, launch blocker).
 
 **Frontend.** The frontend authentication lifecycle (registration,
 verification page, sign-in, account screens) follows the backend lifecycle
-semantics, must not become their source of truth, and waits for the V2
-Pending Identity Lifecycle. Today `frontend/src` makes no authentication
-call; the public Access page says participant sign-in is not yet open.
+semantics and must not become their source of truth. The browser contract it
+builds on is settled (Issue #94): routes and hosts in Layer 1 §6.2 and §3.2,
+the D-18 intent representation in Layer 1 §10, consent discovery and the
+error codes in [identity-and-authentication.md](identity-and-authentication.md).
+It is the next seam (§10). Today `frontend/src` makes no authentication call;
+its API client already reads `detail.code`, and the public Access page says
+participant sign-in is not yet open.
 
 ---
 
@@ -671,9 +687,13 @@ change after product/architecture review, especially as the open decisions in
    ~~Slice 2: security-email worker, provider abstraction, send-time
    tokens~~ — **done** (no vendor adapter). ~~Slice 3: resend (on the same
    abuse control) with D-48 overlap~~ — **done**. ~~Slice 4: pending
-   cleanup~~ — **done**. Remaining: a vendor adapter (D-22, D-47 to D-53).
-4. Frontend authentication lifecycle, following the backend semantics of
-   step 3.
+   cleanup~~ — **done**. ~~Browser/backend contract surface (Issue #94)~~ —
+   **done**. Remaining: a vendor adapter (D-22, D-47 to D-53), its vendor
+   selection deliberately deferred.
+4. **Next — frontend Layer 1 lifecycle** on the application host, following
+   the settled browser contract (Issue #94): sign-in, registration with
+   consent discovery, check-email/resend, verification, `/auth/me` state,
+   D-18 intent.
 5. Password recovery (D-10), on the same security-email substrate.
 6. Lab domain model & persistence design (from the Lab spec, including the V2
    billing design; no legacy migration), then Lab implementation slices.

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
+from app.core.api_errors import AUTHENTICATION_REQUIRED, coded
 from app.core.client_ip import client_ip
 from app.core.config import get_settings
 from app.core.deps import current_session, get_session, session_cookie
@@ -17,10 +18,10 @@ from app.schemas.auth import (
     EmailVerificationRequest,
     EmailVerificationResponse,
     LoginRequest,
-    MessageError,
     PasswordChangeRequest,
     RegistrationAcceptedResponse,
     RegistrationRequest,
+    RegistrationTermsResponse,
     VerificationResendAcceptedResponse,
     VerificationResendRequest,
 )
@@ -70,25 +71,29 @@ logger = logging.getLogger("wolvstreet.auth")
 # Metadata guard (app/core/request_security.py, D-44). Every response under
 # /auth is Cache-Control: no-store.
 
-_INCORRECT_CREDENTIALS = "Incorrect email or password"
-_VERIFICATION_FAILED = "Invalid or expired verification link, or incorrect password"
-_AUTHENTICATION_REQUIRED = "Authentication required."  # the answer of current_session (app/core/deps.py)
+# One code and one body for every cause of each of these answers, so neither
+# reveals whether an account exists or what state it is in (Issue #94).
+_INCORRECT_CREDENTIALS = coded("invalid_credentials", "Incorrect email or password.")
+_VERIFICATION_FAILED = coded("verification_failed", "Invalid or expired verification link, or incorrect password.")
 _LOGIN_RESPONSES = {
-    401: {"model": MessageError, "description": "Unknown identity, wrong password, suspended or deactivated (one answer)"},
+    401: {"model": CodedError, "description": "`invalid_credentials`: unknown identity, wrong password, suspended "
+                                              "or deactivated (one answer)"},
     403: {"model": CodedError, "description": "`email_verification_required` (correct password, unverified identity), "
                                               "or `request_origin_rejected`"},
     429: {"model": CodedError, "description": "`login_throttled`; see `Retry-After`"},
 }
 _VERIFICATION_RESPONSES = {
-    400: {"model": MessageError, "description": "Unusable token, wrong or superseded password, or an identity that "
-                                                "is not pending verification (one answer; nothing changed)"},
+    400: {"model": CodedError, "description": "`verification_failed`: unusable token, wrong or superseded password, "
+                                              "or an identity that is not pending verification (one answer; nothing "
+                                              "changed)"},
     429: {"model": CodedError, "description": "`email_verification_throttled`; see `Retry-After`"},
 }
 _PASSWORD_CHANGE_RESPONSES = {
-    401: {"model": MessageError, "description": "No valid session, or the session ended or the identity changed "
-                                                "during the change (nothing changed)"},
+    401: {"model": CodedError, "description": "`authentication_required`: no valid session, or the session ended or "
+                                              "the identity changed during the change (nothing changed)"},
     403: {"model": CodedError, "description": "`current_password_incorrect`, or `request_origin_rejected`"},
-    422: {"description": "Request shape, or the new password does not meet the password policy"},
+    422: {"description": "Request shape (validation list), or `password_rejected`: the new password does not meet "
+                          "the password policy"},
     429: {"model": CodedError, "description": "`password_change_throttled`; see `Retry-After`"},
 }
 
@@ -99,9 +104,30 @@ def _require_application_host(request: Request) -> None:
 
 
 _REGISTRATION_RESPONSES = {
+    422: {"description": "Request shape (validation list), or `invalid_email`, `invalid_full_name`, "
+                         "`consent_version_mismatch` (not the currently published versions, or none is published) or "
+                         "`password_rejected`"},
     429: {"model": CodedError, "description": "`registration_throttled` (per client, never per address); "
                                               "see `Retry-After`"},
 }
+
+
+@router.get("/registration-terms", response_model=RegistrationTermsResponse,
+            responses={503: {"model": CodedError, "description": "`registration_unavailable`: no Terms of Service or "
+                                                                 "Privacy Policy version is published"}})
+def read_registration_terms() -> RegistrationTermsResponse:
+    """The currently published Terms of Service and Privacy Policy versions
+    (D-20), which a registration must accept by sending them back exactly.
+    Public and identity-free: version identifiers only, nothing else of the
+    configuration. Fails closed while either is unpublished (C-21), so a
+    registration form never looks usable when no registration can succeed."""
+    if not (settings.TERMS_OF_SERVICE_VERSION and settings.PRIVACY_POLICY_VERSION):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=coded("registration_unavailable", "Registration is not available yet."),
+        )
+    return RegistrationTermsResponse(terms_of_service_version=settings.TERMS_OF_SERVICE_VERSION,
+                                     privacy_policy_version=settings.PRIVACY_POLICY_VERSION)
 
 
 @router.post("/register", response_model=RegistrationAcceptedResponse, status_code=status.HTTP_202_ACCEPTED,
@@ -140,7 +166,7 @@ def register(payload: RegistrationRequest, request: Request,
             accepted_privacy_policy_version=payload.accepted_privacy_policy_version,
         )
     except RegistrationError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=coded(exc.code, str(exc)))
     for attempt in (1, 2):
         try:
             apply_registration(session, prepared)
@@ -332,23 +358,24 @@ def change_password(payload: PasswordChangeRequest, resolved: ResolvedSession = 
             detail={"code": "current_password_incorrect", "message": "The current password is incorrect."},
         )
     except PasswordRejected as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            detail=coded("password_rejected", str(exc)))
     except PasswordChangeRefused:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_AUTHENTICATION_REQUIRED)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=AUTHENTICATION_REQUIRED)
     try:
         issued = apply_password_change(session, prepared, current_session_id=session_id)
         session.commit()
     except PasswordChangeRefused:  # the session ended or the identity changed since verification
         session.rollback()
         logger.warning("Password change refused: identity or session changed during the change")
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_AUTHENTICATION_REQUIRED)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=AUTHENTICATION_REQUIRED)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     set_session_cookie(response, issued.token, absolute_expires_at=issued.absolute_expires_at)
     return response
 
 
 @router.get("/me", response_model=CurrentUserResponse,
-            responses={401: {"model": MessageError, "description": "No valid session"}})
+            responses={401: {"model": CodedError, "description": "`authentication_required`: no valid session"}})
 def read_current_user(resolved: ResolvedSession = Depends(current_session)) -> CurrentUserResponse:
     user = resolved.user
     return CurrentUserResponse(

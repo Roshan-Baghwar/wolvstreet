@@ -36,7 +36,10 @@ from app.services.auth_sessions import (
     session_token_digest,
 )
 from app.services.identity import create_user, deactivate_identity, grant_role, revoke_role, suspend_identity
-from tests.auth_helpers import APP_ORIGIN, LOGIN, LOGOUT, ME, app_client, cookie, login, session_for, sign_in
+from tests.auth_helpers import (
+    APP_ORIGIN, AUTHENTICATION_REQUIRED, INVALID_CREDENTIALS, LOGIN, LOGOUT, ME, app_client, cookie, login, session_for,
+    sign_in,
+)
 
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -177,7 +180,7 @@ def test_login_failures_are_one_generic_401_with_no_session_or_cookie(client, ca
     }[case]
     response = login(client, email, password)
     assert response.status_code == 401
-    assert response.json() == {"detail": "Incorrect email or password"}
+    assert response.json() == INVALID_CREDENTIALS
     assert set_cookie_headers(response) == [] and response.headers["cache-control"] == "no-store"
     with Session(engine) as session:
         assert session.exec(select(AuthSession)).all() == []
@@ -238,7 +241,7 @@ def test_an_identity_suspended_after_verification_gets_no_session(client, monkey
 
     monkeypatch.setattr(identity_service, "verify_credential", verify_then_suspend)
     response = login(client, "person@example.com", PASSWORD)
-    assert response.status_code == 401 and response.json() == {"detail": "Incorrect email or password"}
+    assert response.status_code == 401 and response.json() == INVALID_CREDENTIALS
     assert set_cookie_headers(response) == [] and sessions_of(user_id) == []
 
 
@@ -354,7 +357,7 @@ INVALID_SESSIONS = ["missing", "malformed", "unknown", "bearer_only", "expired_a
 @pytest.mark.parametrize("kind", INVALID_SESSIONS)
 def test_me_without_a_valid_session_is_401_and_never_clears_the_cookie(client, kind):
     response = client.get(ME, headers=invalid_session_headers(kind))
-    assert response.status_code == 401 and response.json() == {"detail": "Authentication required."}
+    assert response.status_code == 401 and response.json() == AUTHENTICATION_REQUIRED
     assert set_cookie_headers(response) == []  # only logout clears (multi-tab safety)
     assert response.headers["cache-control"] == "no-store"
 

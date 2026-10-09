@@ -40,6 +40,14 @@ class RegistrationRequest(BaseModel):
     accepted_privacy_policy_version: str = Field(min_length=1, max_length=64)
 
 
+class RegistrationTermsResponse(BaseModel):
+    """The currently published consent versions (D-20), as opaque strings a
+    registration sends back unchanged. Version identifiers only."""
+
+    terms_of_service_version: str
+    privacy_policy_version: str
+
+
 class RegistrationAcceptedResponse(BaseModel):
     """Identical for a new address, a restarted pending registration and an
     address whose identity is left unchanged, and carries no token,
@@ -104,7 +112,3 @@ class CodedError(BaseModel):
     """Error body with a stable machine-readable ``code``."""
 
     detail: ErrorCode
-
-
-class MessageError(BaseModel):
-    detail: str

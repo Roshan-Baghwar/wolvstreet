@@ -162,7 +162,7 @@ def test_an_accepted_submission_reaches_the_catcher_with_the_verification_link(c
     delivered = catcher.delivered()
     assert delivered["From"] == SENDER and delivered["To"] == RECIPIENT
     assert delivered["Subject"] == "Confirm your WOLVSTREET email address"
-    assert f"/verify-email#token={TOKEN}" in delivered.get_content()
+    assert f"/auth/verify#token={TOKEN}" in delivered.get_content()
     assert catcher.commands[1].upper() == f"MAIL FROM:<{SENDER}>\r\n".upper().encode()
     assert catcher.commands[2].upper() == f"RCPT TO:<{RECIPIENT}>\r\n".upper().encode()
 
@@ -260,7 +260,7 @@ def test_the_provider_passes_the_shared_adapter_contract_check():
 def test_lines_starting_with_a_dot_are_stuffed_and_arrive_intact(catcher_factory):
     catcher = catcher_factory()
     message = SecurityEmailMessage(purpose=SecurityEmailPurpose.EMAIL_VERIFICATION, subject="Subject",
-                                   recipient=RECIPIENT, action_url="https://app.example/verify-email#token=x",
+                                   recipient=RECIPIENT, action_url="https://app.example/auth/verify#token=x",
                                    text_body="first\n.\n.hidden line\nlast\n")
     result, _ = send(catcher, message)
     assert result.outcome == DeliveryOutcome.ACCEPTED

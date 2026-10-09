@@ -50,7 +50,7 @@ from app.services.identity import (
     verify_login,
 )
 from app.services.security_email import create_intent
-from tests.auth_helpers import app_client, cookie, session_for
+from tests.auth_helpers import INVALID_CREDENTIALS, app_client, cookie, session_for
 from tests.identity_helpers import issue_verification_token
 
 
@@ -61,9 +61,10 @@ TERMS, PRIVACY = "terms-test-1", "privacy-test-1"  # tests/conftest.py
 REGISTER, VERIFY, LOGIN = "/api/v1/auth/register", "/api/v1/auth/verify-email", "/api/v1/auth/login"
 ACCEPTED = {"verification_required": True,
             "detail": "Registration received. Verify your email address before signing in."}
-REJECTED_LOGIN = {"detail": "Incorrect email or password"}
+REJECTED_LOGIN = INVALID_CREDENTIALS
 EMAIL_VERIFICATION_REQUIRED = "email_verification_required"  # D-45: correct password, pending identity
-REJECTED_VERIFICATION = {"detail": "Invalid or expired verification link, or incorrect password"}
+REJECTED_VERIFICATION = {"detail": {"code": "verification_failed",
+                                    "message": "Invalid or expired verification link, or incorrect password."}}
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 
@@ -274,7 +275,8 @@ def test_a_registration_that_loses_a_race_for_a_new_address_becomes_a_restart(cl
 ])
 def test_passwords_outside_the_policy_are_rejected(client, password, message):
     response = register(client, password=password)
-    assert response.status_code == 422 and response.json() == {"detail": message}
+    assert response.status_code == 422
+    assert response.json() == {"detail": {"code": "password_rejected", "message": message}}
     assert count(UserAccount) == 0 and intents() == [] and rows(LegalConsent) == []
 
 
@@ -303,7 +305,9 @@ def test_malformed_registrations_are_rejected_without_creating_anything(client, 
 def test_registration_requires_the_currently_published_terms_and_privacy_versions(client, terms, privacy):
     response = register(client, accepted_terms_of_service_version=terms, accepted_privacy_policy_version=privacy)
     assert response.status_code == 422
-    assert response.json() == {"detail": "The current Terms of Service and Privacy Policy must be accepted."}
+    assert response.json() == {"detail": {"code": "consent_version_mismatch",
+                                          "message": "The current Terms of Service and Privacy Policy must be "
+                                                     "accepted."}}
     assert count(UserAccount) == 0 and intents() == []
 
 
