@@ -297,6 +297,57 @@ test('verification: only the fragment counts; every refusal is one answer; throt
   await expect(page.getByText('WOLVSTREET could not be reached. Check your connection and try again.')).toBeVisible()
 })
 
+// F1 (Issue #98 smoke test): a link opened in a tab already on /auth/verify
+// is a fragment-only navigation, so the page is not reloaded. Each new link
+// must replace the page's state, never be dropped.
+test('a second link opened in the same verify tab replaces the page state', async ({ page, request }) => {
+  const register = async address => {
+    const answer = await request.post('/api/v1/auth/register', {
+      headers: { Origin: 'http://localhost:5174' },
+      data: { email: address, password: CANDIDATE, full_name: 'Link Person', accepted_terms_of_service_version: 'terms-e2e-1', accepted_privacy_policy_version: 'privacy-e2e-1' },
+    })
+    expect(answer.status()).toBe(202)
+    return verificationLink(request, address)
+  }
+  const [first, second] = [await register(newAddress('link-a')), await register(newAddress('link-b'))]
+  const sameDocument = async () => expect(await page.evaluate(() => window.__sameDocument)).toBe(true)
+  const heading = name => expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
+
+  // From "link not available" (a direct visit, as after a reload).
+  await page.goto('/auth/verify')
+  await heading('Verification link not available')
+  await page.evaluate(() => { window.__sameDocument = true })
+  await page.goto(first)
+  await sameDocument()
+  await expect(page).toHaveURL('/auth/verify')
+  await heading('Verify your email address')
+  await page.getByLabel('Password', { exact: true }).fill(CANDIDATE)
+  await page.getByRole('button', { name: 'Verify email address' }).click()
+  await heading('Email address verified')
+
+  // From "verified": a different, valid, unused link.
+  await page.goto(second)
+  await sameDocument()
+  await expect(page).toHaveURL('/auth/verify')
+  await heading('Verify your email address')
+  // A failure, then the same link again: a fresh page, not the old error.
+  await page.getByLabel('Password', { exact: true }).fill('not-the-candidate-password')
+  await page.getByRole('button', { name: 'Verify email address' }).click()
+  await expect(page.locator('.ws-form-error')).toBeVisible()
+  await page.goto(second)
+  await sameDocument()
+  await expect(page.locator('.ws-form-error')).toHaveCount(0)
+  await page.getByLabel('Password', { exact: true }).fill(CANDIDATE)
+  await page.getByRole('button', { name: 'Verify email address' }).click()
+  await heading('Email address verified')
+
+  // A malformed link replaces the state too: unavailable, not a stale success.
+  await page.goto('/auth/verify#token=has space')
+  await sameDocument()
+  await heading('Verification link not available')
+  expect(await page.evaluate(() => [location.hash, sessionStorage.length, Object.keys(localStorage)])).toEqual(['', 0, []])
+})
+
 test('signing in before verifying leads to check-email with the address remembered in memory', async ({ page, request }) => {
   const address = newAddress('pending')
   await page.goto(`/auth/register${ENTRY}`)
