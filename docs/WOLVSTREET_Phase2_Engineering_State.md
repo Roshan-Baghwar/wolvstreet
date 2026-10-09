@@ -1,7 +1,7 @@
 # WOLVSTREET — Phase 2 Engineering State
 
 **Status:** Engineering checkpoint (not a product specification)
-**Checkpoint baseline:** `dev` at `118513d` (merge of PR #93, local SMTP catcher), 2026-10-08, plus the Issue #94 browser contract surface recorded below. Earlier checkpoints: `e23dc0f` (PR #82, D-53 recorded), `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
+**Checkpoint baseline:** `dev` at `118513d` (merge of PR #93, local SMTP catcher), 2026-10-08, plus the Issue #94 browser contract surface and the Issue #98 frontend lifecycle (through PR #102, `3dd00f9`) recorded below. Earlier checkpoints: `e23dc0f` (PR #82, D-53 recorded), `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
 **Alembic head:** `5c8e2a7d4f19` (pending-registration lifecycle slice 2, after this checkpoint). Active lineage: `67d220efa493` (V2 foundation baseline) → `36509b07b02c` → `15cfe65f434a` → `3ae223a8368d` → `38eeed05f0b0` → `643cc0a017ba` → `d27a193d68ca` → `fbf22b5d1b4c` → `5c8e2a7d4f19` (§6.1, §7.2)
 
 > **Where WOLVSTREET v2 stands (2026-10-06).** v2 is a clean architectural
@@ -25,9 +25,11 @@
 > pending-phase consent; no migration). The browser/backend authentication
 > contract is settled and its surface implemented (Issue #94: consent-version
 > discovery, the `/auth/verify` link, stable error codes; no migration). The
-> next implementation seam is the **frontend Layer 1 lifecycle** on the
-> application host (§7.2, §10). A vendor adapter remains; its selection is
-> deliberately deferred. Password recovery is separate and comes later. No D-54
+> **frontend Layer 1 lifecycle** on the application host is implemented
+> (Issue #98 slices A, C, B and D0), except the D-18 Academy
+> event-registration destination, so end-to-end return-intent resumption is
+> not (§7.2, §10). A vendor adapter remains; its selection is deliberately
+> deferred. Password recovery is separate and comes later. No D-54
 > exists; a new decision is recorded only if a genuine architectural ambiguity
 > appears (§9 rule 13).
 
@@ -81,10 +83,12 @@ complete. Since then:
   password-change substrate implemented (§7.2);
 - the public frontend was reset to the C3 foundation (§6.4).
 
-**No V2 Lab domain has been implemented.** Participant sign-in is not yet open
-on the public site, because the pending-identity lifecycle is only partly
-built: registration, restart and credential-bound verification exist, but no
-verification email can be delivered yet (§7.2).
+**No V2 Lab domain has been implemented.** Existing identities can sign in
+on the application host, but Academy event registration is not yet open:
+- the event-registration destination does not exist;
+- the public Register action still leads to Access;
+- no verification email can be delivered outside development and test (no
+  vendor adapter) (§7.2).
 
 | Task | Title | Status | Commit | Merge |
 |---|---|---|---|---|
@@ -139,7 +143,8 @@ Layer 1 authentication tasks (canonical record:
 | 11 | Frontend Layer 1 lifecycle, slice A (Issue #98): session foundation on the application host: `AppLayout` and `appUrl()` (`VITE_APP_ORIGIN`), the four-state `/auth/me` session view (`resolving` / `authenticated` / `anonymous` / `unavailable`) with bounded focus revalidation, the protected-route boundary, `/auth/sign-in`, sign-out claimed only on its 204, the minimal Layer 1 home `/account`; API client exposes `retryAfter` and 422 `fields`; Playwright/Chromium browser suite against the real API (trial CI job, not yet required); no backend change | **IMPLEMENTED V2** | §7.2 |
 | 12 | Frontend Layer 1 lifecycle, slice C (Issue #98): the D-18 return-intent module (`frontend/src/intent/returnIntent.js`): one versioned `localStorage` record `{v: 1, kind, params, created_at}`, closed registry (`academy.event.register`, strict slug), deliberate-entry-only writes with the parameters stripped from the address bar, a fixed 60-minute lifetime, clearing on consumption, an invalid or expired read, cancellation and a proven sign-out; storage failures safe. `academy.event.register` has no destination yet, so sign-in leads to the Layer 1 home and keeps the intent; the public Register CTA is unchanged; **end-to-end resumption is deferred** to the participant destination | **IMPLEMENTED V2** (module; resumption deferred) | §7.2, Layer 1 §10 |
 | 13 | Frontend Layer 1 lifecycle, slice B (Issue #98). `/auth/register`: the form is shown only with a valid `academy.event.register` intent, with a fallback otherwise (FQ-20 open); consent versions are discovered at runtime, fail closed, and are sent back exactly. `/auth/check-email`: ungated; user-triggered resend with a generic answer; the address is kept in page memory only. `/auth/verify#token=…`: the token is read from the fragment and removed at once; token and candidate password are required (D-53); no session is created. Errors map from stable codes, with `Retry-After` countdowns and no automatic retries. Browser journeys run through the backend's worker and local SMTP catcher provider. No backend change. Registration is unreachable from the public product; there is no production email vendor (D-22) and no participant destination | **IMPLEMENTED V2** (frontend; release dependencies remain) | §7.2, §10 |
-| **Next** | To be decided after review of the Issue #98 lifecycle. Open release dependencies: the transactional email vendor adapter; a participant destination plus the public CTA switch with end-to-end D-18 resumption; the Terms/Privacy pages (D-20); FQ-20; deployment acceptance (hosts, `__Host-` cookie over HTTPS, deep links, delivery) | — | §7.2 |
+| 14 | Frontend Layer 1 lifecycle, slice D0 (Issue #98, PR #102): a verification link opened on an already-open `/auth/verify` page replaces its route-owned state before the fragment is stripped (smoke-test finding F1); no backend change | **IMPLEMENTED V2** | §7.2 |
+| **Next** | Slice D (Issue #98), the D-18 Academy event-registration destination plus the public CTA switch with end-to-end D-18 resumption. **Not authorized.** It waits for Academy OQ-4: the direction is set, but the wording, its review and a backend contract recording the acknowledgement are pending. Other open release dependencies: the transactional email vendor adapter; the Terms/Privacy pages (D-20); FQ-20; deployment acceptance (hosts, `__Host-` cookie over HTTPS, deep links, delivery) | **NOT STARTED** | §7.2 |
 | — | Transactional email vendor adapter | **DEFERRED** (vendor selection) | §7.2 |
 
 ---
@@ -197,11 +202,15 @@ This section is a summary; the specification governs Academy product behaviour.
   engine; certificates or exams; gamification; notifications infrastructure;
   anything that creates, gates or feeds Lab membership.
 - **Unresolved questions that matter for upcoming work:** registration terms
-  acknowledgement (OQ-4); notifications (OQ-5); STAFF operations (OQ-16).
+  acknowledgement (OQ-4). Its product direction is set in Issue #98: an
+  explicit, versioned, backend-recorded acknowledgement, with the wording
+  drafted by Roshan as product owner. The wording, its review and the backend
+  contract are pending, so it is not resolved. Also open: notifications
+  (OQ-5) and STAFF operations (OQ-16).
   Account acquisition (OQ-1) is resolved at the architectural/identity level
   (§4.4), but self-service launch still needs the V2 Pending Identity
-  Lifecycle's remaining work (§7.2: the frontend lifecycle and a vendor
-  adapter) and
+  Lifecycle's remaining work (§7.2: the event-registration destination and a
+  vendor adapter) and
   the legal pages (Layer 1 C-21). The participant model (OQ-13) and the
   legacy paid-course cut-over (OQ-17) are resolved by the Clean-Slate Decisions.
 
@@ -519,10 +528,12 @@ subsection only summarises.
 
 **LOCKED, NOT YET IMPLEMENTED** (remaining work of the pending lifecycle):
 
-- the **frontend lifecycle** on the application host (next, §10), following
-  the settled browser contract and the D-18 intent representation (Layer 1
-  §6.2, §10; [identity-and-authentication.md](identity-and-authentication.md),
-  *Browser error contract*);
+- the **D-18 Academy event-registration destination** (§10), and with it
+  end-to-end return-intent resumption. The rest of the frontend lifecycle is
+  implemented (Issue #98; [identity-and-authentication.md](identity-and-authentication.md),
+  *Frontend lifecycle*). It is blocked on Academy OQ-4: the direction is
+  set, but the wording, its review and a backend contract that records the
+  acknowledgement are pending;
 - a **provider adapter** for the transactional email vendor (D-22; vendor
   selection deliberately deferred). Until it exists **no verification email
   is sent** outside development and test (Layer 1 C-20), although the
@@ -589,10 +600,16 @@ implemented:
 - check-email, with resend only when the person asks;
 - verification with the token and the password, creating no session.
 
+Slice D0 is implemented (PR #102). It is a fix for the smoke-test finding
+F1: a verification link opened in a tab already on `/auth/verify` replaces
+that page's state instead of being dropped.
+
 Registration stays unreachable from the public product: no CTA emits an
 intent, and FQ-20 is open. There is no production email vendor, and the
 Terms/Privacy pages that D-20 requires before public registration do not
-exist yet.
+exist yet. The next slice (D, the event-registration destination) is not
+authorized. It waits for the OQ-4 wording and review and for a backend
+acknowledgement contract.
 
 ---
 
@@ -713,6 +730,8 @@ change after product/architecture review, especially as the open decisions in
    ~~C: the D-18 intent module~~ — **done** (end-to-end resumption deferred
    to the participant destination). ~~B: registration with consent
    discovery, check-email/resend and verification~~ — **done** (frontend).
+   ~~D0: the same-tab verification-link fix~~ — **done** (PR #102). Next:
+   D, the event-registration destination, blocked on OQ-4 (see above).
    Release dependencies remain:
    - the email vendor adapter;
    - the participant destination, with end-to-end D-18 resumption;
