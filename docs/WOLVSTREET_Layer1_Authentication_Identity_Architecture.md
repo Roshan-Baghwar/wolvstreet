@@ -1604,7 +1604,16 @@ verification, including restart's abuse controls and the request-level
 registration limit) and slice 2 (the security-email worker, provider
 abstraction and send-time tokens, without a vendor adapter) and slice 3
 (verification-email resend with the D-48 bounded overlap) and slice 4
-(D-17 pending cleanup) and the browser contract surface (Issue #94). A
-vendor adapter remains to be done, but its selection is deliberately
-deferred; the next implementation seam is the frontend Layer 1 lifecycle on
-the application host. §13.1 describes the current implementation.
+(D-17 pending cleanup) and the browser contract surface (Issue #94). The
+frontend Layer 1 lifecycle on the application host is implemented (Issue #98
+slices A, C, B and D0).
+
+What remains:
+- **The D-18 Academy event-registration destination**, and with it
+  end-to-end return-intent resumption. It is not authorized yet. It waits for
+  Academy OQ-4: the direction is set, but the acknowledgement wording, its
+  review and a backend contract that durably records the acknowledgement are
+  all pending.
+- **A vendor adapter.** Its selection is deliberately deferred.
+
+§13.1 describes the current implementation.
