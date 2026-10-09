@@ -20,6 +20,7 @@ the suite.
 """
 import atexit
 import email
+import faulthandler
 import json
 import os
 import shutil
@@ -27,6 +28,7 @@ import socketserver
 import sys
 import tempfile
 import threading
+import time
 from email import policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -148,4 +150,52 @@ import uvicorn  # noqa: E402
 
 from app.main import app  # noqa: E402
 
-uvicorn.run(app, host="127.0.0.1", port=8000, log_level="warning")
+# --- Diagnostics (the suite's own harness; nothing here changes the API) -----------------
+# A request slower than SLOW_SECONDS is logged when it finishes; one still in
+# flight after STALL_SECONDS dumps every thread's stack once, so an
+# intermittent stall leaves evidence in the CI log (stderr: Playwright pipes
+# only a web server's stderr). Only the method and path
+# are logged: never a body, header, cookie or query string.
+SLOW_SECONDS = 2.0
+STALL_SECONDS = 8.0
+in_flight: dict[int, tuple[str, str, float]] = {}
+in_flight_lock = threading.Lock()
+
+
+class RequestTimer:
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.inner(scope, receive, send)
+        key, started = id(scope), time.monotonic()
+        with in_flight_lock:
+            in_flight[key] = (scope["method"], scope["path"], started)
+        try:
+            await self.inner(scope, receive, send)
+        finally:
+            with in_flight_lock:
+                in_flight.pop(key, None)
+            elapsed = time.monotonic() - started
+            if elapsed > SLOW_SECONDS:
+                print(f"[e2e-diag] slow request {scope['method']} {scope['path']} {elapsed:.1f}s", file=sys.stderr, flush=True)
+
+
+def stall_watchdog():
+    reported = set()
+    while True:
+        time.sleep(1)
+        now = time.monotonic()
+        with in_flight_lock:
+            stalled = [(key, method, path, now - started) for key, (method, path, started) in in_flight.items()
+                       if now - started > STALL_SECONDS and key not in reported]
+        for key, method, path, age in stalled:
+            reported.add(key)
+            print(f"[e2e-diag] request in flight {age:.1f}s: {method} {path}; "
+                  f"{len(in_flight)} in flight; {threading.active_count()} threads; stacks follow", file=sys.stderr, flush=True)
+            faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
+
+
+threading.Thread(target=stall_watchdog, daemon=True).start()
+uvicorn.run(RequestTimer(app), host="127.0.0.1", port=8000, log_level="warning")

@@ -23,6 +23,7 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     { command: `"${python}" e2e/backend.py`, url: 'http://127.0.0.1:8000/api/v1/health', reuseExistingServer: false, timeout: 60_000 },
-    { command: 'npm run dev', url: 'http://localhost:5174/', reuseExistingServer: !process.env.CI, timeout: 60_000 },
+    // DIAGNOSTIC (Issue #98 stall investigation, not for merge): Vite's proxy debug log on stderr.
+    { command: 'npm run dev', url: 'http://localhost:5174/', reuseExistingServer: !process.env.CI, timeout: 60_000, env: { DEBUG: 'vite:proxy' } },
   ],
 })
