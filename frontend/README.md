@@ -23,7 +23,8 @@ src/
   content/site.js        navigation, environments and working copy
   content/home.js        homepage working copy
   content/academy.js     Academy working copy
-  pages/app/             SignIn, Account (the minimal Layer 1 home)
+  pages/app/             SignIn, Register, CheckEmail, Verify, Account (the minimal Layer 1 home)
+  components/forms/      Field, Consent, FormMessage (application-host forms)
   session/               the session view: sessionModel (states, sign-out outcomes, revalidation),
                          SessionProvider, useSession, RequireSession, signInErrors
   intent/                the D-18 return intent: returnIntent (the one module that reads and writes it), useIntentEntry
@@ -33,7 +34,8 @@ src/
   styles/                fonts, tokens, base, motion
   api/client.js          the single backend seam (same-origin /api/v1)
   api/academy.js         public Academy events (GET /academy/events, GET /academy/events/{slug})
-  api/auth.js            GET /auth/me, POST /auth/login, POST /auth/logout
+  api/auth.js            GET /auth/me, POST /auth/login, POST /auth/logout, GET /auth/registration-terms,
+                         POST /auth/register, POST /auth/resend-verification, POST /auth/verify-email
 tests/                   node:test: SSR rendering, foundation rules, API client, Academy events and pages,
                          the session contract and the application routes
 e2e/                     Playwright (Chromium): browser journeys against the real API (e2e/backend.py)
@@ -51,6 +53,9 @@ Application host (`AppLayout`, `app.wolvstreet.com`, Issue #98 slice A):
 |---|---|
 | `/auth/sign-in` | Neutral while `/auth/me` is first in flight; signed in → `/account`; anonymous or unavailable → the form. Sign-in is `POST /auth/login` (204, the cookie is set), then `/auth/me`. |
 | `/account` | Protected. The minimal Layer 1 home: the identity `/auth/me` returned. |
+| `/auth/register` | Shows the form **only** with a valid, unexpired `academy.event.register` return intent. Otherwise it shows a fallback (accounts come with event registration; links to the Academy and sign-in) and no form. This is a presentation gate, not authorization. Signed in → `signedInDestination()`. Consent versions are read from `GET /auth/registration-terms` each time and sent back exactly; without them (loading, `503 registration_unavailable`, a failure) the form cannot be submitted. A 202 goes to `/auth/check-email`. |
+| `/auth/check-email` | Reachable directly, with or without an intent or session. It explains that the address must be verified with its link and password. Resend (`POST /auth/resend-verification`) happens only when the person asks, and every address gets the same answer. The address comes from page memory (`session/pendingRegistration.js`), never the URL, history or storage, so a reload asks again. |
+| `/auth/verify#token=…` | The token is read from the fragment only, kept in page memory and removed from the address bar at once, so a reload shows "link not available" and never reuses it. Activation sends the token **and** the candidate password (D-53). Success says the address is verified and leads to sign-in; no session is created. Not gated by an intent or session. |
 
 The session view has four states: `resolving`, `authenticated`, `anonymous` (only the expected `/auth/me` answer, 401 `authentication_required`; a 401 with any other or no code is `unavailable`) and `unavailable` (unreachable, 5xx, anything unexpected). A protected route waits while resolving, sends an anonymous visitor to sign-in once, and shows a retryable state when unavailable; it never redirects on an outage. The view is re-read on focus while anonymous or unavailable, at most every 15 s. Sign-out is claimed only on its 204: a refusal keeps the session, and a failure with no answer is settled by `/auth/me`. Nothing about authentication is kept in `localStorage`, `sessionStorage` or a readable cookie; the session is the backend's HttpOnly `__Host-` cookie. Every API call is authorized again by the server.
 
@@ -74,7 +79,27 @@ The session view has four states: `resolving`, `authenticated`, `anonymous` (onl
 
 **Limitation.** `academy.event.register` has no destination yet (`destination: null`). After sign-in, a signed-in visitor goes to the Layer 1 home and the intent is kept for the flow that will use it. The public Academy Register action is unchanged and still leads to `/access`. End-to-end resumption is **not** implemented or proven. It will be integrated and tested with the participant destination when that is designed and authorized.
 
-There is no standalone account creation (FQ-20 is open): accounts will be created through event registration, which is not open yet.
+### Registration lifecycle (Issue #98 slice B)
+
+The pages branch on status and stable code only (`session/lifecycleErrors.js`, `session/signInErrors.js`):
+
+| Answer | Shown as |
+|---|---|
+| register 202 | Generic: "Registration received", then the address must be verified. It never says that an account exists, is new or is active, or that an email was sent. |
+| `invalid_email`, `invalid_full_name`, `password_rejected`, or a 422 list | Field errors with `aria-invalid` and `aria-describedby`. Focus moves to the form message, and the password is cleared. |
+| `consent_version_mismatch`, or a 422 on `accepted_*` | The versions are read again, both boxes are unticked, and the person must accept again. |
+| `registration_throttled`, `resend_verification_throttled`, `email_verification_throttled` | A `Retry-After` countdown with submit disabled. Nothing is retried automatically. |
+| `registration_unavailable`, `request_origin_rejected`, anything unexpected | "Not available right now" |
+| status 0, or 5xx | "Could not be reached", and the person can try again |
+| resend 202 | The same for every address, and noncommittal about issuance and delivery: "Request received. The answer is the same for every address, so this page cannot confirm whether a verification link was issued or delivered. If you have a working link, use the most recent one." |
+| `verification_failed`, or 422 | One message for every cause: an unknown, expired, used or superseded link, a wrong password, or an identity that is not pending |
+| sign-in `email_verification_required` | Says the address must be verified, and links to check-email with the typed address kept in page memory |
+
+**Limitations.**
+- **Registration is not reachable from the product.** Nothing in the public product emits an intent, and standalone registration (FQ-20) is open. The browser suite reaches it through a test-only intent-bearing entry.
+- **No production email vendor** (D-22). Verification email works only through the backend's local SMTP catcher provider in development and test, and the pages never claim that an email was sent or delivered.
+- **No participant destination for `academy.event.register`.** After verification and sign-in the person reaches `/account`, and the intent is kept. End-to-end resumption is not proven.
+- **No Terms of Service or Privacy Policy pages yet.** The consent controls name only the versions. D-20 makes those pages a precondition for public registration.
 
 The public site and the application are one build. Which host serves which paths is a hosting rule. Set `VITE_APP_ORIGIN` (for example `https://app.wolvstreet.com`) at build time so links into the application leave the public host; unset, they stay on the current origin.
 
@@ -104,6 +129,6 @@ npx playwright install chromium # once
 npm run e2e
 ```
 
-Playwright starts the real API with `e2e/backend.py` (a throwaway SQLite database seeded with the test identities in `e2e/identity.json`; `backend/.env` is not read) and the Vite dev server, then runs the journeys in `e2e/` in Chromium with no retries. The backend's Python defaults to `backend/.venv`; set `WOLVS_E2E_PYTHON` to use another. CI runs it as **Frontend Browser Suite**, a trial job that is not yet required (promotion criterion in `.github/workflows/frontend-e2e.yml`).
+Playwright starts the real API with `e2e/backend.py`, with a throwaway SQLite database seeded with the test identities in `e2e/identity.json` (`backend/.env` is not read). Alongside it run the backend's own security-email worker and local SMTP catcher provider, which deliver to a catcher in that process, readable at `127.0.0.1:8025`. Playwright also starts the Vite dev server, then runs the journeys in `e2e/` in Chromium with no retries. The backend's Python defaults to `backend/.venv`; set `WOLVS_E2E_PYTHON` to use another. CI runs it as **Frontend Browser Suite**, a trial job that is not yet required (promotion criterion in `.github/workflows/frontend-e2e.yml`).
 
-The suite proves the local, single-origin setup only. Production `www` → `app` navigation, deep links on the application host, the `__Host-` cookie over HTTPS and `/api` routing are deployment acceptance checks.
+The suite proves the local, single-origin setup only. Production `www` → `app` navigation, deep links on the application host, the `__Host-` cookie over HTTPS, `/api` routing and real email delivery are deployment and release acceptance checks.

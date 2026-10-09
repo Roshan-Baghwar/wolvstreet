@@ -21,3 +21,34 @@ export function signIn({ email, password }) {
 export function signOut() {
   return apiRequest('/auth/logout', { method: 'POST' })
 }
+
+// The published Terms of Service and Privacy Policy versions (D-20), or
+// ApiError 503 `registration_unavailable` while either is unpublished.
+export function fetchRegistrationTerms({ signal } = {}) {
+  return apiRequest('/auth/registration-terms', { signal })
+}
+
+// 202 for every address and every outcome (new, restarted pending, or any
+// other identity left unchanged): it never says which, nor that an email was
+// sent (D-17, D-53).
+export function register({ email, password, fullName, termsOfServiceVersion, privacyPolicyVersion }) {
+  return apiRequest('/auth/register', {
+    method: 'POST',
+    json: {
+      email, password, full_name: fullName,
+      accepted_terms_of_service_version: termsOfServiceVersion,
+      accepted_privacy_policy_version: privacyPolicyVersion,
+    },
+  })
+}
+
+// 202 for every address and outcome; never says whether anything was queued.
+export function resendVerification({ email }) {
+  return apiRequest('/auth/resend-verification', { method: 'POST', json: { email } })
+}
+
+// Both proofs (D-53): the link's token and the current candidate password.
+// Creates no session (D-18).
+export function verifyEmail({ token, password }) {
+  return apiRequest('/auth/verify-email', { method: 'POST', json: { token, password } })
+}
