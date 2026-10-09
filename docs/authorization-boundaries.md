@@ -66,7 +66,7 @@ must be unrevoked and within its absolute and idle lifetimes, and its identity
 ACTIVE with a verified email address, all read from the database in one
 statement. Missing, malformed, unknown, revoked or expired sessions and
 inactive or unverified identities all return the same
-`401 Authentication required.`; a 401 never clears the cookie. A resolved
+`401 authentication_required` body (Issue #94); a 401 never clears the cookie. A resolved
 session is authenticated activity (D-35) and is renewed at most every five
 minutes before the handler runs. `get_current_user` (alias
 `require_authenticated_user`) returns its identity. The role dependencies
@@ -103,7 +103,7 @@ Primitives:
 | `require_any_role(*roles)` | holds at least one of `roles` (empty set rejected at import time) | 401 / 403 |
 | `get_current_admin` | holds ADMIN. This is a named dependency so route inventories and tests can find every admin route. | 401 / 403 |
 
-403 responses use one generic message and do not name the missing role.
+403 responses are one generic `403 forbidden` body (Issue #94) and do not name the missing role.
 
 ## Layer 3 — Domain participation
 
@@ -191,8 +191,8 @@ After the clean-slate reset the application mounts only the foundation:
 | Class | Routes | Guard |
 |---|---|---|
 | Admin | `/academy/admin/…` (Phase 3 Task 05) | `get_current_admin` |
-| Identity | `GET /auth/me` (`current_session`); `/academy/me/…` (Phase 3 Task 05, `get_current_user`) | session cookie |
-| Public | `/`, `/health`, `/ready`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/register`, `POST /auth/verify-email`; `GET /academy/events…` (Phase 3 Task 05) | none (state-changing requests still need the application origin, D-44) |
+| Identity | `GET /auth/me`, `POST /auth/change-password` (`current_session`); `/academy/me/…` (Phase 3 Task 05, `get_current_user`) | session cookie |
+| Public | `/`, `/health`, `/ready`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/registration-terms` (Issue #94), `POST /auth/register`, `POST /auth/verify-email`, `POST /auth/resend-verification`; `GET /academy/events…` (Phase 3 Task 05) | none (state-changing requests still need the application origin, D-44) |
 
 Structural tests replace the Task 04 counts (Clean-Slate D11):
 

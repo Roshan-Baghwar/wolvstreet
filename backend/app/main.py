@@ -3,10 +3,12 @@ import logging
 import traceback
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes import academy_admin, academy_participant, academy_public, auth, health
+from app.core.api_errors import INTERNAL_ERROR, request_validation_error
 from app.core.config import get_settings
 from app.core.request_security import RequestOriginGuard
 
@@ -23,6 +25,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
+app.add_exception_handler(RequestValidationError, request_validation_error)
 
 
 @app.middleware("http")
@@ -33,7 +36,7 @@ async def safe_server_errors(request, call_next):
         # Do not log exception messages/SQL parameters, request bodies or auth headers.
         frames = [(frame.filename, frame.lineno, frame.name) for frame in traceback.extract_tb(exc.__traceback__)]
         logger.error("Unhandled request failure type=%s frames=%s", type(exc).__name__, frames)
-        return JSONResponse({"detail": "An unexpected server error occurred. Please try again."}, status_code=500)
+        return JSONResponse({"detail": INTERNAL_ERROR}, status_code=500)
 
 # The browser API is same-origin /api/v1 on each host (D-14, D-40): no CORS.
 # The Origin / Fetch Metadata guard runs before routing (D-44); the host check,

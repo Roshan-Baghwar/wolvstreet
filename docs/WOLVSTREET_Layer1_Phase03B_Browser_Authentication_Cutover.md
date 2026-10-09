@@ -258,6 +258,11 @@ Navigation outside the API prefix is not guarded (D-46).
 | 422 | Request shape | validation error |
 | 429 | Login throttled | `{"detail": {"code": "login_throttled", …}}` + `Retry-After` |
 
+*(Since Issue #94 (2026-10-09) every error body above that is a plain string is a
+coded `{"detail": {"code", "message"}}` body, and validation errors no longer echo
+input; the current contract is the *Browser error contract* in
+[identity-and-authentication.md](identity-and-authentication.md).)*
+
 No 401 carries `WWW-Authenticate` (there is no HTTP authentication scheme for
 cookie sessions) and none clears the cookie. OpenAPI documents the cookie as
 the `SessionCookie` API-key scheme and the login/logout responses above; the

@@ -389,7 +389,12 @@ PENDING_IDENTITY_LIFETIME = timedelta(days=7)  # D-17: then eligible for cleanup
 
 class RegistrationError(ValueError):
     """The submitted registration details are not acceptable. The message is
-    safe to show: it describes the input, never the state of any account."""
+    safe to show and ``code`` is stable (Issue #94): both describe the input
+    and the published consent versions, never the state of any account."""
+
+    def __init__(self, message: str, code: str) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class RegistrationOutcome(str, Enum):
@@ -427,18 +432,19 @@ def prepare_registration(*, email: str, password: str, full_name: str, accepted_
     try:
         email = validated_email(email)
     except (ValueError, ValidationError):
-        raise RegistrationError("A valid email address is required.")
+        raise RegistrationError("A valid email address is required.", "invalid_email")
     full_name = full_name.strip()
     if not full_name or len(full_name) > FULL_NAME_MAX_LENGTH:
-        raise RegistrationError(f"Full name must be 1-{FULL_NAME_MAX_LENGTH} characters.")
+        raise RegistrationError(f"Full name must be 1-{FULL_NAME_MAX_LENGTH} characters.", "invalid_full_name")
     settings = get_settings()
     published = (settings.TERMS_OF_SERVICE_VERSION, settings.PRIVACY_POLICY_VERSION)
     if not all(published) or (accepted_terms_of_service_version, accepted_privacy_policy_version) != published:
-        raise RegistrationError("The current Terms of Service and Privacy Policy must be accepted.")
+        raise RegistrationError("The current Terms of Service and Privacy Policy must be accepted.",
+                                "consent_version_mismatch")
     try:
         assess_new_password(password, email=email, full_name=full_name, breach_checker=breach_checker)
     except PasswordRejected as exc:
-        raise RegistrationError(str(exc)) from None
+        raise RegistrationError(str(exc), "password_rejected") from None
     return PreparedRegistration(email=email, full_name=full_name, terms_of_service_version=published[0],
                                 privacy_policy_version=published[1], candidate_hash=hash_new_password(password))
 

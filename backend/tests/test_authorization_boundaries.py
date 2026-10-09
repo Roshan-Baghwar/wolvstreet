@@ -139,7 +139,7 @@ def test_role_primitives_reject_empty_role_sets():
 def test_forbidden_does_not_describe_the_missing_role(probe):
     response = probe.get("/admin", headers=auth(make_user("member@example.com", IdentityRole.STAFF)))
     assert response.status_code == 403
-    assert response.json() == {"detail": "You do not have access to this resource."}
+    assert response.json() == {"detail": {"code": "forbidden", "message": "You do not have access to this resource."}}
 
 
 # --- Layer separation ---------------------------------------------------------------
@@ -148,13 +148,13 @@ IDENTITY_LAYER = ("app/core/deps.py", "app/services/identity.py", "app/models/id
                   "app/api/routes/auth.py", "app/core/passwords.py", "app/services/credentials/__init__.py",
                   "app/services/credentials/policy.py", "app/services/credentials/breach.py",
                   "app/services/auth_sessions.py", "app/core/session_cookie.py", "app/core/request_security.py",
-                  "app/core/client_ip.py", "app/services/login_throttle.py",
+                  "app/core/client_ip.py", "app/services/login_throttle.py", "app/core/api_errors.py",
                   "app/services/security_email.py")  # D-47: security email is part of the identity layer
 
 # The only application modules the identity/platform-authorisation layer may
 # depend on. Product domains are layered on top of it, never underneath.
 IDENTITY_LAYER_DEPENDENCIES = {
-    "app.core.config", "app.core.deps", "app.core.passwords", "app.core.time",
+    "app.core.api_errors", "app.core.config", "app.core.deps", "app.core.passwords", "app.core.time",
     "app.core.request_security", "app.core.client_ip", "app.services.login_throttle",
     "app.models", "app.models.enums", "app.models.identity",
     "app.schemas.auth", "app.services.identity", "app.services.auth_sessions", "app.core.session_cookie",

@@ -4,6 +4,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import APIKeyCookie
 from sqlmodel import Session, create_engine
 
+from app.core.api_errors import AUTHENTICATION_REQUIRED, FORBIDDEN
 from app.core.config import get_settings
 from app.core.request_security import is_application_host
 from app.core.session_cookie import SESSION_COOKIE_NAME
@@ -50,7 +51,7 @@ def get_session() -> Generator[Session, None, None]:
 def _unauthenticated() -> HTTPException:
     # Never clears the cookie: only explicit logout does (D-40). A 401 for an
     # older request must not destroy a cookie a newer login set in another tab.
-    return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+    return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=AUTHENTICATION_REQUIRED)
 
 
 def _commit_keeping_snapshot(db: Session) -> None:
@@ -99,7 +100,7 @@ require_authenticated_user = get_current_user
 
 
 def _forbidden() -> HTTPException:
-    return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have access to this resource.")
+    return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=FORBIDDEN)
 
 
 def require_any_role(*roles: IdentityRole) -> Callable[..., UserAccount]:

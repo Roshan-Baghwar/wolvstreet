@@ -37,7 +37,7 @@ from app.services.identity import (
     suspend_identity,
 )
 from app.services.login_throttle import password_change_throttle_key
-from tests.auth_helpers import APP_ORIGIN, ME, app_client, cookie, login, session_for, sign_in
+from tests.auth_helpers import APP_ORIGIN, AUTHENTICATION_REQUIRED, ME, app_client, cookie, login, session_for, sign_in
 
 CHANGE = "/api/v1/auth/change-password"
 EMAIL = "person@example.com"
@@ -189,7 +189,7 @@ def test_other_identities_sessions_are_not_touched(client):
 def test_unauthenticated_requests_are_401_and_count_nothing(client, headers):
     user_id = make_user()
     response = change(client, headers)
-    assert response.status_code == 401 and response.json() == {"detail": "Authentication required."}
+    assert response.status_code == 401 and response.json() == AUTHENTICATION_REQUIRED
     assert "set-cookie" not in response.headers
     assert verify_password(PASSWORD, identity(user_id).hashed_password)
     with Session(engine) as session:
@@ -291,7 +291,8 @@ def test_new_password_is_judged_by_the_existing_credential_policy(client, new_pa
     with pytest.raises(PasswordRejected) as expected:
         assess_new_password(new_password, email=EMAIL, full_name="Test Person")
     response = change(client, headers, new=new_password)
-    assert response.status_code == 422 and response.json() == {"detail": str(expected.value)}
+    assert response.status_code == 422
+    assert response.json() == {"detail": {"code": "password_rejected", "message": str(expected.value)}}
     assert_nothing_changed(user_id, [headers])
 
 
@@ -324,7 +325,7 @@ def test_a_breached_new_password_is_refused(client, monkeypatch):
     user_id = make_user()
     headers = session_for(engine, user_id)
     response = change(client, headers)
-    assert response.status_code == 422 and "data breach" in response.json()["detail"]
+    assert response.status_code == 422 and "data breach" in response.json()["detail"]["message"]
     assert_nothing_changed(user_id, [headers])
 
 

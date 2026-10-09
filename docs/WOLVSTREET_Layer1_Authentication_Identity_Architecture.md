@@ -2,9 +2,9 @@
 
 > Status: **READY FOR IMPLEMENTATION** — Architecture Council review complete (decisions D-01 to D-22; session decisions D-29, D-35 to D-39; browser cutover decisions D-40 to D-46; transactional security email decisions D-47 to D-52; pending-registration credential binding decision D-53). Phase 03A session infrastructure (§7.5) activated by the Phase 03B browser authentication cutover (§7.6, [cutover record](WOLVSTREET_Layer1_Phase03B_Browser_Authentication_Cutover.md))
 > Scope: Internal — Layer 1 only
-> Last Updated: 2026-10-08
+> Last Updated: 2026-10-09
 > Source of Truth: Yes — for the **target** Layer 1 authentication and identity architecture. Not for the current implementation, which [identity-and-authentication.md](identity-and-authentication.md) describes (§13.1)
-> Maturity: Target architecture, **partly implemented**. The identity foundation, credentials, sessions, browser authentication and password change are implemented; slice 1 of the pending-registration lifecycle is implemented (registration with consent and a request-level limit, restart with its verification-email abuse controls, the durable verification-email intent, and credential-bound verification with the D-20 consent guard; D-20, D-49, D-50, D-51, D-52.2, D-52.5, D-53); slice 2 implements the security-email worker, the provider abstraction and send-time token generation (D-51, D-52.1 to D-52.4; delivery protocol P-1 to P-15), but no vendor adapter exists (D-22, C-20), so no email is sent outside the tests; slice 3 implements verification-email resend (on the same abuse controls) and the D-48 bounded overlap, materialised at an issuance's first token-hash commit (D-48 to D-50, D-52, D-53); slice 4 implements D-17 pending cleanup, which removes an expired pending identity with its pending-phase consent (D-17, D-20 clarification, D-52.6); the frontend lifecycle is not yet implemented. §13.1 is the authoritative current-vs-target map; nothing in §3–§11 should be read as implemented unless §13.1 says so
+> Maturity: Target architecture, **partly implemented**. The identity foundation, credentials, sessions, browser authentication and password change are implemented; slice 1 of the pending-registration lifecycle is implemented (registration with consent and a request-level limit, restart with its verification-email abuse controls, the durable verification-email intent, and credential-bound verification with the D-20 consent guard; D-20, D-49, D-50, D-51, D-52.2, D-52.5, D-53); slice 2 implements the security-email worker, the provider abstraction and send-time token generation (D-51, D-52.1 to D-52.4; delivery protocol P-1 to P-15), but no vendor adapter exists (D-22, C-20), so no email is sent outside the tests; slice 3 implements verification-email resend (on the same abuse controls) and the D-48 bounded overlap, materialised at an issuance's first token-hash commit (D-48 to D-50, D-52, D-53); slice 4 implements D-17 pending cleanup, which removes an expired pending identity with its pending-phase consent (D-17, D-20 clarification, D-52.6); the browser contract surface is implemented (consent-version discovery, the `/auth/verify` link, stable error codes; Issue #94, no decision added); the frontend lifecycle is not yet implemented. §13.1 is the authoritative current-vs-target map; nothing in §3–§11 should be read as implemented unless §13.1 says so
 
 **Derives from:** [WOLVSTREET_ARCHITECTURE.md](WOLVSTREET_ARCHITECTURE.md),
 [Product Architecture v2 §48.1](WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md#481-public-surface-identity-and-the-portal).
@@ -407,6 +407,19 @@ durable verification-email intent. Restart semantics refined by D-53, §6.10.)*
 proves control of the email channel but is not sufficient on its own;
 activation also requires proof of the identity's current candidate
 credential. Verification remains link-based and still creates no session.)*
+
+*(Browser contract, Issue #94 — no decision added; aligns the implementation
+with the link above. The link is `APP_ORIGIN/auth/verify#token=…`: a
+**frontend route** on the application host, never an API endpoint and never
+a state-changing GET. The page reads the token from the fragment, removes it
+from the address bar (`history.replaceState`) before anything else loads,
+keeps it in memory only, loads no third-party resources, and submits it with
+the candidate password to `POST /api/v1/auth/verify-email`. Every failure is
+one generic answer, `400 verification_failed`. The link carries no return
+intent (§10). `APP_ORIGIN/auth/reset#token=…` is **reserved** for completing
+a D-10 password reset, with the same handling; reset itself is not designed
+here. `/auth/*` on the application host is the frontend namespace for
+unauthenticated Layer 1 pages, distinct from the API's `/api/v1/auth/*`.)*
 
 ### 6.3 Password policy and storage (LOCKED — D-08, D-21)
 
@@ -1147,6 +1160,41 @@ Continuation:
 **IMPLEMENTATION DETAIL:** the intent format and the storage/transport of the
 short-lived intent state (it is never a credential).
 
+*(Representation, Issue #94 — implementation guidance under D-18, no decision
+added; the frontend lifecycle task implements it.)*
+
+- **Typed, never a location.** An intent is `{kind, params}`. `kind` comes
+  from a closed frontend registry; each kind has strictly validated params,
+  and the application maps the kind to an internal route. Intent data is
+  never used as a URL or path, and no API route accepts a `return_to`,
+  `next` or redirect parameter; the backend never redirects. Registry v1 has
+  one kind: `academy.event.register` with `slug` matching
+  `^[a-z0-9-]{1,100}$`. Kinds are added only with their flows.
+- **One active intent per browser.** It is one versioned `localStorage`
+  record, `{v: 1, kind, params, created_at}`: non-secret navigation state,
+  never a password, token, session identifier or email address. Per-tab
+  independent intents are deferred.
+- **Written only deliberately.** Only entry to the application host through
+  an intent-bearing link (`?intent=<kind>&<params>`, from a `www` CTA or an
+  in-app CTA) writes it. A valid intent replaces the existing record (last
+  deliberate entry wins); an unknown or malformed one is ignored and leaves
+  the record untouched; the parameters are then removed from the address
+  bar. No other page load writes or clears it, so opening the verification
+  link in a new tab cannot destroy or substitute it.
+- **Read after authentication.** After a successful sign-in, or when a
+  signed-in user enters with an intent, the record is validated (version,
+  kind, params, expiry) and the user is routed to the mapped destination.
+  The record is cleared when that destination renders. The destination
+  re-checks identity, participation and authorization and asks for
+  confirmation; it never completes an action by itself. An invalid or
+  expired record is deleted and the user lands on the Layer 1 home.
+- **Bounded.** The record expires 60 minutes after `created_at` and is never
+  refreshed. It is cleared on consumption, on expiry or invalidity when
+  read, on visible cancellation and on explicit logout; an ordinary 401
+  does not clear it.
+- **Same browser only.** Verification on another device lands on the Layer 1
+  home; nothing is transferred.
+
 ---
 
 ## 11. Security requirements
@@ -1244,7 +1292,8 @@ expose a genuine architectural conflict:
   semantics within D-51 and D-52; outbox schema, backoff and retry limits remain
   implementation detail; the send-deadline duration is operational
   configuration);
-- exact return-intent format and intent-state storage;
+- exact return-intent format and intent-state storage *(representation guidance
+  settled in §10, Issue #94)*;
 - exact mechanism for restarting a pending registration (within D-17)
   *(architectural semantics settled by D-53, §6.10; schema, lock ordering and
   API shape remain implementation detail)*;
@@ -1376,6 +1425,7 @@ Summary of the current state against this architecture:
 | Password reset / change | Change implemented: `POST /auth/change-password` (Phase 03C, [record](WOLVSTREET_Layer1_Phase03C_Password_Change.md)). Reset not implemented (blocked by C-20) | D-10, D-29 |
 | Rate limiting | Login: per client IP + identifier and per client IP, independent transaction before Argon2id (Phase 03B, D-41). Password change: current-password check per identity, same pattern (Phase 03C). Email verification and registration: per client IP, same pattern, before any Argon2id work (slice 1). Restart and resend: one shared per-identity cooldown and committed-intent budget (slices 1 and 3). Resend: per client IP, same pattern, before any identity work (slice 3). Reset not yet | Required (§11.1) |
 | Browser API | Relative same-origin `/api/v1`; no API URL configuration (Phase 03B) | Relative `/api/v1` (D-14) — **implemented** |
+| Browser contract | Issue #94: `GET /auth/registration-terms` returns only the published Terms/Privacy versions (`503 registration_unavailable` while either is unpublished); verification link `APP_ORIGIN/auth/verify#token=…`, `/auth/reset#token=…` reserved; every deliberate error is `{"detail": {"code", "message"}}` with stable codes, generic answers one code and one body across causes; request-validation errors keep FastAPI's list without `input` or `ctx`; return intent not implemented (frontend lifecycle) | Frontend link handling (§6.2), D-20 consent, enumeration resistance (D-09, D-10, D-17), typed return intent (D-18, §10) — **implemented** except the frontend |
 | CORS | Removed; replaced by the Origin / Fetch Metadata guard (Phase 03B, D-44) | Not part of the architecture (D-14) — **implemented** |
 | Admin UI | None in the current frontend | `app.wolvstreet.com/admin` (D-15) |
 
@@ -1418,6 +1468,7 @@ that now settles the target; the repository change still has to happen.
 | C-20 | Email delivery | No transactional email capability exists | D-22 | **Partly resolved (pending-lifecycle slice 2):** the security-email worker, provider abstraction and send-time token generation are implemented; a vendor adapter remains (implementation and procurement) |
 | C-21 | Legal pages | No Terms or Privacy pages exist (`frontend/src/content/site.js`: "there are no legal pages yet") | D-20 | **Launch blocker** for public registration |
 | C-22 | Verification and registration token handling | `verify_email` (`services/identity.py`) activates on the token alone, locks only the token row (not the `UserAccount` anchor) and leaves other outstanding tokens valid; `issue_email_verification_token` generates the token synchronously in the registration transaction and deletes earlier unconsumed tokens; `register_account` and the `/auth/register` route describe that synchronous token as the hand-off point for future email delivery | D-36, D-48, D-49, D-52.1, D-52.2, D-53 | **Resolved (pending-lifecycle slice 1):** two-proof activation under the `UserAccount` anchor; no token generated at registration; tokens bound to their intent; code comments corrected |
+| C-23 | Verification link path | The security-email worker built `APP_ORIGIN/verify-email#token=…` (`VERIFICATION_LINK_PATH`, `services/security_email_delivery.py`), and [identity-and-authentication.md](identity-and-authentication.md) documented it, against §6.2's `app.wolvstreet.com/auth/verify#token=…` | §6.2 (D-07, D-18) | **Resolved (Issue #94):** the link is `APP_ORIGIN/auth/verify#token=…`; no vendor had sent a link, so nothing needed compatibility |
 
 Consistent with existing documentation (no conflict): one identity across the
 ecosystem; no per-product accounts; no generic `ProductMembership` table;
@@ -1505,6 +1556,7 @@ one, the later entry says so.
 | 12 | 2026-10-08 | Architecture Council ratification recorded as clarifications of D-17 (§5.2) and D-20 (§9), no new decision: D-17 cleanup deletes the legal-consent records of an abandoned, never-activated pending identity with it; consent retention for identities that became `ACTIVE` stays deferred. Implementation-state update for pending-lifecycle slice 4 (pending cleanup) in the Maturity line, §13.1 summary and rows and the closing status; D-01 to D-53 unchanged |
 | 13 | 2026-10-08 | Implementation-state update (no decision added or changed): the maintenance entrypoint (Issue #90 task A) that runs D-17 pending cleanup, D-38 session cleanup and login-throttle cleanup recorded in the §13.1 summary and pending-cleanup row; D-01 to D-53 unchanged |
 | 14 | 2026-10-08 | Implementation-state update (no decision added or changed): the local SMTP catcher provider for development and test (Issue #90 task B, delivery protocol Q12) recorded in the §13.1 summary, the verification-delivery row and the closing paragraph; C-20 unchanged (no vendor adapter); D-01 to D-53 unchanged |
+| 15 | 2026-10-09 | Browser/backend contract settlement (Issue #94; no decision added or changed): §6.2 records the verification link as the frontend route `/auth/verify`, reserves `/auth/reset` and the `/auth/*` frontend namespace; §10 and §12.2 record the D-18 intent representation guidance (one typed, deliberate, short-lived intent per browser); §13.1 gains the browser-contract row and the Maturity line, summary and closing status follow; C-23 (link path) added and resolved; D-01 to D-53 unchanged |
 
 ### 14.2 Changing this document
 
@@ -1536,5 +1588,7 @@ verification, including restart's abuse controls and the request-level
 registration limit) and slice 2 (the security-email worker, provider
 abstraction and send-time tokens, without a vendor adapter) and slice 3
 (verification-email resend with the D-48 bounded overlap) and slice 4
-(D-17 pending cleanup); a vendor adapter is the next implementation seam.
-§13.1 describes the current implementation.
+(D-17 pending cleanup) and the browser contract surface (Issue #94). A
+vendor adapter remains to be done, but its selection is deliberately
+deferred; the next implementation seam is the frontend Layer 1 lifecycle on
+the application host. §13.1 describes the current implementation.

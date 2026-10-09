@@ -3,7 +3,8 @@
 Implementation-state note for Layer 1 identity and authentication (first
 written for Phase 2 Task 02; reconciled 2026-10-06, `dev` after PR #82;
 updated 2026-10-07 for slice 1 of the V2 pending-registration lifecycle and
-2026-10-08 for slice 4, pending cleanup). It
+2026-10-08 for slice 4, pending cleanup; 2026-10-09 for the browser contract
+surface, Issue #94). It
 describes **what the code does today**. The target architecture is the
 [Layer 1 Authentication & Identity Architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md),
 whose locked decisions D-01 to D-53 win wherever this note differs; its §13.1
@@ -14,8 +15,8 @@ maps current vs target. Product intent lives in
 
 | Label | Scope | Sections below |
 |---|---|---|
-| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle; **slice 2**: the security-email worker (send-time tokens, lease and attempt fence, retries, deadline) and the provider abstraction, without a vendor adapter; **slice 3**: verification-email resend and the D-48 bounded overlap; **slice 4**: D-17 pending cleanup | *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification*, *Security-email delivery*, *Resend and token overlap*, *Pending cleanup* |
-| **ARCHITECTURE / TARGET** | The rest of the pending-identity lifecycle (D-17, D-47 to D-53): a transactional email vendor adapter (D-22), the frontend lifecycle | *Remaining target lifecycle* |
+| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle; **slice 2**: the security-email worker (send-time tokens, lease and attempt fence, retries, deadline) and the provider abstraction, without a vendor adapter; **slice 3**: verification-email resend and the D-48 bounded overlap; **slice 4**: D-17 pending cleanup; **browser contract surface** (Issue #94): consent-version discovery, the `/auth/verify` link, stable error codes, validation errors that do not echo input | *Browser error contract*, *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification*, *Security-email delivery*, *Resend and token overlap*, *Pending cleanup* |
+| **ARCHITECTURE / TARGET** | The rest of the pending-identity lifecycle (D-17, D-47 to D-53): the frontend lifecycle (next), a transactional email vendor adapter (D-22; vendor selection deferred) | *Remaining target lifecycle* |
 | **DEFERRED / OPEN** | Password recovery (separate, later), MFA, passkeys, social login, email change and others | *Deferred and separate* |
 | **LEGACY / RETIRED** | JWT, bearer tokens, `/auth/token`, CORS, bcrypt, `ACTIVE`/`DISABLED`, the `MEMBER` role, ACTIVE-unverified self-registration | Mentioned only where they explain a migration |
 
@@ -180,14 +181,21 @@ Self-service launch still depends on the remaining target lifecycle below
 (email delivery above all) and on the legal pages (architecture C-21).
 
 ```
+GET  /api/v1/auth/registration-terms                                 → 200 {terms_of_service_version,
+                                                                            privacy_policy_version}
+                                                                       503 registration_unavailable
 POST /api/v1/auth/register      {email, password, full_name,
                                  accepted_terms_of_service_version,
                                  accepted_privacy_policy_version}   → 202 {verification_required: true, detail}
+                                                                       422 invalid_email · invalid_full_name ·
+                                                                           consent_version_mismatch · password_rejected
                                                                        429 registration_throttled
 POST /api/v1/auth/verify-email  {token, password}                    → 200 {email_verified: true}
-                                                                       400 one generic failure
+                                                                       400 verification_failed (one generic failure)
                                                                        429 email_verification_throttled
 ```
+
+Error bodies follow the *Browser error contract* below.
 
 - **Request-level limit first (D-50).** The route counts the request per
   client IP (`record_registration_attempt`,
@@ -218,9 +226,22 @@ POST /api/v1/auth/verify-email  {token, password}                    → 200 {em
   back together; there is never an identity change without its intent.
 - **Legal consent (D-20, C-10).** The request must carry the currently
   published versions (`TERMS_OF_SERVICE_VERSION`, `PRIVACY_POLICY_VERSION`
-  settings); a mismatch is 422. While either setting is empty (the default:
-  no legal page is published yet, C-21) no registration is accepted. Every
-  accepted registration, including a restart, records its acceptance.
+  settings); a mismatch is `422 consent_version_mismatch`. While either
+  setting is empty (the default: no legal page is published yet, C-21) no
+  registration is accepted. Every accepted registration, including a
+  restart, records its acceptance.
+- **Consent discovery (Issue #94).** `GET /auth/registration-terms` is how a
+  browser learns the versions: public, unauthenticated, `no-store`, and it
+  returns exactly the two version strings, with no other configuration and
+  no identity data. While either is unpublished it fails closed with
+  `503 registration_unavailable`, so a registration form never looks usable
+  when no registration can succeed. The browser sends back exactly the
+  strings it received; after a `consent_version_mismatch` (the versions
+  changed meanwhile) it fetches them again and asks for acceptance again.
+  The supported flow calls it from the application host; it is a safe
+  method, so the Origin guard does not restrict it to that host. The
+  published legal pages and these settings must change together
+  (operational discipline, not code).
 - **No account enumeration:** new, restarted and unchanged registrations get
   the same 202 body after the same screening and hashing cost. A registration
   that loses the insert race to the unique email index is rolled back and
@@ -229,7 +250,9 @@ POST /api/v1/auth/verify-email  {token, password}                    → 200 {em
 - **No token, no email, no session.** Registration generates no token (D-52.1)
   and sends nothing synchronously; the intent is the hand-off to the
   security-email worker. The response carries no token, identifier or role. Input errors are
-  422 and describe only the input. Unknown request fields (`roles`, `status`,
+  422 with an input-only code (`invalid_email`, `invalid_full_name`,
+  `consent_version_mismatch`, `password_rejected`) and describe only the
+  input, never an account. Unknown request fields (`roles`, `status`,
   …) are rejected, not ignored.
 - **Password policy:** see *Password credentials* below. It applies to every
   candidate credential, restarts included, and to `create_admin`. `full_name`
@@ -282,7 +305,9 @@ following the agreed
   5. Commit.
 - **Provider.** Only after T1's commit is confirmed is the message built
   in memory. The recipient comes from the locked identity, and the link is
-  `APP_ORIGIN/verify-email#token=...`. The message is submitted with no
+  `APP_ORIGIN/auth/verify#token=...` (`VERIFICATION_LINK_PATH`): a frontend
+  route on the application host (architecture §6.2), whose page submits the
+  token and the password to `POST /auth/verify-email`. The message is submitted with no
   transaction open and no lock held. If T1's commit fails or its outcome is
   unknown, the plaintext is discarded unsent.
 - **T2, `record_outcome`.** Locks only the intent row and changes nothing
@@ -542,12 +567,16 @@ The target is defined by the
 [Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md),
 not here (§5.2, §6.1, §6.2, §6.8–§6.10). What the code still lacks:
 
+- **The frontend lifecycle** on the application host (next): sign-in,
+  registration with consent discovery, check-email and resend, verification
+  with token and password at `/auth/verify`, `/auth/me` state, and the D-18
+  return intent as described in architecture §10.
 - **A transactional email vendor adapter (D-22):** an implementation of
   `SecurityEmailProvider` for the selected vendor, mapping its responses to
-  the four outcomes. Until it exists no verification email is sent, so
-  self-registered users cannot complete verification. The vendor is a
-  procurement decision.
-- **Frontend** verification and registration screens.
+  the four outcomes. Until it exists no verification email is sent outside
+  development and test, so self-registered users cannot complete
+  verification. The vendor is a procurement decision, deliberately
+  deferred.
 
 Exact provider, templates and throttle numbers are
 implementation detail unless a decision constrains them (see
@@ -578,12 +607,15 @@ The full protocol, its deployment prerequisites and its tests are in the
 
 ```
 POST /api/v1/auth/login   {email, password} → 204 + Set-Cookie
-                          401 generic · 403 email_verification_required · 403 request_origin_rejected · 429 login_throttled
+                          401 invalid_credentials · 403 email_verification_required · 403 request_origin_rejected
+                          429 login_throttled
 POST /api/v1/auth/logout  → 204, cookie cleared (idempotent; revokes the presented session, valid or not)
-GET  /api/v1/auth/me      → {id, email, full_name, status, roles}   (roles = ResolvedSession.roles) · 401
+GET  /api/v1/auth/me      → {id, email, full_name, status, roles}   (roles = ResolvedSession.roles)
+                          401 authentication_required
 POST /api/v1/auth/change-password  {current_password, new_password} → 204 + Set-Cookie (Phase 03C)
-                          401 no valid session / changed meanwhile · 403 current_password_incorrect
-                          422 request or password policy · 429 password_change_throttled
+                          401 authentication_required (no valid session / changed meanwhile)
+                          403 current_password_incorrect · 422 password_rejected (or the validation list)
+                          429 password_change_throttled
 ```
 
 - **Request origin (D-44):** `app/core/request_security.py` refuses, before
@@ -600,15 +632,15 @@ POST /api/v1/auth/change-password  {current_password, new_password} → 204 + Se
   re-checks the identity `FOR SHARE` and creates the session in one short
   transaction; the cookie is set only after that commit.
 - **Failures:** unknown email, wrong password, unusable stored hash,
-  SUSPENDED and DEACTIVATED all return the same `401 Incorrect email or
-  password`, after the same single Argon2id computation. A correct password on
+  SUSPENDED and DEACTIVATED all return the same `401 invalid_credentials`
+  body, after the same single Argon2id computation. A correct password on
   a PENDING_VERIFICATION identity returns `403 email_verification_required`
   (D-45). No session is created in any of these cases.
 - **Session use:** `current_session` (`app/core/deps.py`) resolves the cookie
   on the application host, renews at most every five minutes (committed
   before the handler, keeping the resolved snapshot) and returns
   `ResolvedSession`. Missing, malformed, unknown, revoked or expired sessions
-  and inactive identities are `401 Authentication required.`; no 401 clears
+  and inactive identities are `401 authentication_required`; no 401 clears
   the cookie.
 - **Password change (Phase 03C, D-29):** see the
   [Phase 03C record](WOLVSTREET_Layer1_Phase03C_Password_Change.md). The
@@ -623,6 +655,43 @@ POST /api/v1/auth/change-password  {current_password, new_password} → 204 + Se
 - Emails are matched case-insensitively (normalised to lower case).
 - Every response under `/auth/`, and every response to a request carrying the
   session cookie, is `Cache-Control: no-store`.
+
+## Browser error contract (Issue #94)
+
+Every deliberate error answer is `{"detail": {"code": "<lower_snake_case>",
+"message": "<text>"}}` (`app/core/api_errors.py`). A browser branches on the
+HTTP status and `code`, never on `message`, which is display text and may
+change. No code says whether an account exists or what state it is in: an
+answer that must not distinguish its causes has one code and one
+byte-identical body for all of them (`tests/test_browser_contract.py`).
+
+| Status | Code | Answer |
+|---|---|---|
+| 400 | `verification_failed` | Every failed verification: unknown, expired, consumed or superseded token, wrong password, identity not pending |
+| 401 | `invalid_credentials` | Every failed login: unknown address, wrong password, suspended, deactivated, identity changed during sign-in |
+| 401 | `authentication_required` | No valid session (`current_session`), or the session ended during a password change |
+| 403 | `email_verification_required` | Correct password, pending identity (D-45) |
+| 403 | `current_password_incorrect` | Password change |
+| 403 | `request_origin_rejected` | Origin / Fetch Metadata guard or not the application host (a deployment error, not a user error) |
+| 403 | `forbidden` | Role check (`require_role`, `get_current_admin`, …) |
+| 422 | `invalid_email`, `invalid_full_name`, `consent_version_mismatch`, `password_rejected` | Domain validation of the input only |
+| 429 | `registration_throttled`, `resend_verification_throttled`, `email_verification_throttled`, `login_throttled`, `password_change_throttled` | Always with `Retry-After` in seconds; a client waits, it does not retry automatically |
+| 503 | `registration_unavailable` | `GET /auth/registration-terms` while a version is unpublished |
+| 500 | `internal_error` | Any unhandled failure (`safe_server_errors`); nothing of the failure is returned |
+
+Registration and resend have no failure that depends on the account: they
+answer 202 with the same body whatever the address. Academy routes use the
+same envelope with their own codes.
+
+Two answers have another shape:
+
+- **Request-schema validation** (422) keeps FastAPI's list,
+  `{"detail": [{"type", "loc", "msg"}, …]}`, on every route. The
+  `request_validation_error` handler drops `input` and `ctx`, so a
+  submitted value (a password, for one) is never echoed back.
+- **The host check** (`TrustedHostMiddleware`, when `TRUSTED_HOSTS` is set)
+  answers a foreign `Host` with a plain-text 400. The frontend client
+  (`frontend/src/api/client.js`) tolerates a body that is not JSON.
 
 ## Server-side sessions (Phase 03A, activated in 03B)
 

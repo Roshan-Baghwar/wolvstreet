@@ -359,10 +359,14 @@ engineering decision (§9.3).
 - **Modular monolith.** One FastAPI backend (SQLModel, PostgreSQL, Alembic
   migrations), one identity system, one database, domain boundaries expressed
   in models, services, routes and access modules.
-- **Identity:** `UserAccount` with platform roles (`MEMBER`, `STAFF`,
-  `MENTOR`, `ADMIN`); JWT authentication; email verification; contextual
-  account acquisition (`POST /auth/register`). Identity ≠ product membership ≠
-  authorisation.
+- **Identity:** one Layer 1 `UserAccount` per person, with platform roles
+  `STAFF`, `MENTOR` and `ADMIN` only (an ordinary identity holds none; the
+  v1 `MEMBER` role is retired); server-managed cookie sessions on
+  `app.wolvstreet.com` (the v1 JWT/bearer authentication is retired);
+  credential-bound email verification; contextual account acquisition
+  (`POST /auth/register`). Identity ≠ product membership ≠ authorisation. The
+  [Layer 1 Authentication & Identity Architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md)
+  is authoritative.
 - **Academy V1 backend:** events, sessions, registrations, attendance (with
   correction audit), resources, operational reporting, and public /
   participant / admin APIs under `/api/v1/academy`.
