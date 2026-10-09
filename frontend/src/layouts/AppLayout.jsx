@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import AppHeader from '../components/navigation/AppHeader'
+import { useIntentEntry } from '../intent/useIntentEntry'
 import { SessionProvider } from '../session/SessionProvider'
 import './AppLayout.css'
 
@@ -8,10 +9,12 @@ import './AppLayout.css'
 // visual language as the public site, an operational header, no public
 // navigation or footer. Only this layout holds the session view; the public
 // SiteLayout never reads authentication state. Application pages are
-// noindex (UX §16.4).
+// noindex (UX §16.4). An intent-bearing entry (D-18) is read here, on any
+// application route.
 export default function AppLayout() {
   const { pathname } = useLocation()
   const main = useRef(null)
+  useIntentEntry()
   useEffect(() => { window.scrollTo(0, 0) }, [pathname])
   useEffect(() => {
     const meta = document.createElement('meta')

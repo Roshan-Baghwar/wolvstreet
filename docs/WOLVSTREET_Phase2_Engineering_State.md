@@ -137,7 +137,8 @@ Layer 1 authentication tasks (canonical record:
 | 09 | Local SMTP catcher provider for development and test (`services/security_email_local_smtp.py`): a real `SecurityEmailProvider` with stage-based classification and an overall time bound, refused at startup outside its envelope (explicit opt-in, `ENVIRONMENT` explicitly development/test, loopback host); no vendor adapter (Issue #90 task B) | **IMPLEMENTED V2** | §7.2 |
 | 10 | Browser/backend authentication contract surface (Issue #94): `GET /auth/registration-terms` (fail-closed consent-version discovery), verification link `APP_ORIGIN/auth/verify#token=…`, stable `{code, message}` error codes with identical generic answers, request-validation errors without `input`/`ctx`, frontend API client reads `detail.code`; D-18 intent representation documented (Layer 1 §10); no migration | **IMPLEMENTED V2** | §7.2 |
 | 11 | Frontend Layer 1 lifecycle, slice A (Issue #98): session foundation on the application host: `AppLayout` and `appUrl()` (`VITE_APP_ORIGIN`), the four-state `/auth/me` session view (`resolving` / `authenticated` / `anonymous` / `unavailable`) with bounded focus revalidation, the protected-route boundary, `/auth/sign-in`, sign-out claimed only on its 204, the minimal Layer 1 home `/account`; API client exposes `retryAfter` and 422 `fields`; Playwright/Chromium browser suite against the real API (trial CI job, not yet required); no backend change | **IMPLEMENTED V2** | §7.2 |
-| **Next** | **Frontend Layer 1 lifecycle**, slice C (D-18 intent module, the public CTA unchanged), then slice B (registration with consent discovery gated on a valid intent, check-email/resend, verification with token + password); Issue #98 | **NOT STARTED** | §7.2, §10 |
+| 12 | Frontend Layer 1 lifecycle, slice C (Issue #98): the D-18 return-intent module (`frontend/src/intent/returnIntent.js`): one versioned `localStorage` record `{v: 1, kind, params, created_at}`, closed registry (`academy.event.register`, strict slug), deliberate-entry-only writes with the parameters stripped from the address bar, a fixed 60-minute lifetime, clearing on consumption, an invalid or expired read, cancellation and a proven sign-out; storage failures safe. `academy.event.register` has no destination yet, so sign-in leads to the Layer 1 home and keeps the intent; the public Register CTA is unchanged; **end-to-end resumption is deferred** to the participant destination | **IMPLEMENTED V2** (module; resumption deferred) | §7.2, Layer 1 §10 |
+| **Next** | **Frontend Layer 1 lifecycle**, slice B: registration with consent discovery (form gated on a valid intent; FQ-20 open), check-email/resend, verification with token + password; Issue #98 | **NOT STARTED** | §7.2, §10 |
 | — | Transactional email vendor adapter | **DEFERRED** (vendor selection) | §7.2 |
 
 ---
@@ -578,8 +579,11 @@ It is the current seam (§10), in slices agreed in Issue #98 (A → C → B).
 Slice A is implemented: sign-in, `/auth/me`, sign-out and the protected-route
 boundary on the application host, and the public Access page now offers
 sign-in to existing identities while stating that event registration, and so
-account creation, is not yet open (FQ-20 stays open). Registration,
-verification and the D-18 intent are not yet in `frontend/src`.
+account creation, is not yet open (FQ-20 stays open). Slice C is implemented:
+the D-18 intent module, wired to deliberate entry, sign-in and sign-out; its
+one kind has no destination yet, so end-to-end resumption waits for the
+participant destination and the public CTA is unchanged. Registration and
+verification (slice B) are not yet in `frontend/src`.
 
 ---
 
@@ -697,7 +701,8 @@ change after product/architecture review, especially as the open decisions in
 4. **Next — frontend Layer 1 lifecycle** on the application host, following
    the settled browser contract (Issue #94) in the Issue #98 slices:
    ~~A: sign-in, `/auth/me` state, sign-out, protected routes~~ — **done**.
-   Remaining: C, the D-18 intent module; then B, registration with consent
+   ~~C: the D-18 intent module~~ — **done** (end-to-end resumption deferred
+   to the participant destination). Remaining: B, registration with consent
    discovery, check-email/resend and verification.
 5. Password recovery (D-10), on the same security-email substrate.
 6. Lab domain model & persistence design (from the Lab spec, including the V2

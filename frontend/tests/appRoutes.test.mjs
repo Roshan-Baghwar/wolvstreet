@@ -130,15 +130,21 @@ test('the Layer 1 home shows only the identity /auth/me returned, and the operat
   }
 })
 
-test('nothing in the session layer touches browser storage', async () => {
+// Authentication never touches browser storage (Layer 1 §11.1). The one
+// stored value in the frontend is the D-18 return intent, and only its module
+// may reach storage (Issue #98 slice C).
+test('browser storage is reached only by the return-intent module, and never for authentication', async () => {
   const { readFile, readdir } = await import('node:fs/promises')
-  const roots = ['src/session', 'src/api', 'src/pages/app', 'src/layouts', 'src/components/navigation']
-  for (const root of roots) {
-    const dir = new URL(`../${root}/`, import.meta.url)
-    for (const name of await readdir(dir)) {
-      if (!/\.jsx?$/.test(name)) continue
-      const code = (await readFile(new URL(name, dir), 'utf8')).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
-      assert.doesNotMatch(code, /localStorage|sessionStorage|indexedDB|document\.cookie|console\./, `${root}/${name}`)
-    }
+  const src = new URL('../src/', import.meta.url)
+  const entries = await readdir(src, { withFileTypes: true, recursive: true })
+  const files = entries.filter(entry => entry.isFile() && /\.jsx?$/.test(entry.name))
+  assert.ok(files.length > 20)
+  for (const entry of files) {
+    const path = `${entry.parentPath}/${entry.name}`.replaceAll('\\', '/')
+    const code = (await readFile(path, 'utf8')).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+    assert.doesNotMatch(code, /sessionStorage|indexedDB|document\.cookie/, path)
+    if (path.endsWith('/src/intent/returnIntent.js')) assert.match(code, /globalThis\.localStorage/)
+    else assert.doesNotMatch(code, /localStorage/, `${path} reaches storage outside the intent module`)
+    if (/\/src\/(session|api|intent|pages\/app|layouts|components\/navigation)\//.test(path)) assert.doesNotMatch(code, /console\./, path)
   }
 })

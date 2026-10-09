@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fetchCurrentUser, signOut as requestSignOut } from '../api/auth'
+import { returnIntent } from '../intent/returnIntent'
 import { SessionContext } from './useSession'
 import { AMBIGUOUS, ANONYMOUS, initialSession, REFUSED, sessionFromError, sessionFromUser, shouldRevalidate, signOutOutcome, UNAVAILABLE } from './sessionModel'
 
@@ -7,7 +8,7 @@ import { AMBIGUOUS, ANONYMOUS, initialSession, REFUSED, sessionFromError, sessio
 // public site never reads authentication state (UX §16.4). Each /auth/me read
 // is numbered and only the newest one is applied, so a slow earlier answer
 // cannot overwrite a newer one (a sign-in, a sign-out).
-export function SessionProvider({ children }) {
+export function SessionProvider({ children, intents = returnIntent }) {
   const [session, setSession] = useState(initialSession)
   const latest = useRef(0)
   const inFlight = useRef(null)
@@ -57,7 +58,9 @@ export function SessionProvider({ children }) {
   // refusal leaves it authenticated; an ambiguous failure shows unavailable
   // until /auth/me settles it either way. A proven sign-out marks the view
   // `signedOut` (in memory only) so sign-in can say so; the next /auth/me
-  // read drops the mark.
+  // read drops the mark. Only a proven sign-out clears the return intent
+  // (D-18): a refusal never does, and an ambiguous failure only once /auth/me
+  // has settled it as signed out.
   const signOut = useCallback(async () => {
     let failure = null
     try {
@@ -72,13 +75,16 @@ export function SessionProvider({ children }) {
     if (outcome === AMBIGUOUS) {
       setSession({ status: UNAVAILABLE, user: null })
       refresh().then(next => {
-        if (next?.status === ANONYMOUS) setSession(current => (current === next ? { ...next, signedOut: true } : current))
+        if (next?.status !== ANONYMOUS) return // still signed in, or unknown: the intent stays
+        intents.clear()
+        setSession(current => (current === next ? { ...next, signedOut: true } : current))
       })
       return outcome
     }
+    intents.clear()
     setSession({ status: ANONYMOUS, user: null, signedOut: true })
     return outcome
-  }, [refresh])
+  }, [refresh, intents])
 
   const value = useMemo(() => ({ ...session, refresh, signOut }), [session, refresh, signOut])
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

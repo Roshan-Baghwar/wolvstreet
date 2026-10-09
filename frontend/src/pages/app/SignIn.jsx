@@ -4,23 +4,20 @@ import { TextLink } from '../../components/actions/Actions'
 import { signIn } from '../../api/auth'
 import { useCountdown } from '../../hooks/useCountdown'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { signedInDestination } from '../../session/destinations'
 import { SessionPending } from '../../session/RequireSession'
 import { ANONYMOUS, AUTHENTICATED, RESOLVING } from '../../session/sessionModel'
 import { useSession } from '../../session/useSession'
 import { describeSignInError, SIGN_IN_COPY } from '../../session/signInErrors'
 import './Auth.css'
 
-// The Layer 1 home: the one destination after sign-in in this slice (return
-// intent, D-18, is a later slice and never a location).
-export const HOME_PATH = '/account'
-
-// /auth/sign-in. Signed in already → the Layer 1 home. Anonymous or
+// /auth/sign-in. Signed in already → signedInDestination(). Anonymous or
 // unavailable → the form (an outage must not hide it). While /auth/me is
 // first in flight, a neutral state.
 export default function SignIn() {
   useDocumentTitle('Sign in')
   const { status, refresh, signedOut } = useSession()
-  if (status === AUTHENTICATED) return <Navigate to={HOME_PATH} replace />
+  if (status === AUTHENTICATED) return <Navigate to={signedInDestination()} replace />
   if (status === RESOLVING) return <SessionPending />
   return <SignInForm refresh={refresh} signedOut={signedOut === true} />
 }
