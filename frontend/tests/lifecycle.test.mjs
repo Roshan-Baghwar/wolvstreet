@@ -167,7 +167,60 @@ test('check-email: usable directly, explicit resend, no delivery or account clai
     assert.doesNotMatch(text(html), /\b(active|activated|account (is )?created)\b/i)
   }
   const source = await (await import('node:fs/promises')).readFile(new URL('../src/pages/app/CheckEmail.jsx', import.meta.url), 'utf8')
-  assert.doesNotMatch(source.match(/const CHECK_EMAIL_COPY[\s\S]*?\}\)/)[0], DELIVERY_CLAIM)
+  const copy = Object.fromEntries([...source.match(/const CHECK_EMAIL_COPY[\s\S]*?\}\)/)[0].matchAll(/(\w+): '([^']+)'/g)].map(([, key, value]) => [key, value]))
+  assert.deepEqual(Object.keys(copy), ['received', 'lead', 'resend', 'accepted'])
+  for (const [key, value] of Object.entries(copy)) assert.equal(promises(value), false, `${key}: ${value}`)
+  // A resend 202 only acknowledges the request (PR #101 review): it says
+  // nothing about whether a link was issued, let alone delivered.
+  assert.match(copy.accepted, /^Request received\./)
+  assert.match(copy.accepted, /cannot confirm whether a verification link was issued or delivered/)
+})
+
+// An affirmative promise that a link or email was or will be issued, sent or
+// delivered. A sentence that explicitly cannot confirm it is not a promise.
+const PROMISE = /\b(will be|has been|have been|is being|was|were) (sent|issued|delivered|emailed)\b|\bwe (sent|emailed|will send|will issue)\b|\b(check your|in your) (email|inbox)\b|\bon its way\b|\byou will (receive|get)\b|\bwill (arrive|reach you)\b/i
+const promises = copy => PROMISE.test(copy.replace(/cannot confirm whether[^.]*\./gi, ''))
+
+test('the promise check rejects every wording that commits to issuance or delivery', () => {
+  for (const claim of [
+    'Request received. If a registration for this address is waiting for verification, a new verification link will be issued for it.',
+    'A verification link has been sent to your address.',
+    'We sent you a new link.', 'Check your inbox.', 'A new link is on its way.', 'You will receive an email shortly.',
+    'The email was delivered.', 'It will arrive in a few minutes.',
+  ]) assert.equal(promises(claim), true, claim)
+  for (const honest of [
+    'Request received. The answer is the same for every address, so this page cannot confirm whether a verification link was issued or delivered.',
+    'Open the verification link for your address.',
+  ]) assert.equal(promises(honest), false, honest)
+})
+
+test('the verification token has one owner, and success drops it', async () => {
+  const { initialVerification, verificationReducer } = await import('../src/session/verificationLink.js')
+  const token = 'WGrE-qI4apPz0Y2m0S0n88D37EJv1uchYDQF0pfvUqc'
+  const opened = initialVerification(`#token=${token}`)
+  assert.deepEqual(opened, { token, verified: false })
+  assert.deepEqual(initialVerification('?token=abc'), { token: null, verified: false }, 'the fragment only')
+  const after = verificationReducer(opened, { type: 'verified' })
+  assert.deepEqual(after, { token: null, verified: true }, 'success clears the only copy')
+  assert.equal(JSON.stringify(after).includes(token), false)
+  assert.equal(verificationReducer(opened, { type: 'unknown' }), opened)
+
+  // The form holds no copy: no token state, only the prop and a success callback.
+  const source = (await (await import('node:fs/promises')).readFile(new URL('../src/pages/app/Verify.jsx', import.meta.url), 'utf8'))
+    .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+  const form = source.slice(source.indexOf('export function VerifyForm'))
+  assert.doesNotMatch(form, /useState\([^)]*token|useReducer|setToken/i, 'VerifyForm keeps no token state')
+  assert.match(form, /onVerified\(\)/)
+  const route = source.slice(source.indexOf('export default function Verify'), source.indexOf('export function VerifyForm'))
+  assert.match(route, /useReducer\(verificationReducer, hash, initialVerification\)/)
+  assert.match(route, /onVerified=\{\(\) => dispatch\(\{ type: 'verified' \}\)\}/)
+  assert.equal((source.match(/verificationToken\(/g) ?? []).length, 0, 'the route parses the fragment only through initialVerification')
+
+  // Rendered: the verified state shows no form and no token.
+  const { VerifyForm } = await load('/src/pages/app/Verify.jsx')
+  const done = inRouter(createElement(VerifyForm, { token: null, verified: true, onVerified: () => {} }))
+  assert.match(done, /<h1 id="page-title" tabindex="-1">Email address verified<\/h1>/i)
+  assert.doesNotMatch(done, /<form|type="password"/)
 })
 
 test('verify: a password form only with a token, the unavailable state without one, success without a session', async () => {

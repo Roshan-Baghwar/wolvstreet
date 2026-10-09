@@ -91,7 +91,7 @@ The pages branch on status and stable code only (`session/lifecycleErrors.js`, `
 | `registration_throttled`, `resend_verification_throttled`, `email_verification_throttled` | A `Retry-After` countdown with submit disabled. Nothing is retried automatically. |
 | `registration_unavailable`, `request_origin_rejected`, anything unexpected | "Not available right now" |
 | status 0, or 5xx | "Could not be reached", and the person can try again |
-| resend 202 | The same for every address: "Request received. If a registration for this address is waiting for verification, a new verification link will be issued for it." |
+| resend 202 | The same for every address, and noncommittal about issuance and delivery: "Request received. The answer is the same for every address, so this page cannot confirm whether a verification link was issued or delivered. If you have a working link, use the most recent one." |
 | `verification_failed`, or 422 | One message for every cause: an unknown, expired, used or superseded link, a wrong password, or an identity that is not pending |
 | sign-in `email_verification_required` | Says the address must be verified, and links to check-email with the typed address kept in page memory |
 

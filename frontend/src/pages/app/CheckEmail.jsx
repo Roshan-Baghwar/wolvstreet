@@ -13,7 +13,7 @@ const CHECK_EMAIL_COPY = Object.freeze({
   received: 'Registration received. Before you can sign in, your email address must be verified: open the verification link for it and enter the password you chose.',
   lead: 'Before you can sign in, your email address must be verified: open the verification link for it and enter the password you chose when you registered.',
   resend: 'Request a new verification link for your address. The answer is the same for every address.',
-  accepted: 'Request received. If a registration for this address is waiting for verification, a new verification link will be issued for it.',
+  accepted: 'Request received. The answer is the same for every address, so this page cannot confirm whether a verification link was issued or delivered. If you have a working link, use the most recent one.',
 })
 
 // /auth/check-email (Issue #98 slice B). Reachable directly, with or without

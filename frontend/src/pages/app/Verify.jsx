@@ -1,11 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useReducer, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { verifyEmail } from '../../api/auth'
 import { ButtonLink, TextLink } from '../../components/actions/Actions'
 import { Field, FormMessage } from '../../components/forms/Form'
 import { useCountdown } from '../../hooks/useCountdown'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
-import { describeVerificationError, verificationToken } from '../../session/lifecycleErrors'
+import { describeVerificationError } from '../../session/lifecycleErrors'
+import { initialVerification, verificationReducer } from '../../session/verificationLink'
 import './Auth.css'
 
 // /auth/verify#token=… (Layer 1 §6.2, D-53; Issue #98 slice B). The token is
@@ -15,23 +16,25 @@ import './Auth.css'
 // POST /auth/verify-email. Activation needs it **and** the password chosen at
 // registration. Verifying creates no session (D-18): the person then signs
 // in. The page is not gated by a session or an intent, and changes neither.
+// This route is the token's only owner (session/verificationLink.js): the
+// form receives it and reports success, which drops it.
 export default function Verify() {
   useDocumentTitle('Verify your email address')
   const { hash, pathname, search } = useLocation()
   const navigate = useNavigate()
-  const [token] = useState(() => verificationToken(hash))
+  const [state, dispatch] = useReducer(verificationReducer, hash, initialVerification)
 
   useEffect(() => {
     if (hash) navigate({ pathname, search, hash: '' }, { replace: true })
   }, [hash, pathname, search, navigate])
 
-  return <VerifyForm token={token} />
+  return <VerifyForm token={state.token} verified={state.verified} onVerified={() => dispatch({ type: 'verified' })} />
 }
 
-export function VerifyForm({ token: linkToken, submit = verifyEmail }) {
+// Holds no copy of the token: it uses the one it is given, and on success
+// tells the owner, which drops it.
+export function VerifyForm({ token, verified = false, onVerified, submit = verifyEmail }) {
   const id = useId()
-  const [token, setToken] = useState(linkToken)
-  const [verified, setVerified] = useState(false)
   const password = useRef(null)
   const message = useRef(null)
   const heading = useRef(null)
@@ -58,9 +61,8 @@ export function VerifyForm({ token: linkToken, submit = verifyEmail }) {
       setPending(false)
       return
     }
-    setToken(null) // used: nothing keeps it
     setPending(false)
-    setVerified(true)
+    onVerified()
   }
 
   if (verified) {
