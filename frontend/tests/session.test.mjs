@@ -19,6 +19,11 @@ test('the session view starts resolving; only the expected 401 is anonymous', ()
   const user = { id: 'u1', email: 'a@example.test', full_name: 'A', status: 'active', roles: [] }
   assert.deepEqual(sessionFromUser(user), { status: AUTHENTICATED, user })
   assert.deepEqual(sessionFromError(new ApiError('x', { status: 401, code: 'authentication_required' })), { status: ANONYMOUS, user: null })
+  // A 401 that is not the session check's own answer proves nothing about the session.
+  for (const code of ['', 'invalid_credentials', 'something_else']) {
+    assert.deepEqual(sessionFromError(new ApiError('x', { status: 401, code })), { status: UNAVAILABLE, user: null }, `401 ${code || '(no code)'}`)
+  }
+  assert.equal(sessionFromError({ status: 401 }).status, UNAVAILABLE, 'a 401 without any code')
   for (const status of [0, 403, 404, 500, 502, 503]) {
     assert.deepEqual(sessionFromError(new ApiError('x', { status })), { status: UNAVAILABLE, user: null }, `status ${status}`)
   }
@@ -48,6 +53,12 @@ test('sign-in errors branch on status and code, never on the message', () => {
   const pending = describeSignInError(new ApiError('anything', { status: 403, code: 'email_verification_required' }))
   assert.equal(pending.message, SIGN_IN_COPY.verification)
   assert.equal(pending.clearPassword, true)
+  // No production email delivery exists: the copy states the requirement and
+  // the next step, never that an email was sent or delivered.
+  assert.match(SIGN_IN_COPY.verification, /must be verified before you can sign in/)
+  assert.match(SIGN_IN_COPY.verification, /If you have a verification link/)
+  assert.doesNotMatch(SIGN_IN_COPY.verification, /\b(sent|send|delivered|inbox|we emailed|check your email)\b/i)
+  for (const [key, copy] of Object.entries(SIGN_IN_COPY)) assert.doesNotMatch(copy, /\b(sent|delivered|inbox)\b/i, key)
   // The same 403 status with the origin guard's code is not about the account.
   const origin = describeSignInError(new ApiError('Verify your email', { status: 403, code: 'request_origin_rejected' }))
   assert.equal(origin.message, SIGN_IN_COPY.unavailable)

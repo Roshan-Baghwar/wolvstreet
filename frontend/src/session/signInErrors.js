@@ -4,7 +4,9 @@
 // password, and a suspended or deactivated identity, and stays one message.
 export const SIGN_IN_COPY = Object.freeze({
   invalid: 'Incorrect email or password.',
-  verification: 'Verify your email address before signing in. The verification link is in the email WOLVSTREET sent when you registered.',
+  // Says what is required and what to do, never that an email was sent or
+  // delivered: there is no production email delivery yet (Issue #98).
+  verification: 'This email address must be verified before you can sign in. If you have a verification link, open it to verify your address, then sign in.',
   throttled: 'Too many sign-in attempts. Try again when the timer ends.',
   unavailable: 'Sign-in is not available right now. Try again later.',
   unreachable: 'WOLVSTREET could not be reached. Check your connection and try again.',

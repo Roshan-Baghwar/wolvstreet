@@ -4,12 +4,15 @@
 //
 //   resolving       the first /auth/me is in flight
 //   authenticated   /auth/me answered 200 with the identity
-//   anonymous       /auth/me answered its expected 401
+//   anonymous       /auth/me answered its expected 401 authentication_required
 //   unavailable     anything else: unreachable, 5xx, an unexpected answer
 //
-// Only the expected 401 means anonymous. A failure that is not an answer about
-// the session never sends anyone to sign-in, so an outage cannot become a
-// redirect loop or misrepresent a signed-in user as signed out.
+// Only the expected answer, 401 `authentication_required`, means anonymous. A
+// 401 with no code or another code comes from something other than the
+// session check (a proxy, a misrouted request, a deployment fault), and like
+// any other failure that is not an answer about the session it never sends
+// anyone to sign-in, so it cannot become a redirect loop or misrepresent a
+// signed-in user as signed out.
 export const RESOLVING = 'resolving'
 export const AUTHENTICATED = 'authenticated'
 export const ANONYMOUS = 'anonymous'
@@ -22,7 +25,9 @@ export function sessionFromUser(user) {
 }
 
 export function sessionFromError(error) {
-  return error?.status === 401 ? { status: ANONYMOUS, user: null } : { status: UNAVAILABLE, user: null }
+  return error?.status === 401 && error.code === 'authentication_required'
+    ? { status: ANONYMOUS, user: null }
+    : { status: UNAVAILABLE, user: null }
 }
 
 // Sign-out. A 204 is the only proof it happened. Any other answer the server
