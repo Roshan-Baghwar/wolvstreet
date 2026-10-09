@@ -4,7 +4,7 @@ Implementation-state note for Layer 1 identity and authentication (first
 written for Phase 2 Task 02; reconciled 2026-10-06, `dev` after PR #82;
 updated 2026-10-07 for slice 1 of the V2 pending-registration lifecycle and
 2026-10-08 for slice 4, pending cleanup; 2026-10-09 for the browser contract
-surface, Issue #94). It
+surface, Issue #94, and for the frontend lifecycle, Issue #98). It
 describes **what the code does today**. The target architecture is the
 [Layer 1 Authentication & Identity Architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md),
 whose locked decisions D-01 to D-53 win wherever this note differs; its §13.1
@@ -16,7 +16,8 @@ maps current vs target. Product intent lives in
 | Label | Scope | Sections below |
 |---|---|---|
 | **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle; **slice 2**: the security-email worker (send-time tokens, lease and attempt fence, retries, deadline) and the provider abstraction, without a vendor adapter; **slice 3**: verification-email resend and the D-48 bounded overlap; **slice 4**: D-17 pending cleanup; **browser contract surface** (Issue #94): consent-version discovery, the `/auth/verify` link, stable error codes, validation errors that do not echo input | *Browser error contract*, *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification*, *Security-email delivery*, *Resend and token overlap*, *Pending cleanup* |
-| **ARCHITECTURE / TARGET** | The rest of the pending-identity lifecycle (D-17, D-47 to D-53): the frontend lifecycle (next), a transactional email vendor adapter (D-22; vendor selection deferred) | *Remaining target lifecycle* |
+| **IMPLEMENTED (frontend)** | The browser lifecycle on the application host (Issue #98): sign-in, `/auth/me` session restoration, sign-out, the D-18 return-intent module, intent-gated registration with consent discovery, check-email and resend, verification at `/auth/verify` | *Frontend lifecycle* |
+| **ARCHITECTURE / TARGET** | The rest of the pending-identity lifecycle (D-17, D-47 to D-53): a transactional email vendor adapter (D-22; vendor selection deferred); the D-18 Academy event-registration destination, and with it end-to-end return-intent resumption | *Remaining target lifecycle* |
 | **DEFERRED / OPEN** | Password recovery (separate, later), MFA, passkeys, social login, email change and others | *Deferred and separate* |
 | **LEGACY / RETIRED** | JWT, bearer tokens, `/auth/token`, CORS, bcrypt, `ACTIVE`/`DISABLED`, the `MEMBER` role, ACTIVE-unverified self-registration | Mentioned only where they explain a migration |
 
@@ -561,16 +562,39 @@ contract and unchanged:
   for them exists yet.
 - **Tests.** `tests/test_maintenance.py`.
 
+## Frontend lifecycle (IMPLEMENTED — Issue #98)
+
+The browser side of this contract is implemented on the application host by
+Issue #98 slices A, C, B and D0. [frontend/README.md](../frontend/README.md)
+describes routes, states and error mapping. In summary:
+- sign-in, `/auth/me` session restoration and sign-out;
+- the D-18 return-intent module (`frontend/src/intent/returnIntent.js`);
+- intent-gated registration with runtime consent discovery;
+- check-email with user-triggered resend;
+- verification with the token and the candidate password at `/auth/verify`,
+  which creates no session.
+
+What it does not do:
+- **No event-registration destination.** `academy.event.register` has no
+  destination yet, so end-to-end return-intent resumption is not
+  implemented. The public Academy Register action still leads to `/access`.
+- **Registration is unreachable from the public product.** No call to action
+  emits an intent, and standalone signup (FQ-20) is open.
+- **A 202 is not delivery.** An accepted registration or resend proves
+  nothing about delivery: see the email vendor adapter below.
+
 ## Remaining target lifecycle (ARCHITECTURE / TARGET — not implemented)
 
 The target is defined by the
 [Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md),
 not here (§5.2, §6.1, §6.2, §6.8–§6.10). What the code still lacks:
 
-- **The frontend lifecycle** on the application host (next): sign-in,
-  registration with consent discovery, check-email and resend, verification
-  with token and password at `/auth/verify`, `/auth/me` state, and the D-18
-  return intent as described in architecture §10.
+- **The D-18 Academy event-registration destination** (architecture §10):
+  the page an `academy.event.register` intent resumes to, with explicit
+  confirmation, and end-to-end resumption. It also needs the event-specific,
+  versioned acknowledgement whose product direction is set (Academy OQ-4,
+  Issue #98). Its wording and review are pending, and the registration API
+  does not yet accept or record it.
 - **A transactional email vendor adapter (D-22):** an implementation of
   `SecurityEmailProvider` for the selected vendor, mapping its responses to
   the four outcomes. Until it exists no verification email is sent outside

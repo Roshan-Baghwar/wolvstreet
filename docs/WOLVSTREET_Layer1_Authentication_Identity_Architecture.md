@@ -4,7 +4,7 @@
 > Scope: Internal — Layer 1 only
 > Last Updated: 2026-10-09
 > Source of Truth: Yes — for the **target** Layer 1 authentication and identity architecture. Not for the current implementation, which [identity-and-authentication.md](identity-and-authentication.md) describes (§13.1)
-> Maturity: Target architecture, **partly implemented**. The identity foundation, credentials, sessions, browser authentication and password change are implemented; slice 1 of the pending-registration lifecycle is implemented (registration with consent and a request-level limit, restart with its verification-email abuse controls, the durable verification-email intent, and credential-bound verification with the D-20 consent guard; D-20, D-49, D-50, D-51, D-52.2, D-52.5, D-53); slice 2 implements the security-email worker, the provider abstraction and send-time token generation (D-51, D-52.1 to D-52.4; delivery protocol P-1 to P-15), but no vendor adapter exists (D-22, C-20), so no email is sent outside the tests; slice 3 implements verification-email resend (on the same abuse controls) and the D-48 bounded overlap, materialised at an issuance's first token-hash commit (D-48 to D-50, D-52, D-53); slice 4 implements D-17 pending cleanup, which removes an expired pending identity with its pending-phase consent (D-17, D-20 clarification, D-52.6); the browser contract surface is implemented (consent-version discovery, the `/auth/verify` link, stable error codes; Issue #94, no decision added); the frontend lifecycle is not yet implemented. §13.1 is the authoritative current-vs-target map; nothing in §3–§11 should be read as implemented unless §13.1 says so
+> Maturity: Target architecture, **partly implemented**. The identity foundation, credentials, sessions, browser authentication and password change are implemented; slice 1 of the pending-registration lifecycle is implemented (registration with consent and a request-level limit, restart with its verification-email abuse controls, the durable verification-email intent, and credential-bound verification with the D-20 consent guard; D-20, D-49, D-50, D-51, D-52.2, D-52.5, D-53); slice 2 implements the security-email worker, the provider abstraction and send-time token generation (D-51, D-52.1 to D-52.4; delivery protocol P-1 to P-15), but no vendor adapter exists (D-22, C-20), so no email is sent outside the tests; slice 3 implements verification-email resend (on the same abuse controls) and the D-48 bounded overlap, materialised at an issuance's first token-hash commit (D-48 to D-50, D-52, D-53); slice 4 implements D-17 pending cleanup, which removes an expired pending identity with its pending-phase consent (D-17, D-20 clarification, D-52.6); the browser contract surface is implemented (consent-version discovery, the `/auth/verify` link, stable error codes; Issue #94, no decision added); the frontend lifecycle on the application host is implemented (sign-in and session restoration, the D-18 return-intent module, intent-gated registration with consent discovery, check-email and resend, verification; Issue #98), except the D-18 Academy event-registration destination, so end-to-end return-intent resumption is not implemented. §13.1 is the authoritative current-vs-target map; nothing in §3–§11 should be read as implemented unless §13.1 says so
 
 **Derives from:** [WOLVSTREET_ARCHITECTURE.md](WOLVSTREET_ARCHITECTURE.md),
 [Product Architecture v2 §48.1](WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md#481-public-surface-identity-and-the-portal).
@@ -1161,7 +1161,7 @@ Continuation:
 short-lived intent state (it is never a credential).
 
 *(Representation, Issue #94 — implementation guidance under D-18, no decision
-added; the frontend lifecycle task implements it.)*
+added. The frontend module implements it: `frontend/src/intent/returnIntent.js`, Issue #98 slice C. Its one kind has no destination yet, so end-to-end resumption is not implemented.)*
 
 - **Typed, never a location.** An intent is `{kind, params}`. `kind` comes
   from a closed frontend registry; each kind has strictly validated params,
@@ -1425,7 +1425,7 @@ Summary of the current state against this architecture:
 | Password reset / change | Change implemented: `POST /auth/change-password` (Phase 03C, [record](WOLVSTREET_Layer1_Phase03C_Password_Change.md)). Reset not implemented (blocked by C-20) | D-10, D-29 |
 | Rate limiting | Login: per client IP + identifier and per client IP, independent transaction before Argon2id (Phase 03B, D-41). Password change: current-password check per identity, same pattern (Phase 03C). Email verification and registration: per client IP, same pattern, before any Argon2id work (slice 1). Restart and resend: one shared per-identity cooldown and committed-intent budget (slices 1 and 3). Resend: per client IP, same pattern, before any identity work (slice 3). Reset not yet | Required (§11.1) |
 | Browser API | Relative same-origin `/api/v1`; no API URL configuration (Phase 03B) | Relative `/api/v1` (D-14) — **implemented** |
-| Browser contract | Issue #94: `GET /auth/registration-terms` returns only the published Terms/Privacy versions (`503 registration_unavailable` while either is unpublished); verification link `APP_ORIGIN/auth/verify#token=…`, `/auth/reset#token=…` reserved; every deliberate error is `{"detail": {"code", "message"}}` with stable codes, generic answers one code and one body across causes; request-validation errors keep FastAPI's list without `input` or `ctx`; return intent: the frontend module is implemented (Issue #98 slice C, `frontend/src/intent/returnIntent.js`); end-to-end resumption awaits the participant destination | Frontend link handling (§6.2), D-20 consent, enumeration resistance (D-09, D-10, D-17), typed return intent (D-18, §10) — **implemented** except the frontend |
+| Browser contract | Issue #94: `GET /auth/registration-terms` returns only the published Terms/Privacy versions (`503 registration_unavailable` while either is unpublished); verification link `APP_ORIGIN/auth/verify#token=…`, `/auth/reset#token=…` reserved; every deliberate error is `{"detail": {"code", "message"}}` with stable codes, generic answers one code and one body across causes; request-validation errors keep FastAPI's list without `input` or `ctx`; the frontend handles the verification link, consent discovery and the stable codes (Issue #98); return intent: the frontend module is implemented (Issue #98 slice C, `frontend/src/intent/returnIntent.js`); end-to-end resumption awaits the participant destination | Frontend link handling (§6.2), D-20 consent, enumeration resistance (D-09, D-10, D-17), typed return intent (D-18, §10) — **implemented**, except end-to-end D-18 resumption |
 | CORS | Removed; replaced by the Origin / Fetch Metadata guard (Phase 03B, D-44) | Not part of the architecture (D-14) — **implemented** |
 | Admin UI | None in the current frontend | `app.wolvstreet.com/admin` (D-15) |
 
@@ -1433,11 +1433,26 @@ D-53 is **implemented** for registration restart — including its
 verification-email abuse controls (D-49, D-50, D-52.5) — and for
 credential-proven activation (C-09, C-22 resolved).
 
-Self-registered users currently cannot complete verification and login,
-because no provider adapter for a transactional email vendor exists yet: the
-security-email worker is implemented, but outside development and test
-nothing delivers its emails (C-20). The public Access page truthfully says
-participant sign-in is not yet open (`frontend/src/content/access.js`).
+Self-registered users currently cannot complete verification and login
+outside development and test. No provider adapter for a transactional email
+vendor exists yet: the security-email worker is implemented, but nothing
+delivers its emails except the local SMTP catcher provider (C-20). An accepted
+registration or resend (202) therefore says nothing about delivery.
+
+The frontend lifecycle exists, but registration is not reachable from the
+public product:
+- registration shows its form only inside a valid `academy.event.register`
+  intent;
+- no public call to action emits one;
+- standalone signup (FQ-20) stays open.
+
+The public Access page offers sign-in to existing identities and says event
+registration is not yet open (`frontend/src/content/access.js`).
+
+The Academy event-registration destination is not implemented. Its
+event-specific acknowledgement (Academy OQ-4) has a product direction, but
+its wording and review are pending, and the registration API does not yet
+record it.
 
 ### 13.2 Conflict register
 
@@ -1556,6 +1571,7 @@ one, the later entry says so.
 | 12 | 2026-10-08 | Architecture Council ratification recorded as clarifications of D-17 (§5.2) and D-20 (§9), no new decision: D-17 cleanup deletes the legal-consent records of an abandoned, never-activated pending identity with it; consent retention for identities that became `ACTIVE` stays deferred. Implementation-state update for pending-lifecycle slice 4 (pending cleanup) in the Maturity line, §13.1 summary and rows and the closing status; D-01 to D-53 unchanged |
 | 13 | 2026-10-08 | Implementation-state update (no decision added or changed): the maintenance entrypoint (Issue #90 task A) that runs D-17 pending cleanup, D-38 session cleanup and login-throttle cleanup recorded in the §13.1 summary and pending-cleanup row; D-01 to D-53 unchanged |
 | 14 | 2026-10-08 | Implementation-state update (no decision added or changed): the local SMTP catcher provider for development and test (Issue #90 task B, delivery protocol Q12) recorded in the §13.1 summary, the verification-delivery row and the closing paragraph; C-20 unchanged (no vendor adapter); D-01 to D-53 unchanged |
+| 16 | 2026-10-09 | Implementation-state reconciliation (Issue #98; documentation only, no decision added or changed). The Maturity line, the §10 representation note, the §13.1 browser-contract row and the §13.1 summary now record the implemented frontend lifecycle (Issue #98 slices A, C, B and D0). The D-18 event-registration destination and end-to-end resumption are recorded as not implemented. Academy OQ-4 is recorded as direction only. |
 | 15 | 2026-10-09 | Browser/backend contract settlement (Issue #94; no decision added or changed): §6.2 records the verification link as the frontend route `/auth/verify`, reserves `/auth/reset` and the `/auth/*` frontend namespace; §10 and §12.2 record the D-18 intent representation guidance (one typed, deliberate, short-lived intent per browser); §13.1 gains the browser-contract row and the Maturity line, summary and closing status follow; C-23 (link path) added and resolved; D-01 to D-53 unchanged |
 
 ### 14.2 Changing this document
