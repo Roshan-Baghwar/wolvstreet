@@ -1,7 +1,7 @@
 {
   "comment": "Test-only identities seeded by e2e/backend.py into a throwaway database. Each journey signs in as its own identity, so the real login throttle (10 attempts per identity) is only reached on purpose.",
   "email": "e2e.person.{n}@example.com",
-  "count": 12,
+  "count": 16,
   "password": "e2e-only-quiet-harbour-lantern",
   "full_name": "E2E Person"
 }

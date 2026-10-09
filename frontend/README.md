@@ -26,6 +26,8 @@ src/
   pages/app/             SignIn, Account (the minimal Layer 1 home)
   session/               the session view: sessionModel (states, sign-out outcomes, revalidation),
                          SessionProvider, useSession, RequireSession, signInErrors
+  intent/                the D-18 return intent: returnIntent (the one module that reads and writes it), useIntentEntry
+  session/destinations.js  where sign-in leads: an intent's mapped destination, else the Layer 1 home
   app/appUrl.js          links into the application host (VITE_APP_ORIGIN)
   hooks/                 useReveal, useDocumentTitle, useUpcomingEvents, usePublicEvent, useCountdown
   styles/                fonts, tokens, base, motion
@@ -51,6 +53,26 @@ Application host (`AppLayout`, `app.wolvstreet.com`, Issue #98 slice A):
 | `/account` | Protected. The minimal Layer 1 home: the identity `/auth/me` returned. |
 
 The session view has four states: `resolving`, `authenticated`, `anonymous` (only the expected `/auth/me` answer, 401 `authentication_required`; a 401 with any other or no code is `unavailable`) and `unavailable` (unreachable, 5xx, anything unexpected). A protected route waits while resolving, sends an anonymous visitor to sign-in once, and shows a retryable state when unavailable; it never redirects on an outage. The view is re-read on focus while anonymous or unavailable, at most every 15 s. Sign-out is claimed only on its 204: a refusal keeps the session, and a failure with no answer is settled by `/auth/me`. Nothing about authentication is kept in `localStorage`, `sessionStorage` or a readable cookie; the session is the backend's HttpOnly `__Host-` cookie. Every API call is authorized again by the server.
+
+### Return intent (D-18, Issue #98 slice C)
+
+`intent/returnIntent.js` holds what a person was doing when the application asked them to authenticate. It is navigation context, never a credential, a permission or a location.
+
+- **One record per browser**, in `localStorage` under `wolvstreet.intent`: `{ v: 1, kind, params, created_at }`. It holds no email address or other personal data, and no other module touches it.
+- **A closed registry.** Today there is one kind, `academy.event.register`, whose `slug` must match `^[a-z0-9-]{1,100}$`.
+- **Written only on deliberate entry.** Arriving on an application-host route with `?intent=academy.event.register&slug=<slug>` writes the record. A valid entry replaces the current record. An unknown, malformed or repeated parameter leaves it untouched. Either way, the intent parameters are removed from the address bar.
+- **Never written elsewhere.** Ordinary pages, the public site and the verification link (which carries no intent) never write it.
+- **Expiry.** The record expires 60 minutes after `created_at`. Reading never extends it.
+- **Clearing.** The record is cleared:
+  - on consumption;
+  - on an expired or invalid read;
+  - on visible cancellation (`cancel()`);
+  - on a sign-out proven by its 204, or by `/auth/me` after an ambiguous failure.
+
+  A refused sign-out or an ordinary 401 never clears it.
+- **Blocked storage** counts as "no intent"; nothing crashes.
+
+**Limitation.** `academy.event.register` has no destination yet (`destination: null`). After sign-in, a signed-in visitor goes to the Layer 1 home and the intent is kept for the flow that will use it. The public Academy Register action is unchanged and still leads to `/access`. End-to-end resumption is **not** implemented or proven. It will be integrated and tested with the participant destination when that is designed and authorized.
 
 There is no standalone account creation (FQ-20 is open): accounts will be created through event registration, which is not open yet.
 
