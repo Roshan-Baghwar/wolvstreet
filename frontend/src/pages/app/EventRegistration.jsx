@@ -132,7 +132,7 @@ function RegistrationDestination({ slug, onSessionEnded }) {
 
 function Loading() {
   return (
-    <section className="ws-section ws-auth" aria-busy="true" aria-live="polite">
+    <section className="ws-section ws-auth" aria-busy="true">
       <p className="ws-info">Loading the event.</p>
     </section>
   )
@@ -218,13 +218,16 @@ export function Confirmation({ event, policy, reRegistering = false, notice, onR
   const content = participationPolicyContent(version)
   const ticked = content !== null && tickedFor === version
 
-  // I-3: this is where the intent arrives; it is consumed only for this event,
-  // and not while the entry hook may still be writing it.
+  // I-3: this is where the intent arrives. It is consumed once the policy has
+  // been read, whatever the answer (known wording, an unknown or unpublished
+  // version, a failure), so a stale intent cannot resume here later; only for
+  // this event, and not while the entry hook may still be writing it.
+  const settled = policy.status !== 'loading' && policy.status !== 'idle'
   useEffect(() => {
-    if (content === null || parseIntentEntry(search).present) return
+    if (!settled || parseIntentEntry(search).present) return
     const intent = returnIntent.read()
     if (intent?.kind === 'academy.event.register' && intent.params.slug === event.slug) returnIntent.consume()
-  }, [content, search, event.slug])
+  }, [settled, search, event.slug])
 
   useEffect(() => { if (failure) message.current?.focus() }, [failure, attempt])
 

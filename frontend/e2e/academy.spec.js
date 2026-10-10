@@ -191,19 +191,24 @@ test('a version change between showing and submitting: the wording again, untick
   expect(posts.posts).toBe(2)
 })
 
-test('an unknown policy version shows no wording and sends nothing (P-3)', async ({ page }) => {
-  await page.route('**/api/v1/academy/participation-policy', route => route.fulfill({
-    status: 200, contentType: 'application/json', headers: { 'Cache-Control': 'no-store' },
-    body: JSON.stringify({ policy: 'academy_participation', version: 'draft-other' }),
-  }))
-  const posts = countPosts(page)
-  await atConfirmation(page, 20)
-  await expect(page.getByText('Registration isn’t available right now.')).toBeVisible()
-  await expect(page.getByRole('checkbox')).toHaveCount(0)
-  await expect(page.getByText(/Before you register|Unreviewed development draft/)).toHaveCount(0)
-  await page.waitForTimeout(500)
-  expect(posts.posts).toBe(0)
-})
+for (const [label, n, answer] of [
+  ['an unknown policy version (P-3)', 20, { status: 200, body: JSON.stringify({ policy: 'academy_participation', version: 'draft-other' }) }],
+  ['an unpublished policy (O-4)', 23, { status: 503, body: '{"detail":{"code":"academy_registration_unavailable","message":"x"}}' }],
+]) {
+  test(`${label} shows no wording, sends nothing and still consumes the intent`, async ({ page }) => {
+    await page.route('**/api/v1/academy/participation-policy', route => route.fulfill({
+      contentType: 'application/json', headers: { 'Cache-Control': 'no-store' }, ...answer,
+    }))
+    const posts = countPosts(page)
+    await atConfirmation(page, n)
+    await expect(page.getByText('Registration isn’t available right now.')).toBeVisible()
+    await expect(page.getByRole('checkbox')).toHaveCount(0)
+    await expect(page.getByText(/Before you register|Unreviewed development draft/)).toHaveCount(0)
+    await expect.poll(() => stored(page)).toBeNull() // a stale intent cannot resume here later
+    await page.waitForTimeout(500)
+    expect(posts.posts).toBe(0)
+  })
+}
 
 test('verifying on another device: sign-in there lands home with a way back, and nothing is registered', async ({ page, browser, request }) => {
   await page.goto(entry('e2e-open-session'))

@@ -176,3 +176,10 @@ test('the destination route is on the application host and neutral until the ses
   assert.doesNotMatch(html, /type="checkbox"/)
   assert.match(inRouter(createElement(App), '/my-academy/register/Not_A_Slug'), /<h1 id="page-title">This event isn’t available<\/h1>/, 'an invalid slug is never sent anywhere')
 })
+
+test('loading states are busy, not live regions (A-4)', async () => {
+  const source = await (await import('node:fs/promises')).readFile(new URL('../src/pages/app/EventRegistration.jsx', import.meta.url), 'utf8')
+  const busy = [...source.matchAll(/<[a-z]+ [^>]*aria-busy="true"[^>]*>/g)].map(([tag]) => tag)
+  assert.ok(busy.length >= 2, 'the event and policy loading states are marked busy')
+  for (const tag of busy) assert.doesNotMatch(tag, /aria-live|role="status"/, tag)
+})
