@@ -604,7 +604,7 @@ and must not be re-introduced by re-using the legacy course-fee path.
 
 ### 9.9 Participation acknowledgement (OQ-4 contract)
 
-> **Status: AGREED CONTRACT; BACKEND IMPLEMENTED.** These decisions were
+> **Status: AGREED CONTRACT; IMPLEMENTED (backend and frontend).** These decisions were
 > settled in [Issue #106](https://github.com/Roshan-Baghwar/wolvstreet/issues/106)
 > (2026-10-10). The backend implements them in three slices:
 > - **Slice A:** policy configuration and discovery.
@@ -612,9 +612,12 @@ and must not be re-introduced by re-using the legacy course-fee path.
 > - **Slice C:** acknowledgement evidence, registration enforcement and admin
 >   refusal; revision `91f916993193`.
 >
-> The **frontend** acknowledgement form, the registration destination, the
-> Register CTA and D-18 resumption are **not implemented**. Each needs its own
-> handoff.
+> The **frontend** is implemented in two slices:
+> - **Slice D-a:** registration availability, policy discovery and the
+>   version-keyed wording module.
+> - **Slice D-b:** the registration destination `/my-academy/register/:slug`,
+>   the Register action as an intent-bearing entry, D-18 resumption and the
+>   acknowledgement form.
 >
 > Development and test may exercise the unversioned §9.9.9 draft through the
 > **draft mode** of §9.9.3: a `draft-` policy identifier, accepted only in
@@ -624,9 +627,8 @@ and must not be re-introduced by re-using the legacy course-fee path.
 > publishing it and enabling live registration remain blocked on legal review
 > and Roshan's final approval.
 >
-> This section by itself authorizes no frontend form, Register CTA change or
-> configured production policy version. It resolves Academy OQ-4 and
-> is not a Layer 1 decision (there is no D-54).
+> This section authorizes no configured production policy version. It
+> resolves Academy OQ-4 and is not a Layer 1 decision (there is no D-54).
 
 #### 9.9.1 What is recorded
 
@@ -740,6 +742,14 @@ behaviour.
    - it is exempt from the immutability and never-reuse rules above.
 
    Every identifier without that prefix stays fully subject to those rules.
+
+   **Frontend narrowing (Issue #106 Slice D-b).** The frontend maps exactly
+   one draft identifier, `draft-academy-participation`, to the draft text,
+   and only in development builds. Any other identifier, `draft-` or not, is
+   unknown to it and fails closed: no wording, no acknowledgement, nothing
+   submitted. Development and test configuration must use that identifier.
+   This narrows the frontend's use of the rule; the backend contract is
+   unchanged.
 2. **Environment boundary.** A configured
    `ACADEMY_PARTICIPATION_POLICY_VERSION` beginning with `draft-` is
    permitted only when `ENVIRONMENT` is explicitly set to exactly

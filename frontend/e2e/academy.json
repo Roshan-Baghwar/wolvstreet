@@ -1,0 +1,13 @@
+{
+  "comment": "Test-only Academy events seeded by e2e/backend.py into a throwaway database, published and online, each with one session a week ahead. The policy version is the frontend's one draft identifier (Academy spec §9.9.3 draft mode, test only).",
+  "policy_version": "draft-academy-participation",
+  "operator_email": "e2e.operator@example.com",
+  "filler_email": "e2e.filler@example.com",
+  "events": [
+    { "slug": "e2e-open-session", "title": "E2E Open Session" },
+    { "slug": "e2e-waitlist", "title": "E2E Waitlist Session", "capacity": 1, "waitlist": true, "fill": true },
+    { "slug": "e2e-full", "title": "E2E Full Session", "capacity": 1, "fill": true },
+    { "slug": "e2e-uncovered", "title": "E2E Uncovered Session", "covered": false },
+    { "slug": "e2e-closed", "title": "E2E Closed Session", "closed": true }
+  ]
+}

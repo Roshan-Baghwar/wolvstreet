@@ -202,15 +202,15 @@ test('access sets out the boundary: public, participant, environments, internal,
   assert.match(page, /Access follows capability\. We do not expose systems before they are ready\./)
 })
 
-test('access makes the Academy the participant example and states that registration is not yet open', () => {
+test('access makes the Academy the participant example and sends registration to the event page', () => {
   const html = render('/access')
   const path = html.match(/<ol class="ws-access-path" aria-label="Academy participation">([\s\S]*?)<\/ol>/)[1]
   assert.deepEqual([...path.matchAll(/<h3>([^<]+)<\/h3>[\s\S]*?<span class="ws-visually-hidden">Status: <\/span>([^<]+)<\/p>/g)].map(([, step, state]) => [step, state]), [
-    ['Public Academy', 'Open'], ['Choose an event', 'Open'], ['Register', 'Not yet open'], ['Participate', 'Not yet open'],
+    ['Public Academy', 'Open'], ['Choose an event', 'Open'], ['Register', 'From the event page'], ['Participate', 'Not yet available'],
   ])
   const page = text(html)
-  assert.match(page, /Event registration not yet open/)
-  assert.match(page, /Event registration cannot be completed here yet, and accounts are created only through it\./)
+  assert.match(page, /Accounts are created only through an event’s registration: use Register on an event page while its registration is open\./)
+  assert.doesNotMatch(page, /registration (is )?not (yet )?open|cannot be completed here/i, 'the page makes no claim about whether event registration is open')
   assert.match(html, /<a class="ws-text-link" href="\/auth\/sign-in"[^>]*><span>Sign in/, 'an existing identity can sign in')
   assert.match(page, /one WOLVSTREET identity/, 'identity is distinct from participation')
 })

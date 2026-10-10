@@ -18,8 +18,8 @@ export default function Account() {
       </div>
       <Facts items={[['Name', user.full_name], ['Email', user.email]]} />
       <div className="ws-auth-aside">
-        <p>No environment is open to you here yet. Academy participation will appear here when event registration opens.</p>
-        <TextLink to="/academy">Browse the Academy</TextLink>
+        <p>No environment is open to you here yet. To take part in the Academy, choose an event and confirm your registration on its page. If you were registering for an event, open it again: registration is complete only once you confirm it.</p>
+        <TextLink to="/academy">Browse Academy events</TextLink>
       </div>
     </section>
   )

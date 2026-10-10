@@ -16,43 +16,50 @@ src/
   components/
     brand/               Wordmark and its measured letter geometry
     navigation/          SiteHeader, SiteFooter; AppHeader (identity and Sign out)
-    actions/             ButtonLink, TextLink, AppTextLink (into the application host)
+    actions/             ButtonLink, TextLink, AppTextLink and AppButtonLink (into the application host)
     home/                homepage sections: opening, structure (WO·LV·ST·RE·ET), Academy open door, principles, Desk
-    academy/             the linked Academy calendar and the event page's date and registration-state rules
+    academy/             the linked Academy calendar, the event page's date and registration-state rules,
+                         the event context strip and the registration destination's decisions
     page/                PageIntro, Facts (the C3 environment plane)
   content/site.js        navigation, environments and working copy
   content/home.js        homepage working copy
   content/academy.js     Academy working copy
-  pages/app/             SignIn, Register, CheckEmail, Verify, Account (the minimal Layer 1 home)
+  content/academyParticipationPolicy.js  the participation-policy wording by exact version (draft: development builds only)
+  pages/app/             SignIn, Register, CheckEmail, Verify, Account (the minimal Layer 1 home),
+                         EventRegistration (the Academy event-registration destination)
   components/forms/      Field, Consent, FormMessage (application-host forms)
   session/               the session view: sessionModel (states, sign-out outcomes, revalidation),
                          SessionProvider, useSession, RequireSession, signInErrors
   intent/                the D-18 return intent: returnIntent (the one module that reads and writes it), useIntentEntry
   session/destinations.js  where sign-in leads: an intent's mapped destination, else the Layer 1 home
   app/appUrl.js          links into the application host (VITE_APP_ORIGIN)
-  hooks/                 useReveal, useDocumentTitle, useUpcomingEvents, usePublicEvent, useCountdown
+  hooks/                 useReveal, useDocumentTitle, useUpcomingEvents, usePublicEvent, useCountdown,
+                         useParticipationPolicy, useMyRegistrations
   styles/                fonts, tokens, base, motion
   api/client.js          the single backend seam (same-origin /api/v1)
-  api/academy.js         public Academy events (GET /academy/events, GET /academy/events/{slug})
+  api/academy.js         public Academy events (GET /academy/events, GET /academy/events/{slug}),
+                         GET /academy/participation-policy, GET and POST /academy/me/registrations
   api/auth.js            GET /auth/me, POST /auth/login, POST /auth/logout, GET /auth/registration-terms,
                          POST /auth/register, POST /auth/resend-verification, POST /auth/verify-email
 tests/                   node:test: SSR rendering, foundation rules, API client, Academy events and pages,
                          the session contract and the application routes
 e2e/                     Playwright (Chromium): browser journeys against the real API (e2e/backend.py)
+scripts/check-production-bundle.mjs  run by `npm run build`: fails if draft policy wording reached the bundle
 ```
 
 ## Routes
 
 Public site (`SiteLayout`): `/`, `/academy`, `/academy/events/:slug`, `/lab`, `/floor`, `/mind`, `/desk`, `/about`, `/access`; any other path renders Not found. Lab, Floor, Mind and Desk are environment planes generated from `content/site.js`; Academy has its own pages.
 
-The Academy pages read only the public Academy API and show only fields of its public schemas. Event times are stated in the event's (or session's) own timezone, always named. Event registration does not exist yet: the event page's Register / Join waitlist action leads to `/access` and says so (Issue #98 keeps it there until the participant destination exists).
+The Academy pages read only the public Academy API and show only fields of its public schemas. Event times are stated in the event's (or session's) own timezone, always named. Registration availability follows one rule for the event page and the listings (Issue #106 F1): "Registration closed" only once the window has ended, "Registration not available" for an event the participation policy does not cover, an opening date only when policy discovery says a version is published, otherwise a neutral "Registration not yet open". While the backend reports registration open, the event page's Register / Join waitlist action is an intent-bearing entry to the registration destination on the application host (Issue #106 Slice D-b).
 
 Application host (`AppLayout`, `app.wolvstreet.com`, Issue #98 slice A):
 
 | Route | Behaviour |
 |---|---|
-| `/auth/sign-in` | Neutral while `/auth/me` is first in flight; signed in → `/account`; anonymous or unavailable → the form. Sign-in is `POST /auth/login` (204, the cookie is set), then `/auth/me`. |
-| `/account` | Protected. The minimal Layer 1 home: the identity `/auth/me` returned. |
+| `/auth/sign-in` | Neutral while `/auth/me` is first in flight; signed in → `signedInDestination()` (after the entry hook has written any intent in the address); anonymous or unavailable → the form. Sign-in is `POST /auth/login` (204, the cookie is set), then `/auth/me`. |
+| `/account` | Protected. The minimal Layer 1 home: the identity `/auth/me` returned, and a way to Academy events for someone whose registration was not resumed (another device, an expired intent). |
+| `/my-academy/register/:slug` | The Academy event-registration destination (Issue #106 Slice D-b), where `academy.event.register` resumes. Anonymous: the bridge (Sign in / Create a WOLVSTREET account, both intent-bearing entries for the event; Cancel clears the intent). Signed in: the event, the published participation policy and the caller's registrations are read again. An event that is cancelled, past, full without a waitlist, closed or not available is shown as that, with no form; an existing registration is shown as such. Otherwise the wording for exactly the discovered version (Academy spec §9.9; an unknown version shows nothing) and an unticked acknowledgement; **Confirm registration** or **Join waitlist** sends `POST /academy/me/registrations` with that exact version. The tick belongs to the version it was given for. A version mismatch shows the new wording unticked and never resubmits; refusals map from status and code. The intent is consumed when the confirmation renders. |
 | `/auth/register` | Shows the form **only** with a valid, unexpired `academy.event.register` return intent. Otherwise it shows a fallback (accounts come with event registration; links to the Academy and sign-in) and no form. This is a presentation gate, not authorization. Signed in → `signedInDestination()`. Consent versions are read from `GET /auth/registration-terms` each time and sent back exactly; without them (loading, `503 registration_unavailable`, a failure) the form cannot be submitted. A 202 goes to `/auth/check-email`. |
 | `/auth/check-email` | Reachable directly, with or without an intent or session. It explains that the address must be verified with its link and password. Resend (`POST /auth/resend-verification`) happens only when the person asks, and every address gets the same answer. The address comes from page memory (`session/pendingRegistration.js`), never the URL, history or storage, so a reload asks again. |
 | `/auth/verify#token=…` | The token is read from the fragment only, kept in page memory and removed from the address bar at once, so a reload shows "link not available" and never reuses it. A link opened while the page is already showing (a fragment-only navigation, which doesn't reload the page) replaces the page's state for that link, so it is never silently dropped (smoke-test finding F1). Activation sends the token **and** the candidate password (D-53). Success says the address is verified and leads to sign-in; no session is created. Not gated by an intent or session. |
@@ -77,7 +84,7 @@ The session view has four states: `resolving`, `authenticated`, `anonymous` (onl
   A refused sign-out or an ordinary 401 never clears it.
 - **Blocked storage** counts as "no intent"; nothing crashes.
 
-**Limitation.** `academy.event.register` has no destination yet (`destination: null`). After sign-in, a signed-in visitor goes to the Layer 1 home and the intent is kept for the flow that will use it. The public Academy Register action is unchanged and still leads to `/access`. End-to-end resumption is **not** implemented or proven. It will be integrated and tested with the participant destination when that is designed and authorized.
+**Destination.** `academy.event.register` resumes to `/my-academy/register/<slug>` (Issue #106 Slice D-b). Sign-in, registration and verification never consume the intent; the destination consumes it once its confirmation renders for that event. Resuming never registers: the person confirms on the page. A verification completed on another device, or after the 60 minutes, has no intent there; sign-in leads to the Layer 1 home, which points back to the Academy events.
 
 ### Registration lifecycle (Issue #98 slice B)
 
@@ -96,9 +103,9 @@ The pages branch on status and stable code only (`session/lifecycleErrors.js`, `
 | sign-in `email_verification_required` | Says the address must be verified, and links to check-email with the typed address kept in page memory |
 
 **Limitations.**
-- **Registration is not reachable from the product.** Nothing in the public product emits an intent, and standalone registration (FQ-20) is open. The browser suite reaches it through a test-only intent-bearing entry.
+- **No standalone signup (FQ-20, Issue #106).** The form appears only inside an `academy.event.register` intent, which an event's Register action creates. That is a presentation gate, not a backend boundary.
+- **Registration is closed in production.** No participation-policy version is published there (the wording awaits legal review), so no event reports registration open and no Register action appears. The browser suite runs the Academy draft mode (Academy spec §9.9.3).
 - **No production email vendor** (D-22). Verification email works only through the backend's local SMTP catcher provider in development and test, and the pages never claim that an email was sent or delivered.
-- **No participant destination for `academy.event.register`.** After verification and sign-in the person reaches `/account`, and the intent is kept. End-to-end resumption is not proven.
 - **No Terms of Service or Privacy Policy pages yet.** The consent controls name only the versions. D-20 makes those pages a precondition for public registration.
 
 The public site and the application are one build. Which host serves which paths is a hosting rule. Set `VITE_APP_ORIGIN` (for example `https://app.wolvstreet.com`) at build time so links into the application leave the public host; unset, they stay on the current origin.
@@ -129,7 +136,7 @@ npx playwright install chromium # once
 npm run e2e
 ```
 
-Playwright starts the real API with `e2e/backend.py`, with a throwaway SQLite database seeded with the test identities in `e2e/identity.json` (`backend/.env` is not read). Alongside it run the backend's own security-email worker and local SMTP catcher provider, which deliver to a catcher in that process, readable at `127.0.0.1:8025`. Playwright also starts the Vite dev server, then runs the journeys in `e2e/` in Chromium with no retries. The backend's Python defaults to `backend/.venv`; set `WOLVS_E2E_PYTHON` to use another. CI runs it as **Frontend Browser Suite**, a trial job that is not yet required (promotion criterion in `.github/workflows/frontend-e2e.yml`).
+Playwright starts the real API with `e2e/backend.py`, with a throwaway SQLite database seeded with the test identities in `e2e/identity.json` and the Academy events in `e2e/academy.json` (`backend/.env` is not read). It runs the Academy draft mode: `ENVIRONMENT=test` and the policy version `draft-academy-participation`, the one draft identifier the frontend knows (Academy spec §9.9.3). Alongside it run the backend's own security-email worker and local SMTP catcher provider, which deliver to a catcher in that process, readable at `127.0.0.1:8025`. Playwright also starts the Vite dev server, then runs the journeys in `e2e/` in Chromium with no retries. The backend's Python defaults to `backend/.venv`; set `WOLVS_E2E_PYTHON` to use another. CI runs it as **Frontend Browser Suite**, a trial job that is not yet required (promotion criterion in `.github/workflows/frontend-e2e.yml`).
 
 **Diagnostics.** `e2e/backend.py` logs any API request slower than 2 s. If a request is still in flight after 8 s, it dumps every thread's stack once. Healthy runs print nothing.
 

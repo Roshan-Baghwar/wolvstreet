@@ -27,8 +27,8 @@ export function PublicSection() {
   )
 }
 
-// The participant path is one sequence. Each step states whether it is open
-// today; the steps that need authenticated access are not yet open.
+// The participant path is one sequence. Each step states how it is reached
+// today; registration happens from an event page (Issue #106 Slice D-b).
 export function ParticipantSection() {
   return (
     <section className="ws-section ws-home-section" aria-labelledby="access-participant-title">

@@ -108,7 +108,7 @@ test('the sign-in form: labelled fields, the right autocomplete, no stored passw
   assert.match(html, /<button type="submit" class="ws-button">Sign in<\/button>/)
   assert.doesNotMatch(html, /aria-invalid|ws-form-error/, 'no error before an attempt')
   const page = text(html)
-  assert.match(page, /Accounts are created when you register for an Academy event\. Event registration is not open yet\./)
+  assert.match(page, /Accounts are created when you register for an Academy event, from the event’s page\./)
   assert.doesNotMatch(page, /sign ?up|create (an |your )?account|register now|forgot/i, 'no standalone signup and no reset, which do not exist')
   assert.doesNotMatch(html, /href="\/auth\/register/)
   assert.match(text(renderToStaticMarkup(createElement(MemoryRouter, null, createElement(SignInForm, { refresh: async () => null, signedOut: true })))), /You have signed out\./)

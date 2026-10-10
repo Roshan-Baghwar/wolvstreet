@@ -1,13 +1,15 @@
 // Public Access page copy derived from the product architecture (§30, §48.1)
 // and the current implementation. It describes access as it is today:
 // browsing is open; an existing WOLVSTREET identity can sign in on the
-// application host; event registration, and so account creation, is not yet
-// open (Issue #98: no standalone signup, FQ-20).
+// application host; accounts are created only through an event's
+// registration (no standalone signup, FQ-20, Issue #106). Whether an event
+// can be registered for is stated on the event itself, so this copy makes no
+// claim about it either way.
 
 export const INTRO = {
   label: 'WOLVSTREET',
   title: 'Access',
-  status: 'Event registration not yet open',
+  status: 'Contextual access',
   line: 'Access to WOLVSTREET is contextual to the environment you are participating in.',
 }
 
@@ -31,10 +33,10 @@ export const PARTICIPANT = {
   steps: [
     ['Public Academy', 'Read about the Academy and its programme of open sessions, workshops and bootcamps.', 'Open'],
     ['Choose an event', 'Browse published events and read the detail of each one.', 'Open'],
-    ['Register', 'Register for an event, or for its waitlist when it is full, using a WOLVSTREET identity.', 'Not yet open'],
-    ['Participate', 'With authenticated participant access, see your registrations, your attendance and the event’s resources.', 'Not yet open'],
+    ['Register', 'Register for an event, or for its waitlist when it is full, using a WOLVSTREET identity. Each event page says whether registration is open.', 'From the event page'],
+    ['Participate', 'With authenticated participant access, see your registrations, your attendance and the event’s resources.', 'Not yet available'],
   ],
-  note: 'Event registration cannot be completed here yet, and accounts are created only through it. Registering on an event page leads to this page until it can. If you already have a WOLVSTREET identity, you can sign in.',
+  note: 'Accounts are created only through an event’s registration: use Register on an event page while its registration is open. If you already have a WOLVSTREET identity, you can sign in.',
   signIn: { to: '/auth/sign-in', label: 'Sign in' },
 }
 

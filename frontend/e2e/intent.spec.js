@@ -3,8 +3,11 @@ import identity from './identity.json' with { type: 'json' }
 
 // Issue #98 slice C: the D-18 intent module wired into the application host,
 // in a real browser against the real API. This proves entry, preservation and
-// clearing. It does not prove end-to-end resumption: academy.event.register
-// has no destination yet, so sign-in still leads to the Layer 1 home.
+// clearing. Since Issue #106 Slice D-b sign-in resumes to the
+// event-registration destination; the slugs here name no seeded event, so the
+// destination shows the event as unavailable and never reaches the
+// confirmation that consumes the intent. Registration itself is proven in
+// academy.spec.js.
 
 const KEY = 'wolvstreet.intent'
 const ENTRY = '?intent=academy.event.register&slug=risk-weekend'
@@ -16,7 +19,7 @@ async function signIn(page, email) {
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill(identity.password)
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page).toHaveURL('/account')
+  await expect(page).toHaveURL(/\/(account|my-academy\/register\/[a-z0-9-]+)$/)
 }
 
 test('an intent-bearing entry is remembered as the typed record and leaves the address bar', async ({ page }) => {
@@ -58,14 +61,16 @@ test('a valid new entry replaces the previous intent', async ({ page }) => {
   expect((await record(page)).params).toEqual({ slug: 'options-basics' })
 })
 
-test('sign-in with an intent whose destination does not exist leads home and keeps the intent', async ({ page }) => {
+test('sign-in resumes to the intent’s destination, which keeps the intent until it can confirm', async ({ page }) => {
   await page.goto(`/auth/sign-in${ENTRY}`)
   const original = await stored(page)
   await signIn(page, account(13))
+  await expect(page).toHaveURL('/my-academy/register/risk-weekend')
+  await expect(page.getByRole('heading', { level: 1, name: 'This event isn’t available' })).toBeVisible()
   expect(await stored(page)).toBe(original)
   // Entry while already signed in, the same.
   await page.goto('/auth/sign-in?intent=academy.event.register&slug=options-basics')
-  await expect(page).toHaveURL('/account')
+  await expect(page).toHaveURL('/my-academy/register/options-basics')
   expect((await record(page)).params).toEqual({ slug: 'options-basics' })
 })
 

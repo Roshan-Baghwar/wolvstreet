@@ -136,7 +136,7 @@ test('an event states what it is and when, in its own timezone, with the zone na
   assert.doesNotMatch(html, /event-sessions-title/, 'a lone untitled session only repeats the event')
 })
 
-test('registration is stated as a state, and the action goes to Access', async () => {
+test('registration is stated as a state, and the action is an intent-bearing entry to the destination', async () => {
   const { EventPage } = await server.ssrLoadModule('/src/pages/AcademyEvent.jsx')
   const page = (overrides, policy) => routed(createElement(EventPage, { status: 'ready', event: detail(overrides), now: NOW, policy }))
   const block = html => html.match(/<section class="ws-event-register[^"]*"[^>]*>([\s\S]*?)<\/section>/)[1]
@@ -144,8 +144,10 @@ test('registration is stated as a state, and the action goes to Access', async (
   const open = page()
   assert.match(open, /<p class="ws-info ws-event-state"><span class="ws-visually-hidden">Registration: <\/span>Places available<\/p>/)
   assert.match(block(open), /<p class="ws-event-register-state">Places available<\/p><p class="ws-event-register-note">Registration is free\.<\/p>/)
-  assert.match(block(open), /<a class="ws-button" aria-describedby="event-account-note" href="\/access"[^>]*><span>Register<span class="ws-visually-hidden"> for Risk Management Fundamentals<\/span><\/span><span aria-hidden="true">→<\/span><\/a>/)
-  assert.match(block(open), /id="event-account-note">Registering uses your WOLVSTREET account, through Access\. Event registration is not yet open\./)
+  // I-2 (Issue #106 Slice D-b): the registration destination, entered with the event's intent.
+  assert.match(block(open), /<a class="ws-button" aria-describedby="event-account-note" href="\/my-academy\/register\/risk-fundamentals\?intent=academy\.event\.register&amp;slug=risk-fundamentals"[^>]*><span>Register<span class="ws-visually-hidden"> for Risk Management Fundamentals<\/span><\/span><span aria-hidden="true">→<\/span><\/a>/)
+  assert.match(block(open), /id="event-account-note">Registering uses your WOLVSTREET account\. You can sign in or create one on the next step, then confirm your registration\./)
+  assert.doesNotMatch(open, /href="\/access"/, 'no longer a detour through Access')
 
   assert.match(block(page({ capacity_state: 'waitlist' })), /Full — waitlist open[\s\S]*<span>Join waitlist<span/)
 
@@ -160,7 +162,7 @@ test('registration is stated as a state, and the action goes to Access', async (
   ]) {
     const html = block(page(overrides))
     assert.match(html, new RegExp(`<p class="ws-event-register-state">${label}</p>`), label)
-    assert.doesNotMatch(html, /ws-button|href="\/access"/, `${label}: no registration action`)
+    assert.doesNotMatch(html, /ws-button|href="\/access"|my-academy/, `${label}: no registration action`)
     assert.match(html, /<a class="ws-text-link" href="\/academy"[^>]*><span>See other Academy events/, `${label}: a way on`)
   }
   // Issue #106 F1: a date only for a covered event once discovery says a version is published.
