@@ -856,7 +856,7 @@ at the database level; no trigger or grant enforces it.
 | `id` | UUID primary key |
 | `registration_id` | FK → `academy_registration`. No cascade (registrations are never hard-deleted, BR-26) |
 | `policy` | The event's policy key at the time (`academy_participation`), reusing Slice B's `academyparticipationpolicy` type |
-| `policy_version` | Non-blank (CHECK), ≤ 64 characters |
+| `policy_version` | ≤ 64 characters, with at least one non-whitespace character. PostgreSQL enforces this with CHECK `policy_version ~ '[^[:space:]]'`, which treats empty, space-only, tab-only and newline-only values (any POSIX space character) as blank. Request validation is stricter still: it rejects Unicode-whitespace-only values (`str.strip`) before anything is stored |
 | `acknowledged_at` | Set by the backend (`utc_now_naive()`, naive UTC), never by the client; no database default |
 
 - Indexed on `(registration_id, acknowledged_at)`. No IP address or user

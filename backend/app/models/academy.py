@@ -313,8 +313,11 @@ class AcademyRegistrationAcknowledgement(SQLModel, table=True):
         # No ON DELETE: registrations are never hard-deleted (BR-26), and evidence never goes with one.
         ForeignKeyConstraint(["registration_id"], ["academy_registration.id"],
                              name="fk_academy_registration_acknowledgement_registration_id"),
-        CheckConstraint("trim(policy_version) <> ''",
-                        name="ck_academy_registration_ack_policy_version_not_blank"),
+        # At least one non-whitespace character: rejects empty and whitespace-only
+        # values, tabs and newlines included. PostgreSQL regex; the SQLite test
+        # schema omits it (request validation rejects blank versions first).
+        CheckConstraint("policy_version ~ '[^[:space:]]'",
+                        name="ck_academy_registration_ack_policy_version_not_blank").ddl_if(dialect="postgresql"),
         Index("ix_academy_registration_ack_registration_id_acknowledged_at",
               "registration_id", "acknowledged_at"),
     )

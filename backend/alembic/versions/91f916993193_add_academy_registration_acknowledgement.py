@@ -13,7 +13,9 @@ when that registration is created or re-activated.
   registrations are never hard-deleted, and evidence never goes with one;
 * ``policy`` reuses the ``academyparticipationpolicy`` type, which revision
   1a3c9ef407e6 owns. This revision neither creates nor drops it;
-* ``policy_version`` is non-blank, at most 64 characters;
+* ``policy_version`` contains at least one non-whitespace character (a
+  POSIX ``[[:space:]]`` regex CHECK, so tabs and newlines count as blank),
+  at most 64 characters;
 * ``acknowledged_at`` is set by the application (naive UTC), never by the
   client and without a database default;
 * an index on (registration_id, acknowledged_at).
@@ -49,7 +51,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.ForeignKeyConstraint(["registration_id"], ["academy_registration.id"],
                                 name="fk_academy_registration_acknowledgement_registration_id"),
-        sa.CheckConstraint("trim(policy_version) <> ''",
+        sa.CheckConstraint("policy_version ~ '[^[:space:]]'",
                            name="ck_academy_registration_ack_policy_version_not_blank"),
     )
     op.create_index("ix_academy_registration_ack_registration_id_acknowledged_at",

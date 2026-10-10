@@ -1274,8 +1274,7 @@ def test_acknowledgement_schema_is_intact(migrated_url):
                    if table == ACKNOWLEDGEMENT_TABLE}
     fk = definitions["fk_academy_registration_acknowledgement_registration_id"]
     assert "REFERENCES academy_registration(id)" in fk and "ON DELETE" not in fk
-    # PostgreSQL renders trim() as btrim(...) or TRIM(BOTH FROM ...), depending on the version.
-    assert "TRIM" in definitions["ck_academy_registration_ack_policy_version_not_blank"].upper()
+    assert "[^[:space:]]" in definitions["ck_academy_registration_ack_policy_version_not_blank"]
     indexes = {name: definition for table, name, definition in schema["indexes"] if table == ACKNOWLEDGEMENT_TABLE}
     assert "(registration_id, acknowledged_at)" in \
         indexes["ix_academy_registration_ack_registration_id_acknowledged_at"]
@@ -1319,14 +1318,19 @@ def test_postgres_enforces_the_acknowledgement_invariants(migrated_url):
                     session.commit()
 
         violates(IntegrityError, registration_id=uuid4())  # no such registration
-        violates(IntegrityError, policy_version="")
-        violates(IntegrityError, policy_version="   ")
+        # Empty or whitespace-only, tabs, newlines and the other POSIX space characters included.
+        for blank in ("", "   ", "\t", "\n", "\r\n", " \t\r\n\f\v "):
+            violates(IntegrityError, policy_version=blank)
+        with Session(engine) as session:  # any non-whitespace character is enough
+            session.add(AcademyRegistrationAcknowledgement(registration_id=registration_id, policy=covered,
+                                                           policy_version="\tv1\n", acknowledged_at=now))
+            session.commit()
         violates(DataError, policy_version="x" * 65)
         # Evidence never goes with its registration: deleting one that has evidence fails (no ON DELETE).
         with pytest.raises(IntegrityError, match="fk_academy_registration_acknowledgement_registration_id"):
             run(migrated_url, "DELETE FROM academy_registration WHERE id = :id", {"id": registration_id})
         assert run(migrated_url, f"SELECT count(*) FROM {ACKNOWLEDGEMENT_TABLE} WHERE registration_id = :id",
-                   {"id": registration_id}) == [(1,)]
+                   {"id": registration_id}) == [(2,)]
     finally:
         engine.dispose()
 
