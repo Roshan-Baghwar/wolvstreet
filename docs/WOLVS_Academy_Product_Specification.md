@@ -38,9 +38,12 @@
 > registration participation acknowledgement is specified as a contract in
 > §9.9. The current development draft of its wording is in §9.9.9: unversioned,
 > not legally reviewed and not published. No code, migration,
-> API change or configured policy version exists for it. An implementation
-> handoff must authorize the backend slice once a reviewed version is ready
-> to publish.
+> API change or configured policy version exists for it.
+> - **Development and test** implementation may proceed against that draft,
+>   under a scoped implementation handoff and a bounded development/test
+>   arrangement. The arrangement is a pending §9.9 clarification in Issue #106.
+> - **A production policy version, publication and live registration**
+>   remain blocked on legal review and Roshan's final approval.
 
 > **No admin console exists (correction, 2026-10-10).** Statements below that
 > Academy operations run "inside the existing admin console" describe the
@@ -601,11 +604,21 @@ and must not be re-introduced by re-using the legacy course-fee path.
 > **Status: AGREED CONTRACT, NOT IMPLEMENTED.** These decisions were settled in
 > [Issue #106](https://github.com/Roshan-Baghwar/wolvstreet/issues/106)
 > (2026-10-10). On `dev`, `POST /academy/me/registrations` takes only
-> `event_id` and nothing records an acknowledgement. Implementation waits for
-> two things: (1) the wording is drafted and reviewed, with a version ready
-> to publish; (2) a scoped implementation handoff is approved. Until then this
-> section authorizes no migration, API change, configured policy version,
-> frontend form, Slice D or Register CTA change. It resolves Academy OQ-4 and
+> `event_id` and nothing records an acknowledgement.
+>
+> **Development and test** implementation may proceed against the unversioned
+> §9.9.9 draft once both of these are approved:
+> 1. a scoped implementation handoff;
+> 2. a bounded development/test arrangement for exercising the draft. This is
+>    a pending clarification of §9.9.3, proposed in Issue #106. Until it's
+>    decided, nothing here defines that mechanism.
+>
+> **Production stays fail-closed.** Assigning a production policy version,
+> publishing it and enabling live registration remain blocked on legal review
+> and Roshan's final approval.
+>
+> This section by itself authorizes no migration, API change, configured
+> policy version, frontend form, Slice D or Register CTA change. It resolves Academy OQ-4 and
 > is not a Layer 1 decision (there is no D-54).
 
 #### 9.9.1 What is recorded
@@ -1751,7 +1764,7 @@ Academy V1 includes exactly:
 
 Each is a separate, narrowly scoped task; none is started by this spec.
 
-1. **Human/product review of this spec**, resolving at least OQ-1 and OQ-4 (OQ-13 and OQ-17 are resolved by the Clean-Slate Decisions). *(OQ-1 is resolved at the identity level. OQ-4's contract is agreed (§9.9), and its wording and review are pending.)*
+1. **Human/product review of this spec**, resolving at least OQ-1 and OQ-4 (OQ-13 and OQ-17 are resolved by the Clean-Slate Decisions). *(OQ-1 is resolved at the identity level. OQ-4's contract is agreed (§9.9). An unversioned development draft of the wording is in §9.9.9, and its legal review and final approval are pending.)*
 2. **WOLVS Lab Product Specification** (v2 §58 step 3) — including Lab's own
    membership/eligibility independent of Academy, and the fate of the current
    Lab enrollment/billing/consent machinery.
