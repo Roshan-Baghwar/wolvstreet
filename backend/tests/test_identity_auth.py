@@ -453,6 +453,8 @@ NON_ADMIN_ROUTES = {
     ("GET", "/academy/events/{slug}"): "public",
     ("GET", "/academy/events/{slug}/sessions/{session_id}"): "public",
     ("GET", "/academy/events/{slug}/resources"): "public",
+    # The published participation-policy version (OQ-4, §9.9.4); identity-free.
+    ("GET", "/academy/participation-policy"): "public",
     # Academy participant surface (§16, §19): the caller's own records only.
     ("POST", "/academy/me/registrations"): "identity",
     ("GET", "/academy/me/registrations"): "identity",

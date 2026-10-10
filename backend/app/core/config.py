@@ -133,6 +133,14 @@ class Settings(BaseSettings):
     TERMS_OF_SERVICE_VERSION: str = Field(default="", max_length=64)
     PRIVACY_POLICY_VERSION: str = Field(default="", max_length=64)
 
+    # The currently published Academy participation-policy version (OQ-4,
+    # Academy spec §9.9.3): an opaque identifier, used exactly as configured.
+    # Empty means no policy is published, so discovery answers 503. A
+    # ``draft-`` identifier names the mutable development draft and is
+    # refused outside an explicit development or test environment
+    # (academy_policy_version_refusal).
+    ACADEMY_PARTICIPATION_POLICY_VERSION: str = Field(default="", max_length=64)
+
     # Breached-password screening of new passwords (architecture D-21): the
     # keyless Pwned Passwords k-anonymity range API, fail-open. "disabled"
     # leaves only the local policy (tests, offline development).
@@ -152,7 +160,7 @@ class Settings(BaseSettings):
         if self.EMAIL_VERIFICATION_TOKEN_OVERLAP_SECONDS > self.EMAIL_VERIFICATION_TOKEN_LIFETIME_SECONDS:
             # D-48: the overlap only ever shortens an earlier token's lifetime.
             raise ValueError("EMAIL_VERIFICATION_TOKEN_OVERLAP_SECONDS must not exceed the token lifetime.")
-        refusal = local_smtp_refusal(self)
+        refusal = local_smtp_refusal(self) or academy_policy_version_refusal(self)
         if refusal:
             raise ValueError(refusal)
         if self.ENVIRONMENT in {"staging", "production"}:
@@ -213,6 +221,33 @@ def local_smtp_refusal(settings: "Settings") -> Optional[str]:
     sender = settings.SECURITY_EMAIL_LOCAL_SMTP_SENDER
     if sender.count("@") != 1 or any(character.isspace() for character in sender) or "<" in sender or ">" in sender:
         return "SECURITY_EMAIL_LOCAL_SMTP_SENDER must be a plain email address."
+    return None
+
+
+ACADEMY_POLICY_DRAFT_PREFIX = "draft-"
+_DRAFT_POLICY_ENVIRONMENTS = frozenset({"development", "test"})
+
+
+def academy_policy_version_refusal(settings: "Settings") -> Optional[str]:
+    """Why ACADEMY_PARTICIPATION_POLICY_VERSION may not be used with these
+    settings, or None (Academy spec §9.9.3). Empty is the unpublished state.
+    A configured identifier is used exactly as given, so a blank or padded
+    one is refused rather than trimmed. An identifier with the exact,
+    case-sensitive ``draft-`` prefix (the mutable development draft) needs
+    ENVIRONMENT explicitly set to development or test; the default does not
+    count. This guards the environment label only: it cannot tell whether a
+    process was given production database credentials, which draft mode
+    excludes by deployment isolation (§9.9.3, point 7)."""
+    version = settings.ACADEMY_PARTICIPATION_POLICY_VERSION
+    if not version:
+        return None
+    if version != version.strip():  # padded, or whitespace only
+        return "ACADEMY_PARTICIPATION_POLICY_VERSION must not be blank or have leading or trailing whitespace."
+    if version.startswith(ACADEMY_POLICY_DRAFT_PREFIX) and (
+        "ENVIRONMENT" not in settings.model_fields_set or settings.ENVIRONMENT not in _DRAFT_POLICY_ENVIRONMENTS
+    ):
+        return ("A draft- ACADEMY_PARTICIPATION_POLICY_VERSION requires ENVIRONMENT to be explicitly set to "
+                "development or test.")
     return None
 
 
