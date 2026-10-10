@@ -435,3 +435,17 @@ def test_no_retired_legacy_academy_tables_are_declared():
                        if table.name.startswith("academy_") for column in table.columns}
     assert not {name for name in academy_columns
                 if any(term in name for term in ("price", "fee", "payment", "certificate", "score", "badge", "lab"))}
+
+
+def test_every_schema_identifier_fits_postgresql():
+    """PostgreSQL refuses identifiers longer than 63 bytes (SQLAlchemy raises
+    IdentifierError when it emits the DDL), which SQLite never reports. Every
+    named table, column, constraint and index must fit, so the limit is caught
+    here and not only by the PostgreSQL migration job."""
+    too_long = []
+    for table in SQLModel.metadata.tables.values():
+        names = [table.name, *(column.name for column in table.columns)]
+        names += [constraint.name for constraint in table.constraints if isinstance(constraint.name, str)]
+        names += [index.name for index in table.indexes if isinstance(index.name, str)]
+        too_long += [name for name in names if len(name.encode()) > 63]
+    assert too_long == []

@@ -43,7 +43,9 @@ from app.models import (
     AcademyEventStatus,
     AcademyEventType,
     AcademyParticipant,
+    AcademyParticipationPolicy,
     AcademyRegistration,
+    AcademyRegistrationAcknowledgement,
     AcademyRegistrationSource,
     AcademyRegistrationStatus,
     AcademyResource,
@@ -91,8 +93,11 @@ AUTH_SESSIONS = "643cc0a017ba"
 LOGIN_THROTTLE = "d27a193d68ca"
 # The security-email due-intent index (pending lifecycle slice 2), below the event policy coverage revision.
 SECURITY_EMAIL_DUE_INDEX = "5c8e2a7d4f19"
-# Academy event participation-policy coverage (OQ-4 Backend Slice B).
+# Academy event participation-policy coverage (OQ-4 Backend Slice B), below the acknowledgement revision.
 EVENT_POLICY_COVERAGE = "1a3c9ef407e6"
+# Academy registration acknowledgement evidence (OQ-4 Slice C).
+REGISTRATION_ACKNOWLEDGEMENT = "91f916993193"
+ACKNOWLEDGEMENT_TABLE = "academy_registration_acknowledgement"
 
 
 @contextmanager
@@ -301,7 +306,8 @@ def test_academy_schema_is_the_v2_domain_foundation(migrated_url):
     """The Academy revision adds only the V2 Academy tables, their enum types
     and their constraints; the identity layer is the only other schema."""
     schema = catalog(migrated_url)
-    assert {table for (table,) in schema["tables"]} == ACADEMY_TABLES | IDENTITY_TABLES | {"alembic_version"}
+    assert {table for (table,) in schema["tables"]} == \
+        ACADEMY_TABLES | {ACKNOWLEDGEMENT_TABLE} | IDENTITY_TABLES | {"alembic_version"}
     enums = dict(schema["enums"])
     assert {name for name in enums if not name.startswith("academy")} == {"accountstatus", "identityrole", "legaldocumenttype"}
     assert enums["academyeventtype"] == "OPEN_SESSION,WORKSHOP,WEEKEND_BOOTCAMP,INTENSIVE_BOOTCAMP,OTHER_PROGRAMME"
@@ -1231,8 +1237,10 @@ def test_event_policy_coverage_upgrade_leaves_existing_events_uncovered():
 
 
 def test_downgrade_of_event_policy_coverage_removes_only_its_column_constraint_and_enum():
+    """Scoped to its own revision: built at EVENT_POLICY_COVERAGE, not head, so
+    later revisions' objects are not part of the comparison."""
     with temporary_database() as url:
-        upgrade_head(url)
+        assert alembic(url, "upgrade", EVENT_POLICY_COVERAGE).returncode == 0
         built = catalog(url)
         result = alembic(url, "downgrade", SECURITY_EMAIL_DUE_INDEX)
         assert result.returncode == 0, result.stderr[-4000:]
@@ -1244,5 +1252,125 @@ def test_downgrade_of_event_policy_coverage_removes_only_its_column_constraint_a
             key: [row for row in value if "participation_policy" not in repr(row) and "participationpolicy" not in repr(row)]
             for key, value in built.items() if key != "version"}
         assert schema["version"] == SECURITY_EMAIL_DUE_INDEX
+        assert alembic(url, "upgrade", EVENT_POLICY_COVERAGE).returncode == 0
+        assert catalog(url) == built
+
+
+# --- Academy registration acknowledgement evidence (OQ-4 Slice C, revision 91f916993193) ------------
+
+def test_acknowledgement_schema_is_intact(migrated_url):
+    schema = catalog(migrated_url)
+    columns = {column: (udt, nullable, default, length)
+               for table, column, udt, nullable, default, length, *_ in schema["columns"]
+               if table == ACKNOWLEDGEMENT_TABLE}
+    assert columns == {
+        "id": ("uuid", "NO", "", 0),
+        "registration_id": ("uuid", "NO", "", 0),
+        "policy": ("academyparticipationpolicy", "NO", "", 0),  # Slice B's type, reused
+        "policy_version": ("varchar", "NO", "", 64),
+        "acknowledged_at": ("timestamp", "NO", "", 0),  # set by the application, no database default
+    }  # no IP address, user agent or other evidence
+    definitions = {name: definition for table, name, _, definition in schema["constraints"]
+                   if table == ACKNOWLEDGEMENT_TABLE}
+    fk = definitions["fk_academy_registration_acknowledgement_registration_id"]
+    assert "REFERENCES academy_registration(id)" in fk and "ON DELETE" not in fk
+    assert "[^[:space:]]" in definitions["ck_academy_registration_ack_policy_version_not_blank"]
+    indexes = {name: definition for table, name, definition in schema["indexes"] if table == ACKNOWLEDGEMENT_TABLE}
+    assert "(registration_id, acknowledged_at)" in \
+        indexes["ix_academy_registration_ack_registration_id_acknowledged_at"]
+    assert not [row for row in schema["triggers"] if row[0] == ACKNOWLEDGEMENT_TABLE]
+
+
+def test_postgres_enforces_the_acknowledgement_invariants(migrated_url):
+    engine = create_engine(migrated_url)
+    covered, now = AcademyParticipationPolicy.ACADEMY_PARTICIPATION, datetime(2026, 10, 10, 8, 0)
+    try:
+        with Session(engine) as session:
+            operator = create_user(session, email="ack-admin@example.com", password="admin-password",
+                                   full_name="Ack Admin", roles=[IdentityRole.ADMIN])
+            member = create_user(session, email="ack-member@example.com", password="member-password",
+                                 full_name="Ack Member")
+            session.flush()
+            event = AcademyEvent(slug="ack-event", title="Ack", event_type=AcademyEventType.OPEN_SESSION,
+                                 delivery_mode=AcademyDeliveryMode.ONLINE, timezone="Asia/Kolkata",
+                                 status=AcademyEventStatus.PUBLISHED, published_at=now, participation_policy=covered,
+                                 created_by_id=operator.id, updated_by_id=operator.id)
+            participant = AcademyParticipant(user_id=member.id)
+            session.add_all([event, participant])
+            session.flush()
+            registration = AcademyRegistration(event_id=event.id, participant_id=participant.id,
+                                               status=AcademyRegistrationStatus.CONFIRMED,
+                                               source=AcademyRegistrationSource.SELF_SERVICE,
+                                               registered_at=now, confirmed_at=now)
+            session.add(registration)
+            session.flush()
+            session.add(AcademyRegistrationAcknowledgement(registration_id=registration.id, policy=covered,
+                                                           policy_version="policy-1", acknowledged_at=now))
+            session.commit()
+            registration_id = registration.id
+
+        def violates(error, **fields):
+            values = dict(registration_id=registration_id, policy=covered, policy_version="policy-1",
+                          acknowledged_at=now)
+            with Session(engine) as session:
+                session.add(AcademyRegistrationAcknowledgement(**(values | fields)))
+                with pytest.raises(error):
+                    session.commit()
+
+        violates(IntegrityError, registration_id=uuid4())  # no such registration
+        # Empty or whitespace-only, tabs, newlines and the other POSIX space characters included.
+        for blank in ("", "   ", "\t", "\n", "\r\n", " \t\r\n\f\v "):
+            violates(IntegrityError, policy_version=blank)
+        with Session(engine) as session:  # any non-whitespace character is enough
+            session.add(AcademyRegistrationAcknowledgement(registration_id=registration_id, policy=covered,
+                                                           policy_version="\tv1\n", acknowledged_at=now))
+            session.commit()
+        violates(DataError, policy_version="x" * 65)
+        # Evidence never goes with its registration: deleting one that has evidence fails (no ON DELETE).
+        with pytest.raises(IntegrityError, match="fk_academy_registration_acknowledgement_registration_id"):
+            run(migrated_url, "DELETE FROM academy_registration WHERE id = :id", {"id": registration_id})
+        assert run(migrated_url, f"SELECT count(*) FROM {ACKNOWLEDGEMENT_TABLE} WHERE registration_id = :id",
+                   {"id": registration_id}) == [(2,)]
+    finally:
+        engine.dispose()
+
+
+def test_downgrade_of_the_acknowledgement_removes_only_its_table_and_keeps_the_policy_enum():
+    with temporary_database() as url:
+        upgrade_head(url)
+        built = catalog(url)
+        result = alembic(url, "downgrade", EVENT_POLICY_COVERAGE)
+        assert result.returncode == 0, result.stderr[-4000:]
+        schema = catalog(url)
+        assert ACKNOWLEDGEMENT_TABLE not in {table for (table,) in schema["tables"]}
+        assert dict(schema["enums"])["academyparticipationpolicy"] == "ACADEMY_PARTICIPATION"  # owned by Slice B
+        assert {key: value for key, value in schema.items() if key != "version"} == {
+            key: [row for row in value if ACKNOWLEDGEMENT_TABLE not in repr(row)]
+            for key, value in built.items() if key != "version"}
+        assert schema["version"] == EVENT_POLICY_COVERAGE
         upgrade_head(url)
         assert catalog(url) == built
+
+
+def test_acknowledgement_upgrade_keeps_existing_registrations_intact():
+    """Additive: registrations made before the revision keep every value and
+    have no evidence (none is invented for them)."""
+    with temporary_database() as url:
+        assert alembic(url, "upgrade", EVENT_POLICY_COVERAGE).returncode == 0
+        _insert_event(url, "before-acknowledgement")
+        member, at = uuid4(), datetime(2026, 10, 1, 8, 0)
+        run(url, "INSERT INTO useraccount (id, email, hashed_password, full_name, status, email_verified_at, "
+                 "created_at, updated_at) VALUES (:id, 'before-ack@example.com', 'x', 'Before', 'ACTIVE', :at, :at, :at)",
+            {"id": member, "at": at})
+        participant = uuid4()
+        run(url, "INSERT INTO academy_participant (id, user_id, status, created_at, updated_at) "
+                 "VALUES (:id, :user, 'ACTIVE', :at, :at)", {"id": participant, "user": member, "at": at})
+        event_id = run(url, "SELECT id FROM academy_event WHERE slug = 'before-acknowledgement'")[0][0]
+        run(url, "INSERT INTO academy_registration (id, event_id, participant_id, status, source, registered_at, "
+                 "confirmed_at, created_at, updated_at) VALUES (:id, :event, :participant, 'CONFIRMED', "
+                 "'SELF_SERVICE', :at, :at, :at, :at)",
+            {"id": uuid4(), "event": event_id, "participant": participant, "at": at})
+        before = run(url, "SELECT * FROM academy_registration")
+        upgrade_head(url)
+        assert run(url, "SELECT * FROM academy_registration") == before
+        assert run(url, f"SELECT count(*) FROM {ACKNOWLEDGEMENT_TABLE}") == [(0,)]

@@ -16,6 +16,7 @@ from sqlalchemy import event as sa_event
 from sqlalchemy.dialects import postgresql
 from sqlmodel import Session, SQLModel, create_engine, select
 
+from app.core.config import get_settings
 from app.core.time import utc_now_naive
 from app.models import (
     AcademyDeliveryMode,
@@ -25,7 +26,9 @@ from app.models import (
     AcademyEventType,
     AcademyParticipant,
     AcademyParticipantStatus,
+    AcademyParticipationPolicy,
     AcademyRegistration,
+    AcademyRegistrationAcknowledgement,
     AcademyRegistrationActor,
     AcademyRegistrationSource,
     AcademyRegistrationStatus,
@@ -41,13 +44,17 @@ from app.services.academy_registrations import (
     EventFull,
     EventNotRegistrable,
     InvalidRegistrationTransition,
+    ParticipantAcknowledgementRequired,
+    PolicyVersionMismatch,
     RegistrationClosed,
     RegistrationNotFound,
     RegistrationNotOpen,
+    RegistrationUnavailable,
 )
 from tests.identity_helpers import user_account
 
 CONFIRMED = AcademyRegistrationStatus.CONFIRMED
+POLICY = get_settings().ACADEMY_PARTICIPATION_POLICY_VERSION  # tests/conftest.py
 WAITLISTED = AcademyRegistrationStatus.WAITLISTED
 CANCELLED = AcademyRegistrationStatus.CANCELLED
 
@@ -101,6 +108,7 @@ def open_event(db: Session, creator: UserAccount, *, first_session_in=timedelta(
         slug=f"event-{uuid.uuid4().hex[:8]}", title="Understanding Market Structure",
         event_type=AcademyEventType.OPEN_SESSION, delivery_mode=AcademyDeliveryMode.ONLINE,
         timezone="Asia/Kolkata", status=AcademyEventStatus.PUBLISHED, published_at=now - timedelta(days=1),
+        participation_policy=AcademyParticipationPolicy.ACADEMY_PARTICIPATION,
         created_by_id=creator.id, updated_by_id=creator.id,
     )
     event = add(db, AcademyEvent(**(values | fields)))
@@ -126,7 +134,18 @@ def participants_of(db: Session, user: UserAccount) -> list[AcademyParticipant]:
     return list(db.exec(select(AcademyParticipant).where(AcademyParticipant.user_id == user.id)))
 
 
+def acknowledgements(db: Session, registration: AcademyRegistration | None = None
+                     ) -> list[AcademyRegistrationAcknowledgement]:
+    db.expire_all()
+    statement = select(AcademyRegistrationAcknowledgement)
+    if registration is not None:
+        statement = statement.where(AcademyRegistrationAcknowledgement.registration_id == registration.id)
+    return list(db.exec(statement.order_by(AcademyRegistrationAcknowledgement.acknowledged_at,
+                                           AcademyRegistrationAcknowledgement.id)))
+
+
 def register(db: Session, event: AcademyEvent, user: UserAccount, **kwargs) -> AcademyRegistration:
+    kwargs.setdefault("participation_policy_version", POLICY)
     registration = registrations.register(db, event.id, user_id=user.id, **kwargs)
     db.commit()
     return reload(db, registration)
@@ -161,16 +180,23 @@ def test_second_event_reuses_the_participant(db, creator, user):
     assert len(participants_of(db, user)) == 1
 
 
-def test_admin_registration_records_its_source(db, creator, user):
-    registration = register(db, open_event(db, creator), user, source=AcademyRegistrationSource.ADMIN)
-    assert registration.status == CONFIRMED and registration.source == AcademyRegistrationSource.ADMIN
+def test_admin_registration_is_refused_because_only_the_participant_can_acknowledge(db, creator, user):
+    """§9.9.6: an administrator cannot acknowledge for a participant, so
+    source ADMIN is refused by the service before anything is staged."""
+    event = open_event(db, creator)
+    with pytest.raises(ParticipantAcknowledgementRequired):
+        registrations.register(db, event.id, user_id=user.id, participation_policy_version=POLICY,
+                               source=AcademyRegistrationSource.ADMIN)
+    db.commit()
+    assert rows(db, event) == [] and participants_of(db, user) == []
+    assert acknowledgements(db) == []
 
 
 def test_disabled_account_cannot_register_or_become_a_participant(db, creator):
     user = make_user(db, status=AccountStatus.DEACTIVATED)
     event = open_event(db, creator)
     with pytest.raises(InactiveUser):
-        registrations.register(db, event.id, user_id=user.id)
+        registrations.register(db, event.id, user_id=user.id, participation_policy_version=POLICY)
     db.commit()
     assert rows(db, event) == [] and participants_of(db, user) == []
 
@@ -181,13 +207,13 @@ def test_suspended_participant_cannot_register(db, creator, operator, user):
                                suspended_by_id=operator.id))
     event = open_event(db, creator)
     with pytest.raises(ParticipantSuspended):
-        registrations.register(db, event.id, user_id=user.id)
+        registrations.register(db, event.id, user_id=user.id, participation_policy_version=POLICY)
     assert rows(db, event) == []
 
 
 def test_unknown_event_is_reported(db, user):
     with pytest.raises(EventNotFound):
-        registrations.register(db, uuid.UUID(int=1), user_id=user.id)
+        registrations.register(db, uuid.UUID(int=1), user_id=user.id, participation_policy_version=POLICY)
 
 
 # --- Eligibility: event status and registration window ---------------------------------------------
@@ -200,7 +226,7 @@ def test_unknown_event_is_reported(db, user):
 def test_unpublished_or_terminal_event_refuses_registration(db, creator, user, fields):
     event = open_event(db, creator, **fields)
     with pytest.raises(EventNotRegistrable):
-        registrations.register(db, event.id, user_id=user.id)
+        registrations.register(db, event.id, user_id=user.id, participation_policy_version=POLICY)
     db.commit()
     assert rows(db, event) == [] and participants_of(db, user) == []
 
@@ -208,7 +234,7 @@ def test_unpublished_or_terminal_event_refuses_registration(db, creator, user, f
 def test_registration_before_the_window_opens_is_refused(db, creator, user):
     event = open_event(db, creator, registration_opens_at=utc_now_naive() + timedelta(days=1))
     with pytest.raises(RegistrationNotOpen):
-        registrations.register(db, event.id, user_id=user.id)
+        registrations.register(db, event.id, user_id=user.id, participation_policy_version=POLICY)
     assert rows(db, event) == []
 
 
@@ -217,7 +243,7 @@ def test_registration_after_the_window_closes_is_refused(db, creator, user):
     event = open_event(db, creator, registration_opens_at=now - timedelta(days=2),
                        registration_closes_at=now - timedelta(days=1))
     with pytest.raises(RegistrationClosed):
-        registrations.register(db, event.id, user_id=user.id)
+        registrations.register(db, event.id, user_id=user.id, participation_policy_version=POLICY)
     assert rows(db, event) == []
 
 
@@ -231,7 +257,7 @@ def test_explicit_window_is_honoured(db, creator, user):
 def test_default_window_closes_when_the_first_session_starts(db, creator, user):
     event = open_event(db, creator, first_session_in=-timedelta(minutes=5))
     with pytest.raises(RegistrationClosed):
-        registrations.register(db, event.id, user_id=user.id)
+        registrations.register(db, event.id, user_id=user.id, participation_policy_version=POLICY)
 
 
 def test_default_window_is_closed_without_a_live_session(db, creator, operator, user):
@@ -240,7 +266,7 @@ def test_default_window_is_closed_without_a_live_session(db, creator, operator, 
     academy_events.cancel_session(db, session.id, actor_id=operator.id, reason="Host unavailable")
     db.commit()
     with pytest.raises(RegistrationClosed):
-        registrations.register(db, event.id, user_id=user.id)
+        registrations.register(db, event.id, user_id=user.id, participation_policy_version=POLICY)
 
 
 # --- Capacity and waitlist -------------------------------------------------------------------------
@@ -255,7 +281,7 @@ def test_capacity_confirms_until_full_then_refuses_without_a_waitlist(db, creato
     assert {r.status for r in fill(db, event, 2)} == {CONFIRMED}
 
     with pytest.raises(EventFull) as refused:
-        registrations.register(db, event.id, user_id=user.id)
+        registrations.register(db, event.id, user_id=user.id, participation_policy_version=POLICY)
     db.commit()
 
     assert refused.value.code == "academy_event_full"
@@ -343,7 +369,7 @@ def test_re_registration_into_a_full_event_is_waitlisted_or_refused(db, creator,
     db.commit()
     fill(db, no_waitlist, 1)
     with pytest.raises(EventFull):
-        registrations.register(db, no_waitlist.id, user_id=user.id)
+        registrations.register(db, no_waitlist.id, user_id=user.id, participation_policy_version=POLICY)
     assert reload(db, mine).status == CANCELLED
 
 
@@ -354,7 +380,7 @@ def test_cancelled_registration_is_not_reactivated_once_the_event_is_cancelled(d
     academy_events.cancel_event(db, event.id, actor_id=operator.id, reason="Host unavailable")
     db.commit()
     with pytest.raises(EventNotRegistrable):
-        registrations.register(db, event.id, user_id=user.id)
+        registrations.register(db, event.id, user_id=user.id, participation_policy_version=POLICY)
     assert reload(db, original).status == CANCELLED
 
 
@@ -569,9 +595,9 @@ def test_every_status_decision_locks_the_event_row_before_reading_registrations(
     statements.clear()
 
     if action == "register":
-        registrations.register(db, event.id, user_id=newcomer.id)
+        registrations.register(db, event.id, user_id=newcomer.id, participation_policy_version=POLICY)
     elif action == "re-register":
-        registrations.register(db, event.id, user_id=holder_id)
+        registrations.register(db, event.id, user_id=holder_id, participation_policy_version=POLICY)
     elif action == "cancel":
         registrations.cancel_own_registration(db, holder.id, user_id=holder_id)
     else:
@@ -582,6 +608,194 @@ def test_every_status_decision_locks_the_event_row_before_reading_registrations(
     # Capacity is counted, and the registration re-read, only under the lock.
     assert all(i > locks[0] for i, sql in enumerate(statements) if "count(*)" in sql)
     assert any("FROM academy_registration" in sql for sql in statements[locks[0] + 1:])
+
+
+# --- Participation policy and acknowledgement evidence (OQ-4 Slice C, §9.9) ---------------------
+
+def test_a_new_registration_records_one_acknowledgement_of_the_published_version(db, creator, user):
+    registration = register(db, open_event(db, creator), user)
+    (evidence,) = acknowledgements(db, registration)
+    assert evidence.policy == AcademyParticipationPolicy.ACADEMY_PARTICIPATION
+    assert evidence.policy_version == POLICY
+    assert evidence.acknowledged_at == registration.registered_at
+    assert registrations.latest_acknowledgement(db, registration.id).id == evidence.id
+
+
+def test_a_waitlisted_registration_records_its_acknowledgement_too(db, creator, user):
+    event = open_event(db, creator, capacity=1, waitlist_enabled=True)
+    fill(db, event, 1)
+    waitlisted = register(db, event, user)
+    assert waitlisted.status == WAITLISTED and len(acknowledgements(db, waitlisted)) == 1
+
+
+def test_nothing_is_registered_while_no_policy_version_is_published(db, creator, user, monkeypatch):
+    event = open_event(db, creator)
+    monkeypatch.setattr(get_settings(), "ACADEMY_PARTICIPATION_POLICY_VERSION", "")
+    with pytest.raises(RegistrationUnavailable):
+        registrations.register(db, event.id, user_id=user.id, participation_policy_version=POLICY)
+    db.commit()
+    assert rows(db, event) == [] and participants_of(db, user) == [] and acknowledgements(db) == []
+    assert registrations.is_registration_open(db, event) is False
+
+
+@pytest.mark.parametrize("fields", [
+    {"participation_policy": None},
+    {"participation_policy": None, "delivery_mode": AcademyDeliveryMode.PHYSICAL},
+    {"participation_policy": None, "delivery_mode": AcademyDeliveryMode.HYBRID},
+])
+def test_an_uncovered_or_non_online_event_is_not_registrable(db, creator, user, fields):
+    event = open_event(db, creator, **fields)
+    with pytest.raises(EventNotRegistrable):
+        registrations.register(db, event.id, user_id=user.id, participation_policy_version=POLICY)
+    db.commit()
+    assert rows(db, event) == [] and participants_of(db, user) == [] and acknowledgements(db) == []
+    assert registrations.is_registration_open(db, event) is False
+
+
+def test_the_service_rule_refuses_a_covered_event_that_is_not_online(creator):
+    """Defence in depth behind the CHECK, which forbids storing such a row:
+    the rule is exercised on an in-memory event that is never persisted."""
+    covered = AcademyParticipationPolicy.ACADEMY_PARTICIPATION
+    for mode in (AcademyDeliveryMode.PHYSICAL, AcademyDeliveryMode.HYBRID):
+        event = AcademyEvent(slug="in-memory", title="In memory", event_type=AcademyEventType.OPEN_SESSION,
+                             delivery_mode=mode, timezone="Asia/Kolkata", status=AcademyEventStatus.PUBLISHED,
+                             participation_policy=covered, created_by_id=creator.id, updated_by_id=creator.id)
+        with pytest.raises(EventNotRegistrable):
+            registrations._require_registrable_event(event)
+
+
+@pytest.mark.parametrize("submitted", [None, "", "policy-test-0", "POLICY-TEST-1", " policy-test-1", "policy-test-1 "])
+def test_only_the_exact_published_version_is_accepted(db, creator, user, submitted):
+    event = open_event(db, creator)
+    with pytest.raises(PolicyVersionMismatch):
+        registrations.register(db, event.id, user_id=user.id, participation_policy_version=submitted)
+    db.commit()
+    assert rows(db, event) == [] and participants_of(db, user) == [] and acknowledgements(db) == []
+    assert registrations.is_registration_open(db, event) is True  # a mismatch is per request, not the flag
+
+
+def test_registration_open_and_register_share_the_event_level_rule(db, creator, user, monkeypatch):
+    """The public flag is exactly whether ``register`` would accept a request
+    acknowledging the published version (§9.9.2, Issue #106)."""
+    cases = [
+        open_event(db, creator),
+        open_event(db, creator, participation_policy=None),
+        open_event(db, creator, participation_policy=None, delivery_mode=AcademyDeliveryMode.PHYSICAL),
+        open_event(db, creator, registration_opens_at=utc_now_naive() + timedelta(days=1)),
+        open_event(db, creator, first_session_in=-timedelta(hours=1)),
+    ]
+    for published in (POLICY, ""):
+        monkeypatch.setattr(get_settings(), "ACADEMY_PARTICIPATION_POLICY_VERSION", published)
+        for event in cases:
+            flag = registrations.is_registration_open(db, event)
+            try:
+                registrations.register(db, event.id, user_id=user.id, participation_policy_version=published)
+                accepted = True
+            except (RegistrationUnavailable, EventNotRegistrable, RegistrationNotOpen, RegistrationClosed):
+                accepted = False
+            db.rollback()
+            assert flag is accepted, (published, event.slug)
+    assert [registrations.is_registration_open(db, e) for e in cases] == [False] * len(cases)  # still unpublished
+
+
+def test_a_duplicate_with_the_current_version_adds_no_evidence(db, creator, user):
+    event = open_event(db, creator)
+    original = register(db, event, user)
+    again = register(db, event, user)
+    assert again.id == original.id and len(acknowledgements(db, original)) == 1
+
+
+def test_a_duplicate_after_a_version_change(db, creator, user, monkeypatch):
+    """§9.9.5 / Issue #106: a stale request is refused and changes nothing;
+    the current version returns the registration unchanged, still showing
+    the version originally acknowledged (no re-acknowledgement in V1)."""
+    event = open_event(db, creator)
+    original = register(db, event, user)
+    monkeypatch.setattr(get_settings(), "ACADEMY_PARTICIPATION_POLICY_VERSION", "policy-test-2")
+    with pytest.raises(PolicyVersionMismatch):
+        registrations.register(db, event.id, user_id=user.id, participation_policy_version=POLICY)
+    db.commit()
+    assert reload(db, original).status == CONFIRMED
+    again = register(db, event, user, participation_policy_version="policy-test-2")
+    assert again.id == original.id and again.status == CONFIRMED
+    (evidence,) = acknowledgements(db, original)
+    assert evidence.policy_version == POLICY
+
+
+def test_reactivation_records_a_fresh_acknowledgement_and_keeps_the_old(db, creator, user, monkeypatch):
+    event = open_event(db, creator)
+    original = register(db, event, user)
+    registrations.cancel_own_registration(db, original.id, user_id=user.id)
+    db.commit()
+    monkeypatch.setattr(get_settings(), "ACADEMY_PARTICIPATION_POLICY_VERSION", "policy-test-2")
+    again = register(db, event, user, participation_policy_version="policy-test-2")
+    assert again.id == original.id and again.status == CONFIRMED
+    assert [e.policy_version for e in acknowledgements(db, original)] == [POLICY, "policy-test-2"]
+    assert registrations.latest_acknowledgement(db, original.id).policy_version == "policy-test-2"
+
+
+def test_promotion_cancellation_and_coverage_changes_leave_evidence_untouched(db, creator, operator, user):
+    event = open_event(db, creator, capacity=1, waitlist_enabled=True)
+    (first,) = fill(db, event, 1)
+    waitlisted = register(db, event, user)
+    before = [(e.id, e.policy_version, e.acknowledged_at) for e in acknowledgements(db)]
+    registrations.admin_cancel_registration(db, first.id, actor_id=operator.id, reason="Duplicate account")
+    db.commit()
+    registrations.promote_waitlisted_registration(db, waitlisted.id)
+    db.commit()
+    academy_events.update_event(db, event.id, actor_id=operator.id, participation_policy=None)
+    db.commit()
+    assert reload(db, waitlisted).status == CONFIRMED
+    assert reload(db, first).status == AcademyRegistrationStatus.CANCELLED
+    assert [(e.id, e.policy_version, e.acknowledged_at) for e in acknowledgements(db)] == before
+
+
+def test_a_failed_commit_leaves_neither_registration_nor_evidence(db, creator, user):
+    """Registration and acknowledgement are one transaction: when the
+    evidence insert fails, the registration rolls back with it. (The
+    participant row is staged in a savepoint, which pysqlite commits on
+    release, so its rollback is asserted in PostgreSQL:
+    tests/test_postgres_academy_registration.py.)"""
+    event = open_event(db, creator)
+
+    def refuse(*_args):
+        raise RuntimeError("evidence insert failed")
+
+    sa_event.listen(AcademyRegistrationAcknowledgement, "before_insert", refuse)
+    try:
+        registrations.register(db, event.id, user_id=user.id, participation_policy_version=POLICY)
+        with pytest.raises(RuntimeError, match="evidence insert failed"):
+            db.commit()
+        db.rollback()
+    finally:
+        sa_event.remove(AcademyRegistrationAcknowledgement, "before_insert", refuse)
+    assert rows(db, event) == [] and acknowledgements(db) == []
+
+
+def test_evidence_has_no_update_or_delete_path_in_the_application():
+    """Append-only by application convention (§9.9.7): no application code
+    updates or deletes an acknowledgement. This checks the convention; it
+    does not make the table tamper-proof at the database level."""
+    import ast
+    from pathlib import Path
+
+    app_root = Path(__file__).resolve().parents[1] / "app"
+    offending = []
+    for path in app_root.rglob("*.py"):
+        source = path.read_text(encoding="utf-8")
+        if "AcademyRegistrationAcknowledgement" not in source or path.name == "academy.py" and "models" in path.parts:
+            continue
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in {
+                    "update", "delete"}:
+                if "AcademyRegistrationAcknowledgement" in ast.unparse(node):
+                    offending.append(f"{path.name}:{node.lineno}")
+            if isinstance(node, ast.FunctionDef) and "acknowledg" in node.name and \
+                    node.name.split("_")[0] in {"update", "delete", "remove", "edit", "replace", "set"}:
+                offending.append(f"{path.name}:{node.name}")
+        if "db.delete(evidence" in source or "session.delete(evidence" in source:
+            offending.append(path.name)
+    assert offending == []
 
 
 # --- PostgreSQL concurrency (opt-in) ---------------------------------------------------------------
@@ -618,12 +832,12 @@ def test_postgres_a_competing_registration_waits_for_the_event_lock(pg_engine):
     outcome = {}
 
     with Session(pg_engine) as holder:
-        registrations.register(holder, event_id, user_id=first)
+        registrations.register(holder, event_id, user_id=first, participation_policy_version=POLICY)
         holder.flush()  # first holds the event lock with its registration uncommitted
 
         def compete():
             with Session(pg_engine) as db:
-                outcome["status"] = registrations.register(db, event_id, user_id=second).status
+                outcome["status"] = registrations.register(db, event_id, user_id=second, participation_policy_version=POLICY).status
                 db.commit()
 
         competitor = threading.Thread(target=compete)
@@ -650,7 +864,7 @@ def test_postgres_simultaneous_registrations_never_overbook(pg_engine):
         with Session(pg_engine) as db:
             start.wait()
             try:
-                status = registrations.register(db, event_id, user_id=user_id).status.value
+                status = registrations.register(db, event_id, user_id=user_id, participation_policy_version=POLICY).status.value
                 db.commit()
             except EventFull:
                 status = "full"

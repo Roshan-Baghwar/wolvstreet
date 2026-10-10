@@ -179,6 +179,10 @@ def test_a_form_post_from_a_foreign_page_is_refused(raw):
 
 # --- The mounted application: authenticated requests -------------------------------------
 
+REGISTRATION = {"event_id": "00000000-0000-0000-0000-000000000000",
+                "participation_policy_version": "policy-test-1"}  # tests/conftest.py
+
+
 def test_authenticated_unsafe_requests_need_the_app_origin(raw):
     headers = session_for(engine, make_user())
     path = "/api/v1/academy/me/registrations"
@@ -186,9 +190,9 @@ def test_authenticated_unsafe_requests_need_the_app_origin(raw):
         origins, sites, _, _ = MATRIX[case]
         request_headers = [("cookie", headers["Cookie"])] + [("origin", v) for v in origins] + \
                           [("sec-fetch-site", v) for v in sites]
-        assert_refused(raw.post(path, json={"event_id": "00000000-0000-0000-0000-000000000000"},
+        assert_refused(raw.post(path, json=REGISTRATION,
                                 headers=request_headers))
-    response = raw.post(path, json={"event_id": "00000000-0000-0000-0000-000000000000"},
+    response = raw.post(path, json=REGISTRATION,
                         headers={**headers, **browser(APP_ORIGIN, "same-origin")})
     assert response.status_code == 404  # reached the handler: the event does not exist
 

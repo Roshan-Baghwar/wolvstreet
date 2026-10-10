@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import event as sa_event
 from sqlmodel import Session, SQLModel, create_engine
 
+from app.core.config import get_settings
 from app.core.time import utc_now_naive
 from app.models import (
     AcademyAttendanceStatus,
@@ -18,6 +19,7 @@ from app.models import (
     AcademyEvent,
     AcademyEventStatus,
     AcademyEventType,
+    AcademyParticipationPolicy,
     AcademyRegistrationStatus,
     AcademySessionStatus,
     UserAccount,
@@ -34,6 +36,7 @@ from app.services.academy_events import (
 )
 
 ONLINE, PHYSICAL, HYBRID = AcademyDeliveryMode.ONLINE, AcademyDeliveryMode.PHYSICAL, AcademyDeliveryMode.HYBRID
+POLICY = get_settings().ACADEMY_PARTICIPATION_POLICY_VERSION  # tests/conftest.py
 
 
 @pytest.fixture()
@@ -83,6 +86,10 @@ def new_session(db: Session, event: AcademyEvent, admin: UserAccount, starts_in=
 
 
 def published_event(db: Session, admin: UserAccount, **fields) -> AcademyEvent:
+    """A PUBLISHED event; an online one is covered by the participation policy
+    (§9.9.2), so it can take registrations."""
+    if fields.get("delivery_mode", ONLINE) == ONLINE:
+        fields.setdefault("participation_policy", AcademyParticipationPolicy.ACADEMY_PARTICIPATION)
     event = new_event(db, admin, **fields)
     new_session(db, event, admin)
     academy_events.publish_event(db, event.id, actor_id=admin.id)
@@ -140,7 +147,7 @@ def test_published_event_type_and_delivery_lock_once_registered(db, admin):
     event = published_event(db, admin)
     academy_events.update_event(db, event.id, actor_id=admin.id, event_type=AcademyEventType.WORKSHOP)
     db.commit()
-    academy_registrations.register(db, event.id, user_id=make_user(db).id)
+    academy_registrations.register(db, event.id, user_id=make_user(db).id, participation_policy_version=POLICY)
     db.commit()
     for change in ({"event_type": AcademyEventType.OPEN_SESSION}, {"delivery_mode": HYBRID}):
         with pytest.raises(EventNotEditable):
@@ -150,7 +157,7 @@ def test_published_event_type_and_delivery_lock_once_registered(db, admin):
 def test_capacity_cannot_drop_below_confirmed_count(db, admin):
     event = published_event(db, admin, capacity=3)
     for _ in range(2):
-        academy_registrations.register(db, event.id, user_id=make_user(db).id)
+        academy_registrations.register(db, event.id, user_id=make_user(db).id, participation_policy_version=POLICY)
         db.commit()
     with pytest.raises(InvalidEventSettings):
         academy_events.update_event(db, event.id, actor_id=admin.id, capacity=1)
@@ -226,7 +233,7 @@ def test_session_reschedule_rules(db, admin):
     with pytest.raises(InvalidSessionSettings):
         academy_events.update_session(db, event_session.id, actor_id=admin.id, ends_at=later)
 
-    registration = academy_registrations.register(db, event.id, user_id=make_user(db).id)
+    registration = academy_registrations.register(db, event.id, user_id=make_user(db).id, participation_policy_version=POLICY)
     db.commit()
     event_session.starts_at = utc_now_naive() - timedelta(minutes=5)
     db.add(event_session)
@@ -278,7 +285,7 @@ def test_capacity_state_and_registration_window(db, admin):
 
     event = published_event(db, admin, capacity=1)
     assert academy_registrations.capacity_state(db, event) == "available"
-    academy_registrations.register(db, event.id, user_id=make_user(db).id)
+    academy_registrations.register(db, event.id, user_id=make_user(db).id, participation_policy_version=POLICY)
     db.commit()
     assert academy_registrations.capacity_state(db, event) == "full"
     event.waitlist_enabled = True
@@ -294,7 +301,7 @@ def test_waitlisted_registrations_list_in_fifo_order(db, admin):
     users = [make_user(db) for _ in range(3)]
     registrations = []
     for user in users:
-        registrations.append(academy_registrations.register(db, event.id, user_id=user.id))
+        registrations.append(academy_registrations.register(db, event.id, user_id=user.id, participation_policy_version=POLICY))
         db.commit()
     first_waitlisted, second_waitlisted = registrations[1], registrations[2]
     second_waitlisted.waitlisted_at = datetime(2000, 1, 1)  # joined the waitlist first

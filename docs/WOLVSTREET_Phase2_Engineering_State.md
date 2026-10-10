@@ -2,7 +2,7 @@
 
 **Status:** Engineering checkpoint (not a product specification)
 **Checkpoint baseline:** `dev` at `118513d` (merge of PR #93, local SMTP catcher), 2026-10-08, plus the Issue #94 browser contract surface and the Issue #98 frontend lifecycle (through PR #102, `3dd00f9`) recorded below, plus the Academy OQ-4 acknowledgement contract agreed in Issue #106 (docs only, not implemented). Earlier checkpoints: `e23dc0f` (PR #82, D-53 recorded), `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
-**Alembic head:** `1a3c9ef407e6` (Academy event participation-policy coverage, OQ-4 Backend Slice B). Active lineage: `67d220efa493` (V2 foundation baseline) → `36509b07b02c` → `15cfe65f434a` → `3ae223a8368d` → `38eeed05f0b0` → `643cc0a017ba` → `d27a193d68ca` → `fbf22b5d1b4c` → `5c8e2a7d4f19` → `1a3c9ef407e6` (§6.1, §7.2)
+**Alembic head:** `91f916993193` (Academy registration acknowledgement evidence, OQ-4 Slice C). Active lineage: `67d220efa493` (V2 foundation baseline) → `36509b07b02c` → `15cfe65f434a` → `3ae223a8368d` → `38eeed05f0b0` → `643cc0a017ba` → `d27a193d68ca` → `fbf22b5d1b4c` → `5c8e2a7d4f19` → `1a3c9ef407e6` → `91f916993193` (§6.1, §7.2)
 
 > **Where WOLVSTREET v2 stands (2026-10-06).** v2 is a clean architectural
 > reset; legacy implementation and documentation are **not** compatibility
@@ -29,7 +29,9 @@
 > (Issue #98 slices A, C, B and D0), except the D-18 Academy
 > event-registration destination, so end-to-end return-intent resumption is
 > not (§7.2, §10). The Academy OQ-4 participation-acknowledgement contract
-> is agreed (Issue #106, Academy spec §9.9) and **not implemented**. An
+> is agreed (Issue #106, Academy spec §9.9). Its **backend is implemented**
+> (Slices A–C: discovery, event coverage, acknowledgement evidence and
+> registration enforcement); the frontend form and CTA are not. An
 > unversioned development draft of its wording is in §9.9.9, not legally
 > reviewed. Development and test work may use the draft through the approved
 > draft mode (a `draft-` policy identifier, development and test only;
@@ -150,10 +152,11 @@ Layer 1 authentication tasks (canonical record:
 | 12 | Frontend Layer 1 lifecycle, slice C (Issue #98): the D-18 return-intent module (`frontend/src/intent/returnIntent.js`): one versioned `localStorage` record `{v: 1, kind, params, created_at}`, closed registry (`academy.event.register`, strict slug), deliberate-entry-only writes with the parameters stripped from the address bar, a fixed 60-minute lifetime, clearing on consumption, an invalid or expired read, cancellation and a proven sign-out; storage failures safe. `academy.event.register` has no destination yet, so sign-in leads to the Layer 1 home and keeps the intent; the public Register CTA is unchanged; **end-to-end resumption is deferred** to the participant destination | **IMPLEMENTED V2** (module; resumption deferred) | §7.2, Layer 1 §10 |
 | 13 | Frontend Layer 1 lifecycle, slice B (Issue #98). `/auth/register`: the form is shown only with a valid `academy.event.register` intent, with a fallback otherwise (FQ-20 open); consent versions are discovered at runtime, fail closed, and are sent back exactly. `/auth/check-email`: ungated; user-triggered resend with a generic answer; the address is kept in page memory only. `/auth/verify#token=…`: the token is read from the fragment and removed at once; token and candidate password are required (D-53); no session is created. Errors map from stable codes, with `Retry-After` countdowns and no automatic retries. Browser journeys run through the backend's worker and local SMTP catcher provider. No backend change. Registration is unreachable from the public product; there is no production email vendor (D-22) and no participant destination | **IMPLEMENTED V2** (frontend; release dependencies remain) | §7.2, §10 |
 | 14 | Frontend Layer 1 lifecycle, slice D0 (Issue #98, PR #102): a verification link opened on an already-open `/auth/verify` page replaces its route-owned state before the fragment is stripped (smoke-test finding F1); no backend change | **IMPLEMENTED V2** | §7.2 |
-| — | Academy OQ-4 participation-acknowledgement contract (Issue #106): explicit event coverage (`academy_event.participation_policy`, `NULL` = not registrable), participant-only acknowledgement with no admin bypass, append-only `academy_registration_acknowledgement` evidence, no forced re-acknowledgement in V1, immutable version-keyed wording with frontend-first rollout; API shape, migration and acceptance tests specified as a future contract. Docs only | **AGREED** (not implemented; unversioned development draft of the wording in Academy spec §9.9.9, not legally reviewed) | [Academy spec §9.9](WOLVS_Academy_Product_Specification.md) |
+| — | Academy OQ-4 participation-acknowledgement contract (Issue #106): explicit event coverage (`academy_event.participation_policy`, `NULL` = not registrable), participant-only acknowledgement with no admin bypass, append-only `academy_registration_acknowledgement` evidence, no forced re-acknowledgement in V1, immutable version-keyed wording with frontend-first rollout; API shape, migration and acceptance tests specified as a future contract. Docs only | **AGREED** (backend implemented in Slices A–C; frontend not; unversioned development draft of the wording in Academy spec §9.9.9, not legally reviewed) | [Academy spec §9.9](WOLVS_Academy_Product_Specification.md) |
 | — | OQ-4 Backend Slice A (Issue #106, PR #110): `ACADEMY_PARTICIPATION_POLICY_VERSION` (empty = unpublished; blank or padded refused; `draft-` only with `ENVIRONMENT` explicitly development/test) and `GET /academy/participation-policy` (`no-store`; 503 `academy_registration_unavailable` or the exact version); no migration | **IMPLEMENTED V2** | Academy spec §9.9.3–§9.9.4 |
-| — | OQ-4 Backend Slice B (Issue #106): nullable `academy_event.participation_policy` (revision `1a3c9ef407e6`, no backfill), online-only invariant (service, `422 academy_invalid_event_settings`, plus a CHECK), admin create/edit field and public/admin responses. **Known temporary gap:** registration behaviour and `registration_open` are unchanged, and the registration endpoint stays callable whatever the coverage. This is not a security boundary; the registration-enforcement slice must close it in both the endpoint and `registration_open` | **IMPLEMENTED V2** (metadata; enforcement pending) | Academy spec §9.9.2 |
-| **Next** | Slice D (Issue #98), the D-18 Academy event-registration destination plus the public CTA switch with end-to-end D-18 resumption. **Not authorized.** It depends on Academy OQ-4: the contract is agreed (Issue #106, Academy spec §9.9) but not implemented. An unversioned development draft of the wording is in §9.9.9. Development and test implementation may proceed against the draft under a scoped handoff, using the draft mode approved in Issue #106 (Academy spec §9.9.3: a `draft-` policy identifier, accepted only when `ENVIRONMENT` is explicitly `development` or `test`). A production policy version, publication and live registration remain blocked on legal review and Roshan's final approval. Other open release dependencies: the transactional email vendor adapter; the Terms/Privacy pages (D-20); FQ-20; deployment acceptance (hosts, `__Host-` cookie over HTTPS, deep links, delivery) | **NOT STARTED** | §7.2 |
+| — | OQ-4 Backend Slice B (Issue #106): nullable `academy_event.participation_policy` (revision `1a3c9ef407e6`, no backfill), online-only invariant (service, `422 academy_invalid_event_settings`, plus a CHECK), admin create/edit field and public/admin responses. **Known temporary gap:** registration behaviour and `registration_open` are unchanged, and the registration endpoint stays callable whatever the coverage. This is not a security boundary; the registration-enforcement slice must close it in both the endpoint and `registration_open` | **IMPLEMENTED V2** (metadata; its interim gap closed by Slice C) | Academy spec §9.9.2 |
+| — | OQ-4 Slice C (Issue #106): `academy_registration_acknowledgement` (revision `91f916993193`; FK with no ON DELETE; reuses `academyparticipationpolicy`; append-only by application convention). Registration requires a published version, a covered online event and the exact version (503 `academy_registration_unavailable` / 409 `academy_event_not_registrable` / 409 `academy_policy_version_mismatch`). It records one acknowledgement with a created or re-activated registration in the same transaction; a duplicate adds none. `registration_open` shares the event-level predicate; a version mismatch is request-time only. The service refuses admin-assisted registration (409 `academy_participant_acknowledgement_required`). **The Slice B interim gap is closed.** Frontend form, CTA and D-18 not implemented | **IMPLEMENTED V2** (backend) | Academy spec §9.9.4–§9.9.8 |
+| **Next** | Slice D (Issue #98), the D-18 Academy event-registration destination plus the public CTA switch with end-to-end D-18 resumption. **Not authorized.** Academy OQ-4's backend is implemented (Issue #106, Slices A–C: registration requires and records the acknowledgement), so Slice D is now the frontend: the acknowledgement form, the destination, the CTA and D-18 resumption. An unversioned development draft of the wording is in §9.9.9. Development and test implementation may proceed against the draft under a scoped handoff, using the draft mode approved in Issue #106 (Academy spec §9.9.3: a `draft-` policy identifier, accepted only when `ENVIRONMENT` is explicitly `development` or `test`). A production policy version, publication and live registration remain blocked on legal review and Roshan's final approval. Other open release dependencies: the transactional email vendor adapter; the Terms/Privacy pages (D-20); FQ-20; deployment acceptance (hosts, `__Host-` cookie over HTTPS, deep links, delivery) | **NOT STARTED** | §7.2 |
 | — | Transactional email vendor adapter | **DEFERRED** (vendor selection) | §7.2 |
 
 ---
@@ -224,8 +227,9 @@ This section is a summary; the specification governs Academy product behaviour.
   admin-assisted registration is unavailable in V1), append-only evidence,
   and immutable version-keyed wording with frontend-first rollout. The
   wording, drafted by Roshan as product owner, and its review are pending.
-  The contract is **not implemented**: no migration, API change or
-  configured policy version exists. Also open: notifications
+  The **backend is implemented** (Slices A–C, Issue #106), and no
+  production policy version is configured. The frontend form and CTA are
+  not built. Also open: notifications
   (OQ-5) and STAFF operations (OQ-16).
   Account acquisition (OQ-1) is resolved at the architectural/identity level
   (§4.4), but self-service launch still needs the V2 Pending Identity
@@ -551,9 +555,10 @@ subsection only summarises.
 - the **D-18 Academy event-registration destination** (§10), and with it
   end-to-end return-intent resumption. The rest of the frontend lifecycle is
   implemented (Issue #98; [identity-and-authentication.md](identity-and-authentication.md),
-  *Frontend lifecycle*). It is blocked on Academy OQ-4: the backend contract
-  is agreed (Issue #106, Academy spec §9.9) but not implemented. Development
-  and test work may use the unversioned §9.9.9 draft through the draft mode
+  *Frontend lifecycle*). Academy OQ-4's backend contract is implemented
+  (Issue #106, Slices A–C). The destination itself (the frontend form, CTA
+  and D-18 resumption) still needs its own handoff. Development and test
+  work may use the unversioned §9.9.9 draft through the draft mode
   (Academy spec §9.9.3). Production publication and live
   registration wait for legal review and approval;
 - a **provider adapter** for the transactional email vendor (D-22; vendor
@@ -630,8 +635,9 @@ Registration stays unreachable from the public product: no CTA emits an
 intent, and FQ-20 is open. There is no production email vendor, and the
 Terms/Privacy pages that D-20 requires before public registration do not
 exist yet. The next slice (D, the event-registration destination) is not
-authorized. It needs the agreed acknowledgement contract (Academy spec §9.9)
-implemented under its own handoff. Development and test work can use the
+authorized. The acknowledgement contract's backend is implemented (Academy
+spec §9.9, Slices A–C); the frontend form needs its own handoff. Development
+and test work can use the
 unversioned §9.9.9 draft wording through the draft mode (Academy spec
 §9.9.3). Live registration waits for legal review and Roshan's approval of
 the wording.
@@ -757,10 +763,10 @@ change after product/architecture review, especially as the open decisions in
    to the participant destination). ~~B: registration with consent
    discovery, check-email/resend and verification~~ — **done** (frontend).
    ~~D0: the same-tab verification-link fix~~ — **done** (PR #102). Next:
-   D, the event-registration destination, blocked on OQ-4. The contract is
-   agreed (Issue #106, Academy spec §9.9). The unversioned §9.9.9 draft can
-   be used for development and test through the draft mode (§9.9.3), and
-   the backend contract slice needs its own handoff. A
+   D, the event-registration destination (frontend). OQ-4's backend is
+   implemented (Issue #106, Academy spec §9.9, Slices A–C). The unversioned
+   §9.9.9 draft can be used for development and test through the draft mode
+   (§9.9.3). A
    production version and live enablement wait for legal review and
    approval.
    Release dependencies remain:
