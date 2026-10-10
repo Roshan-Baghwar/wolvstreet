@@ -40,8 +40,9 @@
 > not legally reviewed and not published. No code, migration,
 > API change or configured policy version exists for it.
 > - **Development and test** implementation may proceed against that draft,
->   under a scoped implementation handoff and a bounded development/test
->   arrangement. The arrangement is a pending §9.9 clarification in Issue #106.
+>   under a scoped implementation handoff and the draft mode of §9.9.3 (a
+>   `draft-` policy identifier, development and test only; approved in
+>   Issue #106).
 > - **A production policy version, publication and live registration**
 >   remain blocked on legal review and Roshan's final approval.
 
@@ -609,9 +610,9 @@ and must not be re-introduced by re-using the legacy course-fee path.
 > **Development and test** implementation may proceed against the unversioned
 > §9.9.9 draft once both of these are approved:
 > 1. a scoped implementation handoff;
-> 2. a bounded development/test arrangement for exercising the draft. This is
->    a pending clarification of §9.9.3, proposed in Issue #106. Until it's
->    decided, nothing here defines that mechanism.
+> 2. use of the **draft mode** defined in §9.9.3: a mutable `draft-` policy
+>    identifier, accepted only in explicitly `development` or `test`
+>    environments. Roshan approved it in Issue #106 (2026-10-10).
 >
 > **Production stays fail-closed.** Assigning a production policy version,
 > publishing it and enabling live registration remain blocked on legal review
@@ -687,6 +688,46 @@ and must not be re-introduced by re-using the legacy course-fee path.
   first.
 - No live policy version is configured until its exact wording has been
   reviewed.
+
+**Draft mode (development and test only).** This is a bounded exception,
+approved by Roshan in
+[Issue #106](https://github.com/Roshan-Baghwar/wolvstreet/issues/106) on
+2026-10-10, so the unreviewed §9.9.9 draft can be exercised without spending
+a permanent version. It isn't implemented, and it changes no production
+behaviour.
+
+1. **Draft identifiers.** An identifier that begins with the exact,
+   case-sensitive prefix `draft-` (for example `draft-2026-10-10`) is a
+   mutable development-draft identifier:
+   - it may map to the current, still-changing §9.9.9 draft text;
+   - it is exempt from the immutability and never-reuse rules above.
+
+   Every identifier without that prefix stays fully subject to those rules.
+2. **Environment boundary.** A configured
+   `ACADEMY_PARTICIPATION_POLICY_VERSION` beginning with `draft-` is
+   permitted only when `ENVIRONMENT` is explicitly set to exactly
+   `development` or `test`. Deployment/startup validation rejects it for:
+   - `staging`;
+   - `production`;
+   - a missing or empty environment;
+   - any unrecognized environment.
+
+   "Explicitly set" follows the existing local SMTP provider envelope: the
+   `development` default applied when `ENVIRONMENT` is absent does not count.
+3. **Production stays fail-closed.** While the policy version is empty,
+   discovery returns `503 academy_registration_unavailable`. Draft mode
+   assigns no production version, and it doesn't publish or approve the
+   wording.
+4. **Visible draft state.** A frontend that renders draft content must
+   visibly identify it as an unreviewed development draft. Unknown or
+   mismatched versions still fail closed, with no fallback to other wording.
+5. **Draft evidence is not policy evidence.** Acknowledgement rows recorded
+   against a `draft-` identifier are development or test data only. They must
+   never be represented as acknowledgement of an approved or published
+   policy. No IP address or user agent is collected (unchanged, §9.9.7).
+6. **Release gate unchanged.** Legal review and Roshan's final approval are
+   still required before a fresh non-`draft-` version is assigned and
+   published, or the live production registration flow is enabled.
 
 #### 9.9.4 API shape (future)
 
@@ -809,6 +850,11 @@ A new append-only table, `academy_registration_acknowledgement`:
    schema, and the existing PostgreSQL suites stay green.
 10. Public and participant schemas still carry no admin-only fields, and no
     response includes another participant's evidence.
+11. Draft mode (§9.9.3): a `draft-` version is accepted when `ENVIRONMENT` is
+    explicitly `development` or `test`. Startup is refused for `staging`,
+    `production`, an absent `ENVIRONMENT` (the default doesn't count), an
+    empty value and an unrecognized value. The prefix match is
+    case-sensitive: `Draft-…` is an ordinary identifier.
 
 **Out of scope for the contract and its implementation slice:** the wording
 text, the frontend acknowledgement form, Slice D (the event-registration
@@ -827,9 +873,11 @@ Terms/Privacy pages, FQ-20, the email vendor and hosting.
 >   deployment enables registration with it.
 > - It isn't the account-level Terms of Service or Privacy consent (§9.9.1).
 > - It isn't yet the immutable, version-keyed frontend content of §9.9.3. It
->   becomes that only once it is approved under a newly chosen version
->   identifier. Until then, editing this draft spends no version and creates
->   no evidence.
+>   becomes that only once it is approved under a newly chosen, non-`draft-`
+>   version identifier. Until then, editing it spends no version.
+> - Development and test may exercise it under a `draft-` identifier (§9.9.3,
+>   draft mode). Evidence recorded that way is never approved-policy
+>   evidence.
 
 **Body** (displayed beside an unchecked checkbox at registration for a
 covered event):
