@@ -10,7 +10,9 @@ const POLICY_KEY = 'academy_participation'
 // 'ready' ({policy, version}), 'unavailable' (503
 // academy_registration_unavailable: nothing is published) or 'error'
 // (retryable with reload). A response that is not exactly the one policy key
-// with a non-blank version is an error: discovery fails closed.
+// with a non-blank version of at most 64 characters, without surrounding
+// whitespace, is an error: the version is an exact opaque identifier (§9.9.3),
+// never trimmed into a valid one. Discovery fails closed.
 export function useParticipationPolicy({ enabled = true } = {}) {
   const [state, setState] = useState({ status: enabled ? 'loading' : 'idle', policy: null })
   const [attempt, setAttempt] = useState(0)
@@ -37,7 +39,8 @@ export function useParticipationPolicy({ enabled = true } = {}) {
 }
 
 export function validPolicy(body) {
-  return body?.policy === POLICY_KEY && typeof body.version === 'string' && body.version.trim() !== '' && body.version.length <= 64
+  const version = body?.version
+  return body?.policy === POLICY_KEY && typeof version === 'string' && version !== '' && version === version.trim() && version.length <= 64
 }
 
 // What availability needs from the hook's state (eventFormat.js).

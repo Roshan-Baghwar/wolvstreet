@@ -62,6 +62,8 @@ test('discovery accepts only the one policy key with a usable version', () => {
   assert.equal(validPolicy({ policy: 'academy_participation', version: 'x'.repeat(64) }), true)
   for (const body of [null, {}, { policy: 'academy_participation' }, { policy: 'academy_participation', version: '' },
     { policy: 'academy_participation', version: '   ' }, { policy: 'academy_participation', version: 7 },
+    { policy: 'academy_participation', version: ' v1 ' }, { policy: 'academy_participation', version: 'v1 ' },
+    { policy: 'academy_participation', version: ' v1' }, { policy: 'academy_participation', version: 'v1\n' },
     { policy: 'academy_participation', version: 'x'.repeat(65) }, { policy: 'other', version: 'v1' }]) {
     assert.equal(validPolicy(body), false, JSON.stringify(body))
   }
