@@ -24,6 +24,7 @@ from app.models import (
     AcademyEventStatus,
     AcademyEventType,
     AcademyParticipantStatus,
+    AcademyParticipationPolicy,
     AcademyRegistrationActor,
     AcademyRegistrationSource,
     AcademyRegistrationStatus,
@@ -103,6 +104,7 @@ class EventCreate(_Request):
     waitlist_enabled: bool = False
     registration_opens_at: UtcDatetime | None = None
     registration_closes_at: UtcDatetime | None = None
+    participation_policy: AcademyParticipationPolicy | None = None   # §9.9.2; omitted = uncovered
 
 
 class EventUpdate(_Patch):
@@ -119,6 +121,7 @@ class EventUpdate(_Patch):
     waitlist_enabled: bool | None = None
     registration_opens_at: UtcDatetime | None = None
     registration_closes_at: UtcDatetime | None = None
+    participation_policy: AcademyParticipationPolicy | None = None   # explicit null clears coverage
 
 
 class CancelWithReason(_Request):
@@ -231,6 +234,9 @@ class PublicEventSummary(_Response):
     registration_closes_at: datetime | None
     registration_open: bool
     capacity_state: CapacityState
+    # §9.9.2. Descriptive only for now: registration_open does not yet
+    # depend on it (the registration-enforcement slice, Issue #106).
+    participation_policy: AcademyParticipationPolicy | None
     published_at: datetime | None
     cancelled_at: datetime | None
     cancellation_reason: str | None
@@ -333,6 +339,7 @@ class AdminEvent(_Response):
     registration_opens_at: datetime | None
     registration_closes_at: datetime | None
     timezone: str
+    participation_policy: AcademyParticipationPolicy | None
     published_at: datetime | None
     cancelled_at: datetime | None
     completed_at: datetime | None

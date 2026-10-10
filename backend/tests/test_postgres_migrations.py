@@ -89,6 +89,10 @@ IDENTITY_FOUNDATION = "38eeed05f0b0"
 AUTH_SESSIONS = "643cc0a017ba"
 # The login throttle revision (Phase 03B), below the pending-registration lifecycle revision.
 LOGIN_THROTTLE = "d27a193d68ca"
+# The security-email due-intent index (pending lifecycle slice 2), below the event policy coverage revision.
+SECURITY_EMAIL_DUE_INDEX = "5c8e2a7d4f19"
+# Academy event participation-policy coverage (OQ-4 Backend Slice B).
+EVENT_POLICY_COVERAGE = "1a3c9ef407e6"
 
 
 @contextmanager
@@ -305,6 +309,7 @@ def test_academy_schema_is_the_v2_domain_foundation(migrated_url):
     assert enums["academyattendancestatus"] == "ATTENDED,PARTIAL,ABSENT"
     assert enums["academyattendancemethod"] == "MANUAL"
     assert enums["academyattendanceauditaction"] == "CORRECTED"
+    assert enums["academyparticipationpolicy"] == "ACADEMY_PARTICIPATION"
     columns = {(table, column): (udt, nullable) for table, column, udt, nullable, *_ in schema["columns"]}
     assert columns[("academy_session_attendance", "method")] == ("academyattendancemethod", "NO")
     for column in ("previous_status", "new_status"):
@@ -324,6 +329,7 @@ def test_academy_schema_is_the_v2_domain_foundation(migrated_url):
         ("academy_resource", "ck_academy_resource_url_scheme", "c"),
         ("academy_session_attendance_audit", "fk_academy_session_attendance_audit_attendance_id", "f"),
         ("academy_session_attendance_audit", "fk_academy_session_attendance_audit_changed_by_id_useraccount", "f"),
+        ("academy_event", "ck_academy_event_participation_policy_online", "c"),
     } <= constraints
     indexes = {(table, name) for table, name, _ in schema["indexes"]}
     assert ("academy_session_attendance_audit", "ix_academy_session_attendance_audit_attendance_id_changed_at")         in indexes
@@ -1168,3 +1174,75 @@ def test_login_throttle_upgrade_keeps_a_populated_database_intact():
                 assert resolve_session(session, issued.token).user.email == "before-throttle@example.com"
         finally:
             engine.dispose()
+
+
+# --- Academy event participation-policy coverage (OQ-4 Backend Slice B, revision 1a3c9ef407e6) ------
+
+def _insert_event(url, slug, *, delivery_mode="ONLINE", policy=None):
+    """A raw academy_event row, so it works below and at the coverage revision."""
+    user_id = run(url, "SELECT id FROM useraccount WHERE email = 'coverage-admin@example.com'")
+    if not user_id:
+        run(url, "INSERT INTO useraccount (id, email, hashed_password, full_name, status, email_verified_at, "
+                 "created_at, updated_at) VALUES (:id, 'coverage-admin@example.com', 'x', 'Coverage', 'ACTIVE', "
+                 ":at, :at, :at)", {"id": uuid4(), "at": datetime(2026, 10, 1, 8, 0)})
+        user_id = run(url, "SELECT id FROM useraccount WHERE email = 'coverage-admin@example.com'")
+    columns = ("id, slug, title, event_type, status, delivery_mode, waitlist_enabled, timezone, created_by_id, "
+               "updated_by_id, created_at, updated_at")
+    values = ":id, :slug, :slug, 'OPEN_SESSION', 'DRAFT', :mode, false, 'Asia/Kolkata', :user, :user, :at, :at"
+    params = {"id": uuid4(), "slug": slug, "mode": delivery_mode, "user": user_id[0][0],
+              "at": datetime(2026, 10, 1, 8, 0)}
+    if policy is not None:
+        columns, values, params = columns + ", participation_policy", values + ", :policy", params | {"policy": policy}
+    run(url, f"INSERT INTO academy_event ({columns}) VALUES ({values})", params)
+
+
+def test_event_policy_coverage_column_is_nullable_without_a_default(migrated_url):
+    columns = {(table, column): (udt, nullable, default)
+               for table, column, udt, nullable, default, *_ in catalog(migrated_url)["columns"]}
+    assert columns[("academy_event", "participation_policy")] == ("academyparticipationpolicy", "YES", "")
+    definitions = {name: definition for _, name, _, definition in catalog(migrated_url)["constraints"]}
+    assert "participation_policy IS NULL" in definitions["ck_academy_event_participation_policy_online"]
+
+
+def test_postgres_enforces_online_only_event_coverage(migrated_url):
+    _insert_event(migrated_url, "coverage-online", policy="ACADEMY_PARTICIPATION")
+    _insert_event(migrated_url, "uncovered-physical", delivery_mode="PHYSICAL")
+    for mode in ("PHYSICAL", "HYBRID"):
+        with pytest.raises(IntegrityError, match="ck_academy_event_participation_policy_online"):
+            _insert_event(migrated_url, f"covered-{mode.lower()}", delivery_mode=mode,
+                          policy="ACADEMY_PARTICIPATION")
+    with pytest.raises(DataError):
+        _insert_event(migrated_url, "unknown-policy", policy="OTHER_POLICY")
+
+
+def test_event_policy_coverage_upgrade_leaves_existing_events_uncovered():
+    """Additive, no backfill: events created before the revision keep every
+    value and become NULL (not cleared for registration)."""
+    with temporary_database() as url:
+        assert alembic(url, "upgrade", SECURITY_EMAIL_DUE_INDEX).returncode == 0
+        _insert_event(url, "before-online")
+        _insert_event(url, "before-hybrid", delivery_mode="HYBRID")
+        before = run(url, "SELECT * FROM academy_event ORDER BY slug")
+        upgrade_head(url)
+        after = run(url, "SELECT * FROM academy_event ORDER BY slug")
+        assert [row[:len(before[0])] for row in after] == before
+        assert run(url, "SELECT slug, participation_policy FROM academy_event ORDER BY slug") == [
+            ("before-hybrid", None), ("before-online", None)]
+
+
+def test_downgrade_of_event_policy_coverage_removes_only_its_column_constraint_and_enum():
+    with temporary_database() as url:
+        upgrade_head(url)
+        built = catalog(url)
+        result = alembic(url, "downgrade", SECURITY_EMAIL_DUE_INDEX)
+        assert result.returncode == 0, result.stderr[-4000:]
+        schema = catalog(url)
+        assert ("academy_event", "participation_policy") not in {(t, c) for t, c, *_ in schema["columns"]}
+        assert "academyparticipationpolicy" not in dict(schema["enums"])
+        assert "ck_academy_event_participation_policy_online" not in {name for _, name, _, _ in schema["constraints"]}
+        assert {key: value for key, value in schema.items() if key != "version"} == {
+            key: [row for row in value if "participation_policy" not in repr(row) and "participationpolicy" not in repr(row)]
+            for key, value in built.items() if key != "version"}
+        assert schema["version"] == SECURITY_EMAIL_DUE_INDEX
+        upgrade_head(url)
+        assert catalog(url) == built

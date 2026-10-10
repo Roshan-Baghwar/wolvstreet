@@ -27,6 +27,7 @@ from app.models import (
     AcademyEventType,
     AcademyParticipant,
     AcademyParticipantStatus,
+    AcademyParticipationPolicy,
     AcademyRegistration,
     AcademyRegistrationActor,
     AcademyRegistrationSource,
@@ -139,6 +140,7 @@ def test_academy_enums_carry_exactly_the_specified_states():
     assert names(AcademyResourceStatus) == ["DRAFT", "PUBLISHED", "ARCHIVED"]
     assert names(AcademyResourceType) == ["DOCUMENT", "PRESENTATION", "RECORDING", "WORKSHEET", "EXERCISE",
                                           "REFERENCE", "LINK"]
+    assert names(AcademyParticipationPolicy) == ["ACADEMY_PARTICIPATION"]  # the V1 shared policy (§9.9.2)
 
 
 # --- Participants ---------------------------------------------------------------------------------
@@ -194,6 +196,19 @@ def test_event_slugs_are_unique(session):
 ])
 def test_event_rejects_inconsistent_state(session, fields):
     rejected(session, make_event(make_user(session), **fields))
+
+
+def test_event_coverage_is_nullable_and_online_only(session):
+    """§9.9.2: an event is uncovered by default; the database refuses a covered
+    physical or hybrid event, behind the service rule."""
+    operator = make_user(session)
+    assert add(session, make_event(operator)).participation_policy is None
+    covered = AcademyParticipationPolicy.ACADEMY_PARTICIPATION
+    add(session, make_event(operator, slug="covered-online", participation_policy=covered))
+    for mode in (AcademyDeliveryMode.PHYSICAL, AcademyDeliveryMode.HYBRID):
+        add(session, make_event(operator, slug=f"uncovered-{mode.value}", delivery_mode=mode))
+        rejected(session, make_event(operator, slug=f"covered-{mode.value}", delivery_mode=mode,
+                                     participation_policy=covered))
 
 
 def test_event_requires_an_existing_operator(session):

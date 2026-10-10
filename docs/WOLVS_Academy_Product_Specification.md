@@ -319,7 +319,7 @@ publication time.
 | `waitlist_enabled` | Boolean; only meaningful with a capacity | [assumption] |
 | `registration_opens_at` | Optional UTC instant; `NULL` = opens on publication | [assumption] |
 | `registration_closes_at` | Optional UTC instant; `NULL` = closes at the start of the first scheduled session | [assumption] |
-| `participation_policy` | Nullable. One V1 value: `academy_participation`. `NULL` = the event is not cleared for registration (§9.9). **Not implemented** | [decided, OQ-4] |
+| `participation_policy` | Nullable. One V1 value: `academy_participation`, online events only. `NULL` = the event is not cleared for registration (§9.9.2). **Column and admin/public API implemented** (Backend Slice B); registration enforcement not yet | [decided, OQ-4] |
 | `timezone` | IANA display timezone for the event (e.g. `Asia/Kolkata`); sessions may override | [assumption, consistent with appointments] |
 | `hosts` | Zero or more host assignments (§12.5) | [assumption] |
 | `topic tags` | Optional free classification (Market Education, Risk, Research, Process, Professional Development) | [v2 §51] — see OQ-9 |
@@ -639,7 +639,20 @@ and must not be re-introduced by re-using the legacy course-fee path.
 - `academy_event.participation_policy` is nullable. Its only V1 value is
   `academy_participation`, the shared policy.
 - `NULL` means **registration is not available** for the event, through any
-  path.
+  path. *(Target. Enforced only from the registration-enforcement slice; see
+  the interim gap below.)*
+- **Scope (Issue #106):** The V1 `academy_participation` coverage is for
+  eligible free, online-only educational events. Physical and hybrid events
+  may be offered, but require separate policy/requirements review before this
+  coverage can be applied.
+- **Delivery-mode invariant:** non-null coverage requires
+  `delivery_mode = ONLINE`. The service refuses coverage on a `PHYSICAL` or
+  `HYBRID` event, and refuses moving a covered event off `ONLINE` unless the
+  same edit clears coverage. Both use the existing
+  `422 academy_invalid_event_settings`. The database CHECK
+  `ck_academy_event_participation_policy_online` backs this up. It isn't a
+  ban on physical or hybrid events: they stay valid and publishable,
+  uncovered.
 - Setting the key is an administrator's explicit statement that the event's
   requirements and relevant risks are **genuinely covered** by the shared
   wording. The one key is **not** a blanket approval. An event whose
@@ -652,6 +665,25 @@ and must not be re-introduced by re-using the legacy course-fee path.
   add auditing.
 - Public event responses expose `participation_policy` (the key or `null`),
   so a page can show that registration is unavailable without attempting it.
+- **Implemented (Backend Slice B, Issue #106):** the column (revision
+  `1a3c9ef407e6`, no backfill: existing events are `NULL`), the
+  delivery-mode invariant, the admin create/edit field (explicit `null`
+  clears coverage, omission keeps it) and the field in public and admin
+  event responses. Publication doesn't require coverage.
+- **Known temporary gap (until the registration-enforcement slice).**
+  Registration behaviour and `registration_open` are unchanged. The existing
+  `POST /academy/me/registrations` endpoint stays callable by any
+  authenticated `ACTIVE` identity, for a `PUBLISHED` event inside its window,
+  whatever its coverage and with no acknowledgement. Public responses can
+  show `participation_policy: null` with `registration_open: true`. This is
+  not a security boundary, and it doesn't guarantee that registrations can't
+  occur.
+  - The enforcement slice must close the gap by enforcing event coverage
+    (non-`NULL`, online-only) and the currently published policy version in
+    the registration endpoint.
+  - It must update `registration_open` consistently, so that no event
+    failing those conditions is represented as open.
+  - Existing registrations stay untouched when coverage is cleared.
 
 #### 9.9.3 Version source, wording, publication and withdrawal
 
@@ -825,12 +857,13 @@ A new append-only table, `academy_registration_acknowledgement`:
 - It's a separate table, not columns on `academy_registration`: re-activation
   adds evidence without overwriting earlier evidence, and there's no nullable
   exemption or backfill.
-- **Migration:** one additive revision on the head at implementation time
-  (`5c8e2a7d4f19` today). It adds the table and `academy_event.participation_policy`
-  following the repository's enum convention. There's no backfill: existing
-  pre-production events become `NULL` and aren't registrable until an
-  administrator covers them. Downgrade drops both, and the PostgreSQL
-  migration suite covers it.
+- **Migrations:**
+  - `academy_event.participation_policy` was added by Backend Slice B
+    (revision `1a3c9ef407e6`, enum `academyparticipationpolicy`, no backfill:
+    existing events are `NULL`, with the online-only CHECK).
+  - The evidence table will be one further additive revision on the head at
+    implementation time (`1a3c9ef407e6` today). Its downgrade drops the table,
+    and the PostgreSQL migration suite covers it.
 - **Retention:** evidence lives as long as its registration. Deleting an
   identity that ever became `ACTIVE` stays the deferred platform retention
   decision (OQ-20), as for `legal_consent`.

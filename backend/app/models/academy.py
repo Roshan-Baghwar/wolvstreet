@@ -53,6 +53,14 @@ class AcademyDeliveryMode(str, Enum):
     HYBRID = "hybrid"
 
 
+class AcademyParticipationPolicy(str, Enum):
+    """The participation policy an event is covered by (OQ-4, Academy spec
+    §9.9.2). V1 has one shared policy, for eligible free, online-only
+    educational events; an uncovered event stores NULL."""
+
+    ACADEMY_PARTICIPATION = "academy_participation"
+
+
 class AcademySessionStatus(str, Enum):
     SCHEDULED = "scheduled"
     COMPLETED = "completed"      # terminal
@@ -163,6 +171,9 @@ class AcademyEvent(SQLModel, table=True):
             name="ck_academy_event_cancellation",
         ),
         CheckConstraint("status <> 'COMPLETED' OR completed_at IS NOT NULL", name="ck_academy_event_completed_at"),
+        # V1 coverage is online-only (§9.9.2): defence in depth behind the service rule.
+        CheckConstraint("participation_policy IS NULL OR delivery_mode = 'ONLINE'",
+                        name="ck_academy_event_participation_policy_online"),
         Index("ix_academy_event_status", "status"),
     )
 
@@ -179,6 +190,8 @@ class AcademyEvent(SQLModel, table=True):
     registration_opens_at: datetime | None = None
     registration_closes_at: datetime | None = None
     timezone: str = Field(max_length=64)         # IANA display timezone; instants are stored as naive UTC
+    # NULL = not cleared for registration under any participation policy (§9.9.2).
+    participation_policy: AcademyParticipationPolicy | None = None
     published_at: datetime | None = None
     cancelled_at: datetime | None = None
     completed_at: datetime | None = None
