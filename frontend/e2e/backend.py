@@ -30,6 +30,7 @@ import sys
 import tempfile
 import threading
 import time
+from datetime import datetime, timezone
 from email import policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -166,11 +167,21 @@ from app.main import app  # noqa: E402
 # a browser never sends). faulthandler prints file, line and function names
 # only, never variable values. Writing a diagnostic can never replace a
 # request's own outcome, and a failing watchdog is reported, never fatal.
+#
+# WOLVS_E2E_REQUEST_LOG=1 (a diagnostic run only; off by default) also logs
+# every request's start and finish with a UTC timestamp, the same fields and
+# the status, to correlate one request across the browser, the Vite proxy
+# (WOLVS_E2E_PROXY_DEBUG) and here.
 SLOW_SECONDS = 2.0
 STALL_SECONDS = 8.0
+REQUEST_LOG = os.environ.get("WOLVS_E2E_REQUEST_LOG") == "1"
 request_ids = itertools.count(1)  # unique per request; id(scope) can be reused
 in_flight: dict[int, tuple[str, str, float]] = {}
 in_flight_lock = threading.Lock()
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def diagnose(message: str, *, stacks: bool = False) -> None:
@@ -192,12 +203,25 @@ class RequestTimer:
         key, started = next(request_ids), time.monotonic()
         with in_flight_lock:
             in_flight[key] = (scope["method"], scope["path"], started)
+        status = None
+
+        async def send_status(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+
+        if REQUEST_LOG:
+            diagnose(f"{utc_now()} backend start #{key} {scope['method']} {scope['path']}")
         try:
-            await self.inner(scope, receive, send)
+            await self.inner(scope, receive, send_status if REQUEST_LOG else send)
         finally:
             with in_flight_lock:
                 in_flight.pop(key, None)
             elapsed = time.monotonic() - started
+            if REQUEST_LOG:
+                diagnose(f"{utc_now()} backend finish #{key} {scope['method']} {scope['path']} "
+                         f"{status} {elapsed * 1000:.0f}ms")
             if elapsed > SLOW_SECONDS:
                 diagnose(f"slow request {scope['method']} {scope['path']} {elapsed:.1f}s")
 
