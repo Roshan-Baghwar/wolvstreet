@@ -3,8 +3,9 @@
 other test_postgres_*.py modules, which CI runs in its PostgreSQL job.
 
 ``register`` locks the event row (FOR UPDATE) before deciding anything, so
-concurrent requests for the same event serialise; a created or re-activated
-registration and its one acknowledgement row commit or roll back together.
+concurrent requests for the same event serialise and cannot overbook it; a
+created or re-activated registration and its one acknowledgement row commit or
+roll back together.
 SQLite cannot reproduce the row lock, and pysqlite commits a released
 savepoint (the participant row), so the rollback of all three rows is
 asserted here.
@@ -37,6 +38,7 @@ from app.models import (
     UserAccount,
 )
 from app.services import academy_registrations as registrations
+from app.services.academy_registrations import EventFull
 from tests.identity_helpers import user_account
 from tests.test_postgres_auth_cutover import WAIT, engine  # noqa: F401 -- fixture
 
@@ -201,3 +203,62 @@ def test_reactivation_appends_evidence_in_postgresql(engine, monkeypatch):
             AcademyRegistrationAcknowledgement.acknowledged_at)).all()
         assert versions == [POLICY, "policy-test-2"]
         assert db.get(UserAccount, user_id) is not None
+
+
+def test_a_competing_registration_waits_for_the_event_lock(engine):
+    event_id = covered_event(engine, capacity=1, waitlist_enabled=True)
+    first, second = make_user(engine), make_user(engine)
+    outcome = {}
+
+    with Session(engine) as holder:
+        registrations.register(holder, event_id, user_id=first, participation_policy_version=POLICY)
+        holder.flush()  # first holds the event lock with its registration uncommitted
+
+        def compete():
+            with Session(engine) as db:
+                outcome["status"] = registrations.register(db, event_id, user_id=second,
+                                                           participation_policy_version=POLICY).status
+                db.commit()
+
+        competitor = threading.Thread(target=compete)
+        competitor.start()
+        competitor.join(timeout=1.0)
+        assert competitor.is_alive(), "the competing registration must block on the event row lock"
+        holder.commit()
+    competitor.join(timeout=WAIT)
+
+    assert outcome["status"] == AcademyRegistrationStatus.WAITLISTED  # it saw the committed confirmation
+    with Session(engine) as db:
+        assert registrations.confirmed_count(db, event_id) == 1
+
+
+def test_simultaneous_registrations_never_overbook(engine):
+    capacity, contenders = 3, 10
+    event_id = covered_event(engine, capacity=capacity)
+    user_ids = [make_user(engine) for _ in range(contenders)]
+    start = threading.Barrier(contenders)
+    results: list[str] = []
+    lock = threading.Lock()
+
+    def attempt(user_id):
+        with Session(engine) as db:
+            start.wait(timeout=WAIT)
+            try:
+                status = registrations.register(db, event_id, user_id=user_id,
+                                                participation_policy_version=POLICY).status.value
+                db.commit()
+            except EventFull:
+                status = "full"
+            with lock:
+                results.append(status)
+
+    threads = [threading.Thread(target=attempt, args=(user_id,)) for user_id in user_ids]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=WAIT * 2)
+
+    assert sorted(results) == ["confirmed"] * capacity + ["full"] * (contenders - capacity)
+    with Session(engine) as db:
+        assert registrations.confirmed_count(db, event_id) == capacity
+        assert len(db.exec(select(AcademyRegistration).where(AcademyRegistration.event_id == event_id)).all())             == capacity
