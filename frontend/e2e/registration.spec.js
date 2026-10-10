@@ -233,10 +233,12 @@ test('registration refusals: field errors, a changed consent version, a throttle
   await page.waitForTimeout(1_500)
   expect(posts).toBe(1)
 
-  // An outage.
-  await page.reload()
+  // An outage. The routes change before the reload, never while the reloaded
+  // page's first requests are in flight: changing interception then can
+  // leave a request unanswered (Issue #98, the /auth/me stall).
   await page.unroute('**/api/v1/auth/register')
   await page.route('**/api/v1/auth/register', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"detail":{"code":"internal_error","message":"x"}}' }))
+  await page.reload()
   await fillRegistration(page, { email: newAddress('outage') })
   await page.getByRole('button', { name: 'Register' }).click()
   await expect(page.getByText('WOLVSTREET could not be reached. Check your connection and try again.')).toBeVisible()
@@ -272,9 +274,10 @@ test('check-email works without an intent or session; resend is explicit and gen
   await page.waitForTimeout(1_500)
   expect(posts).toBe(3)
 
-  await page.reload()
+  // Routes change before the reload (see the registration outage above).
   await page.unroute('**/api/v1/auth/resend-verification')
   await page.route('**/api/v1/auth/resend-verification', route => route.abort('internetdisconnected'))
+  await page.reload()
   await page.getByLabel('Email', { exact: true }).fill(account(5))
   await page.getByRole('button', { name: 'Request a new link' }).click()
   await expect(page.getByText('WOLVSTREET could not be reached. Check your connection and try again.')).toBeVisible()
