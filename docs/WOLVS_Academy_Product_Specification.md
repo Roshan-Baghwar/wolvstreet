@@ -714,6 +714,8 @@ behaviour.
 
    "Explicitly set" follows the existing local SMTP provider envelope: the
    `development` default applied when `ENVIRONMENT` is absent does not count.
+   **This check is an environment-label guard only. It does not guarantee
+   database isolation** (point 7).
 3. **Production stays fail-closed.** While the policy version is empty,
    discovery returns `503 academy_registration_unavailable`. Draft mode
    assigns no production version, and it doesn't publish or approve the
@@ -728,6 +730,16 @@ behaviour.
 6. **Release gate unchanged.** Legal review and Roshan's final approval are
    still required before a fresh non-`draft-` version is assigned and
    published, or the live production registration flow is enabled.
+7. **Database isolation (required deployment invariant).** A draft-mode
+   deployment must use a physically or logically separate, non-production
+   database. Production database credentials and permissions must not be
+   available to it.
+   - This is enforced by deployment and credential isolation, not by
+     application startup validation. The `ENVIRONMENT` check in point 2
+     catches a mislabelled environment, but it can't detect a development or
+     test process that has been given production connection settings.
+   - Point 5 ("draft evidence is not policy evidence") relies on this
+     invariant holding.
 
 #### 9.9.4 API shape (future)
 
@@ -855,6 +867,14 @@ A new append-only table, `academy_registration_acknowledgement`:
     `production`, an absent `ENVIRONMENT` (the default doesn't count), an
     empty value and an unrecognized value. The prefix match is
     case-sensitive: `Draft-…` is an ordinary identifier.
+12. **Release and deployment check** (an operational check, not an
+    automated test of the application). Before any production deployment
+    and before any draft-mode deployment, confirm:
+    - no draft-mode deployment can reach the production database: separate
+      database, with production credentials and permissions not provided to
+      it;
+    - the production database contains no acknowledgement rows recorded
+      against a `draft-` identifier.
 
 **Out of scope for the contract and its implementation slice:** the wording
 text, the frontend acknowledgement form, Slice D (the event-registration
