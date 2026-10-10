@@ -36,10 +36,14 @@
 
 > **OQ-4 contract agreed (Issue #106, 2026-10-10). Not implemented.** The
 > registration participation acknowledgement is specified as a contract in
-> §9.9. Its wording is still being drafted and reviewed. No code, migration,
-> API change or configured policy version exists for it. An implementation
-> handoff must authorize the backend slice once a reviewed version is ready
-> to publish.
+> §9.9. The current development draft of its wording is in §9.9.9: unversioned,
+> not legally reviewed and not published. No code, migration,
+> API change or configured policy version exists for it.
+> - **Development and test** implementation may proceed against that draft,
+>   under a scoped implementation handoff and a bounded development/test
+>   arrangement. The arrangement is a pending §9.9 clarification in Issue #106.
+> - **A production policy version, publication and live registration**
+>   remain blocked on legal review and Roshan's final approval.
 
 > **No admin console exists (correction, 2026-10-10).** Statements below that
 > Academy operations run "inside the existing admin console" describe the
@@ -600,11 +604,21 @@ and must not be re-introduced by re-using the legacy course-fee path.
 > **Status: AGREED CONTRACT, NOT IMPLEMENTED.** These decisions were settled in
 > [Issue #106](https://github.com/Roshan-Baghwar/wolvstreet/issues/106)
 > (2026-10-10). On `dev`, `POST /academy/me/registrations` takes only
-> `event_id` and nothing records an acknowledgement. Implementation waits for
-> two things: (1) the wording is drafted and reviewed, with a version ready
-> to publish; (2) a scoped implementation handoff is approved. Until then this
-> section authorizes no migration, API change, configured policy version,
-> frontend form, Slice D or Register CTA change. It resolves Academy OQ-4 and
+> `event_id` and nothing records an acknowledgement.
+>
+> **Development and test** implementation may proceed against the unversioned
+> §9.9.9 draft once both of these are approved:
+> 1. a scoped implementation handoff;
+> 2. a bounded development/test arrangement for exercising the draft. This is
+>    a pending clarification of §9.9.3, proposed in Issue #106. Until it's
+>    decided, nothing here defines that mechanism.
+>
+> **Production stays fail-closed.** Assigning a production policy version,
+> publishing it and enabling live registration remain blocked on legal review
+> and Roshan's final approval.
+>
+> This section by itself authorizes no migration, API change, configured
+> policy version, frontend form, Slice D or Register CTA change. It resolves Academy OQ-4 and
 > is not a Layer 1 decision (there is no D-54).
 
 #### 9.9.1 What is recorded
@@ -800,6 +814,92 @@ A new append-only table, `academy_registration_acknowledgement`:
 text, the frontend acknowledgement form, Slice D (the event-registration
 destination), the public Register CTA switch, D-18 return-intent resumption,
 Terms/Privacy pages, FQ-20, the email vendor and hosting.
+
+#### 9.9.9 Draft wording (development draft)
+
+> **Status: DRAFT. Not legally reviewed. No policy version. Not published.**
+> This is the current development draft of the participant-facing text,
+> consolidated in [Issue #106](https://github.com/Roshan-Baghwar/wolvstreet/issues/106)
+> (2026-10-10) from the agreed drafting brief. It includes the Architecture
+> Council's S4 and S5 edits, adopted by Roshan.
+> - It is **not** approved policy text and **not** legal advice.
+> - Legal review and Roshan's final approval are required before live
+>   deployment enables registration with it.
+> - It isn't the account-level Terms of Service or Privacy consent (§9.9.1).
+> - It isn't yet the immutable, version-keyed frontend content of §9.9.3. It
+>   becomes that only once it is approved under a newly chosen version
+>   identifier. Until then, editing this draft spends no version and creates
+>   no evidence.
+
+**Body** (displayed beside an unchecked checkbox at registration for a
+covered event):
+
+> **Before you register**
+>
+> **[S1]** This applies to this free, online WOLVS Academy event. Taking part
+> requires no purchase, payment or deposit.
+>
+> **[S2]** The event is educational. It doesn't give trade signals or
+> recommendations, or instructions to make any trade. **[S3]** WOLVSTREET
+> doesn't manage, execute or facilitate trades or accounts for participants
+> through the event.
+>
+> **[S4]** You decide independently whether to trade and what actions to
+> take. WOLVSTREET does not make those personal trading decisions for you.
+>
+> **[S5]** Trading involves risk, and leveraged or derivative products can
+> result in losses. Taking part in this educational event does not establish
+> that trading is suitable for you.
+>
+> **[S6]** No returns, income, trading success or other financial outcome is
+> promised. **[S7]** Attending doesn't give a certificate, credential or
+> eligibility for any other WOLVSTREET programme.
+>
+> **[S8]** Please engage respectfully. Don't harass or disrupt others, and
+> don't use the event or your access to it to solicit, spam or promote
+> unrelated products or services. **[S9]** WOLVSTREET may cancel your
+> registration or remove your access for material disruption, harassment,
+> solicitation or spam, or another material breach of these expectations.
+>
+> **[S10]** Events and sessions may be rescheduled or cancelled.
+
+**Checkbox label** (unchecked by default):
+
+> I have read and acknowledge the participation expectations and risk
+> information above.
+
+**Where each sentence comes from:**
+
+| Sentence | Basis |
+|---|---|
+| S1 | The covered event is free and online only (§9.9.2; PA §3.2; P1, §9.8) |
+| S2, S3 | Educational; no signals or recommendations; WOLVSTREET doesn't direct, manage, execute or facilitate trades through the event (PA §41.1, §41.4, §41.7–8; §2.2, P9, BR-37) |
+| S4 | The participant decides independently. This is product positioning, not a liability allocation or waiver |
+| S5 | Risk disclosure for leveraged and derivative topics (PA §4.2) |
+| S6, S7 | No promised outcome (PA §41.2); no credential or eligibility (BR-32, BR-35, P7) |
+| S8, S9 | Narrow conduct baseline and proportionate removal, with no enforcement process promised (§9.7) |
+| S10 | Rescheduling and cancellation (§7.3, §8.4) |
+
+**Deliberately absent:**
+- recording or privacy statements;
+- reminders or confirmations (OQ-5);
+- age or eligibility;
+- liability or waiver language;
+- legal-compliance claims;
+- claims about other WOLVSTREET offerings;
+- translations.
+
+**Open for legal review before live deployment** (an unresolved release
+check; no conclusion is asserted):
+1. Whether the S5 disclosure is sufficient, including any India-specific or
+   product-specific wording.
+2. The S4 phrasing.
+3. Age and eligibility requirements for these topics.
+4. "Acknowledge" versus "agree" in the checkbox label.
+5. The S9 removal wording.
+6. The scope of the S2 "no recommendations or instructions" statement.
+7. Any reference to the Terms of Service and Privacy Policy, once they are
+   published (Layer 1 C-21).
 
 ---
 
@@ -1623,7 +1723,7 @@ Academy V1 includes exactly:
 | **OQ-1** | **How does a public visitor obtain an account to register?** Accounts are invite-only today (no public signup). Options: (a) public self-signup in the identity domain; (b) guest registration by email with later account claim; (c) staff-created accounts only. | Blocks self-service registration. (b) creates duplicate-identity risk; (a) is an identity-domain feature (email verification, abuse controls). | (a) public self-signup delivered as a separate **identity** task before Academy self-service launch; Academy requires an account. **RESOLVED at the architectural/identity level:** public Academy registration requires a WOLVSTREET identity. Option (a) exists as a system-wide identity capability (`POST /auth/register` + email verification, [identity-and-authentication.md](identity-and-authentication.md)), used contextually from the registration flow rather than as a global site signup (Product Architecture v2 §48.1). Academy owns only the participant/registration created afterwards. Self-service launch is **not** production-ready until email delivery, resend verification and abuse/rate protection land. *(Status, Issue #98: resend verification and abuse/rate protection exist, and so does the frontend identity journey. Production email delivery (no vendor adapter) and the event-registration destination do not.)* |
 | **OQ-2** | Will any Academy programme ever be paid (e.g. physical intensive bootcamps)? | v2 says "fundamentally free" but does not rule out cost recovery. | V1: all free. Any paid programme is a new explicit decision and a new billing design, not the legacy course-fee path. |
 | **OQ-3** | Do some events (e.g. intensives) need application/selection instead of first-come registration? | Would add a PENDING state and review workflow. | V1: no; first-come with capacity + waitlist. |
-| **OQ-4** | Must registrants acknowledge terms / risk disclosure / code of conduct at registration? If so, a click-through versioned acknowledgement, or nothing? | Legal/compliance; affects registration schema. The legacy signed-PDF consent flow is not proposed. | Click-through acknowledgement of a versioned public terms/risk page, recorded on the registration. Needs legal confirmation. **Direction (Issue #98, 2026-10-09; not a resolution):** an explicit, unticked, versioned acknowledgement of the event's participation requirements and relevant risk disclosure, recorded by the backend against the registration with its version and timestamp. It is separate from the account-level Terms and Privacy consent. Roshan, as product owner, drafts the wording, which is then reviewed. Approved wording is versioned, never silently replaced. **Contract AGREED (Issue #106, 2026-10-10), §9.9:** explicit event coverage (`participation_policy`, `NULL` = not registrable); participant-only acknowledgement with no admin bypass (admin-assisted registration unavailable in V1); append-only evidence per registration, new evidence on re-activation; no forced re-acknowledgement in V1; immutable version-keyed wording with frontend-first rollout. **Still pending:** the wording and its review. **Not implemented:** the current registration API doesn't accept or record an acknowledgement. |
+| **OQ-4** | Must registrants acknowledge terms / risk disclosure / code of conduct at registration? If so, a click-through versioned acknowledgement, or nothing? | Legal/compliance; affects registration schema. The legacy signed-PDF consent flow is not proposed. | Click-through acknowledgement of a versioned public terms/risk page, recorded on the registration. Needs legal confirmation. **Direction (Issue #98, 2026-10-09; not a resolution):** an explicit, unticked, versioned acknowledgement of the event's participation requirements and relevant risk disclosure, recorded by the backend against the registration with its version and timestamp. It is separate from the account-level Terms and Privacy consent. Roshan, as product owner, drafts the wording, which is then reviewed. Approved wording is versioned, never silently replaced. **Contract AGREED (Issue #106, 2026-10-10), §9.9:** explicit event coverage (`participation_policy`, `NULL` = not registrable); participant-only acknowledgement with no admin bypass (admin-assisted registration unavailable in V1); append-only evidence per registration, new evidence on re-activation; no forced re-acknowledgement in V1; immutable version-keyed wording with frontend-first rollout. **Wording:** an unversioned development draft is in §9.9.9. It isn't legally reviewed; legal review and Roshan's final approval are required before live deployment. **Not implemented:** the current registration API doesn't accept or record an acknowledgement. |
 | **OQ-5** | Notifications: are confirmation emails, reminders, reschedule/cancellation notices required for V1 launch? Which channel and provider? Marketing consent? | No notification infrastructure exists; affects waitlist promotion and operations. | Required for a real launch but delivered as a separate platform notification task; Academy V1 core does not block on it. |
 | **OQ-6** | Event "completion" threshold per event type (for history display)? | Display only; no credential. | All non-cancelled sessions attended (ATTENDED/PARTIAL); intensives configurable later. |
 | **OQ-7** | Is `EXCUSED` (or `LATE`) attendance needed operationally? | Minor schema choice. | No. |
@@ -1654,7 +1754,7 @@ Academy V1 includes exactly:
 | D5 | v2 Academy tables are created on the **fresh V2 migration baseline** (Clean-Slate D3), not as additive revisions on the legacy chain from `b8d3e6f1a2c5`. Legacy tables are dropped by the reset | Migration-baseline task, then Academy implementation task | Everything v2 |
 | D6 | Timezone convention (UTC-naive persistence + IANA display tz, as admission appointments) applied to sessions | Academy domain model task | Sessions |
 | D7 | Notification capability (OQ-5) | Platform task | Automatic promotion, reminders |
-| D8 | Legal copy for registration acknowledgement (OQ-4). The contract is agreed (§9.9); the wording and its review are pending | Legal/product | Implementing the §9.9 contract and publishing a policy version |
+| D8 | Legal copy for registration acknowledgement (OQ-4). The contract is agreed (§9.9). A development draft of the wording is in §9.9.9; its legal review and final approval are pending | Legal/product | Implementing the §9.9 contract and publishing a policy version |
 | D9 | Frontend: public Academy pages, participant "My Academy", admin Academy screens | Frontend tasks (Phase 2.4) | User-visible launch |
 | D10 | Removal of the legacy Lab implementation, including Academy-based eligibility (Clean-Slate D6) | Clean-slate implementation task | Full removal of Academy→Lab legacy coupling |
 
@@ -1664,7 +1764,7 @@ Academy V1 includes exactly:
 
 Each is a separate, narrowly scoped task; none is started by this spec.
 
-1. **Human/product review of this spec**, resolving at least OQ-1 and OQ-4 (OQ-13 and OQ-17 are resolved by the Clean-Slate Decisions). *(OQ-1 is resolved at the identity level. OQ-4's contract is agreed (§9.9), and its wording and review are pending.)*
+1. **Human/product review of this spec**, resolving at least OQ-1 and OQ-4 (OQ-13 and OQ-17 are resolved by the Clean-Slate Decisions). *(OQ-1 is resolved at the identity level. OQ-4's contract is agreed (§9.9). An unversioned development draft of the wording is in §9.9.9, and its legal review and final approval are pending.)*
 2. **WOLVS Lab Product Specification** (v2 §58 step 3) — including Lab's own
    membership/eligibility independent of Academy, and the fate of the current
    Lab enrollment/billing/consent machinery.

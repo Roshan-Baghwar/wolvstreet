@@ -29,8 +29,11 @@
 > (Issue #98 slices A, C, B and D0), except the D-18 Academy
 > event-registration destination, so end-to-end return-intent resumption is
 > not (§7.2, §10). The Academy OQ-4 participation-acknowledgement contract
-> is agreed (Issue #106, Academy spec §9.9). Its wording and review are
-> pending, and it is **not implemented**. A vendor adapter remains; its
+> is agreed (Issue #106, Academy spec §9.9) and **not implemented**. An
+> unversioned development draft of its wording is in §9.9.9, not legally
+> reviewed. Development and test work may use the draft under a bounded
+> arrangement still to be agreed. A production policy version, publication
+> and live registration wait for legal review and Roshan's approval. A vendor adapter remains; its
 > selection is deliberately deferred. Password recovery is separate and comes later. No D-54
 > exists; a new decision is recorded only if a genuine architectural ambiguity
 > appears (§9 rule 13).
@@ -146,8 +149,8 @@ Layer 1 authentication tasks (canonical record:
 | 12 | Frontend Layer 1 lifecycle, slice C (Issue #98): the D-18 return-intent module (`frontend/src/intent/returnIntent.js`): one versioned `localStorage` record `{v: 1, kind, params, created_at}`, closed registry (`academy.event.register`, strict slug), deliberate-entry-only writes with the parameters stripped from the address bar, a fixed 60-minute lifetime, clearing on consumption, an invalid or expired read, cancellation and a proven sign-out; storage failures safe. `academy.event.register` has no destination yet, so sign-in leads to the Layer 1 home and keeps the intent; the public Register CTA is unchanged; **end-to-end resumption is deferred** to the participant destination | **IMPLEMENTED V2** (module; resumption deferred) | §7.2, Layer 1 §10 |
 | 13 | Frontend Layer 1 lifecycle, slice B (Issue #98). `/auth/register`: the form is shown only with a valid `academy.event.register` intent, with a fallback otherwise (FQ-20 open); consent versions are discovered at runtime, fail closed, and are sent back exactly. `/auth/check-email`: ungated; user-triggered resend with a generic answer; the address is kept in page memory only. `/auth/verify#token=…`: the token is read from the fragment and removed at once; token and candidate password are required (D-53); no session is created. Errors map from stable codes, with `Retry-After` countdowns and no automatic retries. Browser journeys run through the backend's worker and local SMTP catcher provider. No backend change. Registration is unreachable from the public product; there is no production email vendor (D-22) and no participant destination | **IMPLEMENTED V2** (frontend; release dependencies remain) | §7.2, §10 |
 | 14 | Frontend Layer 1 lifecycle, slice D0 (Issue #98, PR #102): a verification link opened on an already-open `/auth/verify` page replaces its route-owned state before the fragment is stripped (smoke-test finding F1); no backend change | **IMPLEMENTED V2** | §7.2 |
-| — | Academy OQ-4 participation-acknowledgement contract (Issue #106): explicit event coverage (`academy_event.participation_policy`, `NULL` = not registrable), participant-only acknowledgement with no admin bypass, append-only `academy_registration_acknowledgement` evidence, no forced re-acknowledgement in V1, immutable version-keyed wording with frontend-first rollout; API shape, migration and acceptance tests specified as a future contract. Docs only | **AGREED** (not implemented; wording and review pending) | [Academy spec §9.9](WOLVS_Academy_Product_Specification.md) |
-| **Next** | Slice D (Issue #98), the D-18 Academy event-registration destination plus the public CTA switch with end-to-end D-18 resumption. **Not authorized.** It waits for Academy OQ-4: the contract is agreed (Issue #106, Academy spec §9.9), but the wording and its review are pending, and the backend contract is not implemented. That needs its own handoff once a reviewed version is ready to publish. Other open release dependencies: the transactional email vendor adapter; the Terms/Privacy pages (D-20); FQ-20; deployment acceptance (hosts, `__Host-` cookie over HTTPS, deep links, delivery) | **NOT STARTED** | §7.2 |
+| — | Academy OQ-4 participation-acknowledgement contract (Issue #106): explicit event coverage (`academy_event.participation_policy`, `NULL` = not registrable), participant-only acknowledgement with no admin bypass, append-only `academy_registration_acknowledgement` evidence, no forced re-acknowledgement in V1, immutable version-keyed wording with frontend-first rollout; API shape, migration and acceptance tests specified as a future contract. Docs only | **AGREED** (not implemented; unversioned development draft of the wording in Academy spec §9.9.9, not legally reviewed) | [Academy spec §9.9](WOLVS_Academy_Product_Specification.md) |
+| **Next** | Slice D (Issue #98), the D-18 Academy event-registration destination plus the public CTA switch with end-to-end D-18 resumption. **Not authorized.** It depends on Academy OQ-4: the contract is agreed (Issue #106, Academy spec §9.9) but not implemented. An unversioned development draft of the wording is in §9.9.9. Development and test implementation may proceed against the draft once a scoped handoff and a bounded development/test arrangement (a pending §9.9 clarification in Issue #106) are approved. A production policy version, publication and live registration remain blocked on legal review and Roshan's final approval. Other open release dependencies: the transactional email vendor adapter; the Terms/Privacy pages (D-20); FQ-20; deployment acceptance (hosts, `__Host-` cookie over HTTPS, deep links, delivery) | **NOT STARTED** | §7.2 |
 | — | Transactional email vendor adapter | **DEFERRED** (vendor selection) | §7.2 |
 
 ---
@@ -546,8 +549,10 @@ subsection only summarises.
   end-to-end return-intent resumption. The rest of the frontend lifecycle is
   implemented (Issue #98; [identity-and-authentication.md](identity-and-authentication.md),
   *Frontend lifecycle*). It is blocked on Academy OQ-4: the backend contract
-  is agreed (Issue #106, Academy spec §9.9) but not implemented, and the
-  wording and its review are pending;
+  is agreed (Issue #106, Academy spec §9.9) but not implemented. Development
+  and test work may use the unversioned §9.9.9 draft under a bounded
+  arrangement still to be agreed. Production publication and live
+  registration wait for legal review and approval;
 - a **provider adapter** for the transactional email vendor (D-22; vendor
   selection deliberately deferred). Until it exists **no verification email
   is sent** outside development and test (Layer 1 C-20), although the
@@ -622,9 +627,11 @@ Registration stays unreachable from the public product: no CTA emits an
 intent, and FQ-20 is open. There is no production email vendor, and the
 Terms/Privacy pages that D-20 requires before public registration do not
 exist yet. The next slice (D, the event-registration destination) is not
-authorized. It waits for the OQ-4 wording and review, and for the agreed
-acknowledgement contract (Academy spec §9.9) to be implemented under its own
-handoff.
+authorized. It needs the agreed acknowledgement contract (Academy spec §9.9)
+implemented under its own handoff. Development and test work can use the
+unversioned §9.9.9 draft wording under a bounded arrangement still to be
+agreed. Live registration waits for legal review and Roshan's approval of
+the wording.
 
 ---
 
@@ -748,8 +755,11 @@ change after product/architecture review, especially as the open decisions in
    discovery, check-email/resend and verification~~ — **done** (frontend).
    ~~D0: the same-tab verification-link fix~~ — **done** (PR #102). Next:
    D, the event-registration destination, blocked on OQ-4. The contract is
-   agreed (Issue #106, Academy spec §9.9); the wording and review are
-   pending, and the backend contract slice needs its own handoff.
+   agreed (Issue #106, Academy spec §9.9). The unversioned §9.9.9 draft can
+   be used for development and test under a bounded arrangement still to be
+   agreed, and the backend contract slice needs its own handoff. A
+   production version and live enablement wait for legal review and
+   approval.
    Release dependencies remain:
    - the email vendor adapter;
    - the participant destination, with end-to-end D-18 resumption;
