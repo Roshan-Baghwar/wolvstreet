@@ -1,7 +1,7 @@
 # WOLVSTREET — Phase 2 Engineering State
 
 **Status:** Engineering checkpoint (not a product specification)
-**Checkpoint baseline:** `dev` at `118513d` (merge of PR #93, local SMTP catcher), 2026-10-08, plus the Issue #94 browser contract surface and the Issue #98 frontend lifecycle (through PR #102, `3dd00f9`) recorded below, plus the Academy OQ-4 acknowledgement contract agreed in Issue #106 (docs only, not implemented). Earlier checkpoints: `e23dc0f` (PR #82, D-53 recorded), `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
+**Checkpoint baseline:** `dev` at `118513d` (merge of PR #93, local SMTP catcher), 2026-10-08, plus the Issue #94 browser contract surface and the Issue #98 frontend lifecycle (through PR #102, `3dd00f9`) recorded below, plus the Academy OQ-4 acknowledgement contract agreed in Issue #106 and its backend (Slices A–C, through PR #112, `8c48d4d`; frontend not implemented). Earlier checkpoints: `e23dc0f` (PR #82, D-53 recorded), `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
 **Alembic head:** `91f916993193` (Academy registration acknowledgement evidence, OQ-4 Slice C). Active lineage: `67d220efa493` (V2 foundation baseline) → `36509b07b02c` → `15cfe65f434a` → `3ae223a8368d` → `38eeed05f0b0` → `643cc0a017ba` → `d27a193d68ca` → `fbf22b5d1b4c` → `5c8e2a7d4f19` → `1a3c9ef407e6` → `91f916993193` (§6.1, §7.2)
 
 > **Where WOLVSTREET v2 stands (2026-10-06).** v2 is a clean architectural
@@ -245,9 +245,9 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
 
 | Router | Prefix | Guard | Surface |
 |---|---|---|---|
-| `routes/academy_public.py` | `/academy` | none | published / cancelled / completed events by slug, their sessions, `PUBLISHED`+`PUBLIC` resources |
-| `routes/academy_participant.py` | `/academy/me` | `get_current_user` | register, own registrations (upcoming / past / cancelled), own registration detail, cancel own registration, own attendance, event resources by access, session join details |
-| `routes/academy_admin.py` | `/academy/admin` | `get_current_admin` | events, sessions, registrations (list / inspect / register a user / cancel / promote), attendance (record-or-correct, list, read), resources (create / edit / publish / archive / restore / list), reports (§4.3) |
+| `routes/academy_public.py` | `/academy` | none | published / cancelled / completed events by slug, their sessions, `PUBLISHED`+`PUBLIC` resources; participation-policy discovery (`GET /academy/participation-policy`, 503 while no version is published; OQ-4, Academy spec §9.9.4) |
+| `routes/academy_participant.py` | `/academy/me` | `get_current_user` | register (requires `participation_policy_version`, the exact published version; responses carry the registration's `acknowledgement`; §9.9.4), own registrations (upcoming / past / cancelled), own registration detail, cancel own registration, own attendance, event resources by access, session join details |
+| `routes/academy_admin.py` | `/academy/admin` | `get_current_admin` | events, sessions, registrations (list / inspect / register a user, refused with 409 `academy_participant_acknowledgement_required` since OQ-4 Slice C / cancel / promote), attendance (record-or-correct, list, read), resources (create / edit / publish / archive / restore / list), reports (§4.3) |
 
 - **Domain access:** `app/core/academy_access.py` answers Academy-only
   questions over `AcademyParticipant` (public visibility, ownership,

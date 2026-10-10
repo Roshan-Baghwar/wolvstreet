@@ -1450,9 +1450,14 @@ The public Access page offers sign-in to existing identities and says event
 registration is not yet open (`frontend/src/content/access.js`).
 
 The Academy event-registration destination is not implemented. Its
-event-specific acknowledgement (Academy OQ-4) has a product direction, but
-its wording and review are pending, and the registration API does not yet
-record it.
+event-specific acknowledgement (Academy OQ-4) is implemented in the backend
+(Academy spec §9.9, Slices A–C): `GET /academy/participation-policy`
+discovers the published version (503 while none is), and registration
+requires the exact version and records the acknowledgement with the
+registration in one transaction. No version is published: the participant
+wording is an unreviewed development draft (§9.9.9), so registration stays
+closed. The destination waits for the frontend slice and for the wording's
+review and publication.
 
 ### 13.2 Conflict register
 
@@ -1573,6 +1578,7 @@ one, the later entry says so.
 | 14 | 2026-10-08 | Implementation-state update (no decision added or changed): the local SMTP catcher provider for development and test (Issue #90 task B, delivery protocol Q12) recorded in the §13.1 summary, the verification-delivery row and the closing paragraph; C-20 unchanged (no vendor adapter); D-01 to D-53 unchanged |
 | 15 | 2026-10-09 | Browser/backend contract settlement (Issue #94; no decision added or changed): §6.2 records the verification link as the frontend route `/auth/verify`, reserves `/auth/reset` and the `/auth/*` frontend namespace; §10 and §12.2 record the D-18 intent representation guidance (one typed, deliberate, short-lived intent per browser); §13.1 gains the browser-contract row and the Maturity line, summary and closing status follow; C-23 (link path) added and resolved; D-01 to D-53 unchanged |
 | 16 | 2026-10-09 | Implementation-state reconciliation (Issue #98; documentation only, no decision added or changed). The Maturity line, the §10 representation note, the §13.1 browser-contract row and the §13.1 summary now record the implemented frontend lifecycle (Issue #98 slices A, C, B and D0). The D-18 event-registration destination and end-to-end resumption are recorded as not implemented. Academy OQ-4 is recorded as direction only. |
+| 17 | 2026-10-10 | Implementation-state reconciliation (Issue #106; documentation only, no decision added or changed). The §13.1 summary and the closing status now record the Academy OQ-4 backend as implemented (Academy spec §9.9, Slices A–C) with no policy version published. The D-18 destination waits for the frontend slice and the wording's review and publication. D-01 to D-53 unchanged. |
 
 ### 14.2 Changing this document
 
@@ -1610,10 +1616,11 @@ slices A, C, B and D0).
 
 What remains:
 - **The D-18 Academy event-registration destination**, and with it
-  end-to-end return-intent resumption. It is not authorized yet. It waits for
-  Academy OQ-4: the direction is set, but the acknowledgement wording, its
-  review and a backend contract that durably records the acknowledgement are
-  all pending.
+  end-to-end return-intent resumption. It is not authorized yet. The Academy
+  OQ-4 backend that discovers the policy version and durably records the
+  acknowledgement is implemented (Academy spec §9.9, Slices A–C). The
+  destination waits for its own frontend slice and for the participant
+  wording's review and publication; no policy version is published.
 - **A vendor adapter.** Its selection is deliberately deferred.
 
 §13.1 describes the current implementation.

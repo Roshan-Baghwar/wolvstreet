@@ -192,7 +192,7 @@ After the clean-slate reset the application mounts only the foundation:
 |---|---|---|
 | Admin | `/academy/admin/…` (Phase 3 Task 05) | `get_current_admin` |
 | Identity | `GET /auth/me`, `POST /auth/change-password` (`current_session`); `/academy/me/…` (Phase 3 Task 05, `get_current_user`) | session cookie |
-| Public | `/`, `/health`, `/ready`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/registration-terms` (Issue #94), `POST /auth/register`, `POST /auth/verify-email`, `POST /auth/resend-verification`; `GET /academy/events…` (Phase 3 Task 05) | none (state-changing requests still need the application origin, D-44) |
+| Public | `/`, `/health`, `/ready`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/registration-terms` (Issue #94), `POST /auth/register`, `POST /auth/verify-email`, `POST /auth/resend-verification`; `GET /academy/events…` (Phase 3 Task 05), `GET /academy/participation-policy` (OQ-4, Academy spec §9.9.4) | none (state-changing requests still need the application origin, D-44) |
 
 Structural tests replace the Task 04 counts (Clean-Slate D11):
 
