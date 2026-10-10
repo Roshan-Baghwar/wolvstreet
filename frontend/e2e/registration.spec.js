@@ -18,24 +18,6 @@ let sequence = 0
 const newAddress = tag => `e2e.new.${tag}.${Date.now()}.${(sequence += 1)}@example.com`
 const stored = page => page.evaluate(key => localStorage.getItem(key), KEY)
 
-// WOLVS_E2E_REQUEST_LOG=1 (a diagnostic run only, Issue #98 /auth/me stall;
-// off by default): the browser's side of every /api request and every
-// navigation, with a UTC timestamp, to correlate with the Vite proxy and the
-// backend logs. Method and path only.
-if (process.env.WOLVS_E2E_REQUEST_LOG === '1') {
-  test.beforeEach(({ page }) => {
-    const log = (event, req) => {
-      const url = new URL(req.url())
-      if (url.pathname.startsWith('/api/')) console.error(`[e2e-browser] ${new Date().toISOString()} ${event} ${req.method()} ${url.pathname}`)
-    }
-    page.on('request', req => log('request', req))
-    page.on('response', res => log(`response ${res.status()}`, res.request()))
-    page.on('requestfinished', req => log('finished', req))
-    page.on('requestfailed', req => log(`failed ${req.failure()?.errorText}`, req))
-    page.on('framenavigated', frame => { if (frame === page.mainFrame()) console.error(`[e2e-browser] ${new Date().toISOString()} navigated ${new URL(frame.url()).pathname}`) })
-  })
-}
-
 // The verification link the worker sent to `address`, as a path.
 async function verificationLink(request, address) {
   let link = null

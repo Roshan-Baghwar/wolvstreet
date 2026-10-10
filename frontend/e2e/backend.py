@@ -20,8 +20,6 @@ the suite.
 """
 import atexit
 import email
-import faulthandler
-import itertools
 import json
 import os
 import shutil
@@ -29,8 +27,6 @@ import socketserver
 import sys
 import tempfile
 import threading
-import time
-from datetime import datetime, timezone
 from email import policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -152,98 +148,4 @@ import uvicorn  # noqa: E402
 
 from app.main import app  # noqa: E402
 
-# --- Diagnostics (the suite's own harness; nothing here changes the API) -----------------
-# For the intermittent /auth/me stall seen once in CI (Issue #98). The root
-# cause is unconfirmed; these leave evidence if it recurs, they do not fix it.
-#
-# A request slower than SLOW_SECONDS is logged when it finishes, and one still
-# in flight after STALL_SECONDS dumps every thread's stack once. Healthy runs
-# print nothing. Output goes to stderr, which Playwright pipes (it discards a
-# web server's stdout).
-#
-# What is logged: the method and the path (`scope["path"]`, which never
-# includes the query string). Never a body, header, cookie, session token or
-# verification token (those are in bodies, cookies or the URL fragment, which
-# a browser never sends). faulthandler prints file, line and function names
-# only, never variable values. Writing a diagnostic can never replace a
-# request's own outcome, and a failing watchdog is reported, never fatal.
-#
-# WOLVS_E2E_REQUEST_LOG=1 (a diagnostic run only; off by default) also logs
-# every request's start and finish with a UTC timestamp, the same fields and
-# the status, to correlate one request across the browser, the Vite proxy
-# (WOLVS_E2E_PROXY_DEBUG) and here.
-SLOW_SECONDS = 2.0
-STALL_SECONDS = 8.0
-REQUEST_LOG = os.environ.get("WOLVS_E2E_REQUEST_LOG") == "1"
-request_ids = itertools.count(1)  # unique per request; id(scope) can be reused
-in_flight: dict[int, tuple[str, str, float]] = {}
-in_flight_lock = threading.Lock()
-
-
-def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-
-
-def diagnose(message: str, *, stacks: bool = False) -> None:
-    try:
-        print(f"[e2e-diag] {message}", file=sys.stderr, flush=True)
-        if stacks:
-            faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
-    except Exception:  # noqa: BLE001 (a diagnostic must never raise into the app)
-        pass
-
-
-class RequestTimer:
-    def __init__(self, inner):
-        self.inner = inner
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
-            return await self.inner(scope, receive, send)
-        key, started = next(request_ids), time.monotonic()
-        with in_flight_lock:
-            in_flight[key] = (scope["method"], scope["path"], started)
-        status = None
-
-        async def send_status(message):
-            nonlocal status
-            if message["type"] == "http.response.start":
-                status = message["status"]
-            await send(message)
-
-        if REQUEST_LOG:
-            diagnose(f"{utc_now()} backend start #{key} {scope['method']} {scope['path']}")
-        try:
-            await self.inner(scope, receive, send_status if REQUEST_LOG else send)
-        finally:
-            with in_flight_lock:
-                in_flight.pop(key, None)
-            elapsed = time.monotonic() - started
-            if REQUEST_LOG:
-                diagnose(f"{utc_now()} backend finish #{key} {scope['method']} {scope['path']} "
-                         f"{status} {elapsed * 1000:.0f}ms")
-            if elapsed > SLOW_SECONDS:
-                diagnose(f"slow request {scope['method']} {scope['path']} {elapsed:.1f}s")
-
-
-def stall_watchdog():
-    reported = set()
-    while True:
-        time.sleep(1)
-        try:
-            now = time.monotonic()
-            with in_flight_lock:
-                total = len(in_flight)
-                stalled = [(key, method, path, now - started) for key, (method, path, started) in in_flight.items()
-                           if now - started > STALL_SECONDS and key not in reported]
-                reported.intersection_update(in_flight)  # forget finished requests
-            for key, method, path, age in stalled:
-                reported.add(key)
-                diagnose(f"request in flight {age:.1f}s: {method} {path}; {total} in flight; "
-                         f"{threading.active_count()} threads; stacks follow", stacks=True)
-        except Exception as exc:  # noqa: BLE001 (keep watching; never take the harness down)
-            diagnose(f"watchdog error {type(exc).__name__}")
-
-
-threading.Thread(target=stall_watchdog, daemon=True).start()
-uvicorn.run(RequestTimer(app), host="127.0.0.1", port=8000, log_level="warning")
+uvicorn.run(app, host="127.0.0.1", port=8000, log_level="warning")

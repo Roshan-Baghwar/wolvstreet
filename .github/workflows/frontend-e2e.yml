@@ -65,15 +65,8 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
-      # TEMPORARY, never to merge (Issue #98 /auth/me stall fix validation
-      # on the fix branch, then reverted): only the failing test, 9 repeats per fresh run (2 real
-      # POST /register each, under the 20-per-IP registration throttle), with
-      # the browser, Vite proxy and backend request traces on.
-      - name: Run the stall diagnostic (registration refusals x9)
-        env:
-          WOLVS_E2E_PROXY_DEBUG: "1"
-          WOLVS_E2E_REQUEST_LOG: "1"
-        run: npx playwright test e2e/registration.spec.js -g "registration refusals" --repeat-each 9
+      - name: Run the browser suite
+        run: npm run e2e
 
       - name: Upload the report and traces
         if: failure()
