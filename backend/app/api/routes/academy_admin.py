@@ -235,9 +235,11 @@ def register_user(
     admin: UserAccount = Depends(get_current_admin),
     session: Session = Depends(get_session),
 ) -> AdminRegistration:
-    """Register an existing user on their behalf (source ADMIN, §9.5.4). The
-    same window, capacity, waitlist and idempotency rules apply: 201 when a
-    row is created, 200 when an existing one is returned or re-activated."""
+    """Register an existing user on their behalf (source ADMIN, §9.5.4).
+    Refused since OQ-4 Slice C: an administrator cannot give the participant's
+    acknowledgement (§9.9.6), so the service raises 409
+    academy_participant_acknowledgement_required. The 201/200 handling below
+    is kept for the route's shape."""
     with academy_transaction(session):
         registration = academy_registrations.register(
             session, event_id, user_id=payload.user_id, source=AcademyRegistrationSource.ADMIN,

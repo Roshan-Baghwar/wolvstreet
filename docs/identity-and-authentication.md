@@ -17,7 +17,7 @@ maps current vs target. Product intent lives in
 |---|---|---|
 | **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle; **slice 2**: the security-email worker (send-time tokens, lease and attempt fence, retries, deadline) and the provider abstraction, without a vendor adapter; **slice 3**: verification-email resend and the D-48 bounded overlap; **slice 4**: D-17 pending cleanup; **browser contract surface** (Issue #94): consent-version discovery, the `/auth/verify` link, stable error codes, validation errors that do not echo input | *Browser error contract*, *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification*, *Security-email delivery*, *Resend and token overlap*, *Pending cleanup* |
 | **IMPLEMENTED (frontend)** | The browser lifecycle on the application host (Issue #98): sign-in, `/auth/me` session restoration, sign-out, the D-18 return-intent module, intent-gated registration with consent discovery, check-email and resend, verification at `/auth/verify` | *Frontend lifecycle* |
-| **ARCHITECTURE / TARGET** | What remains of the target: the production transactional email vendor adapter (D-22; vendor selection deferred); the D-18 Academy event-registration destination, and with it end-to-end return-intent resumption (blocked on Academy OQ-4) | *Remaining target lifecycle* |
+| **ARCHITECTURE / TARGET** | What remains of the target: the production transactional email vendor adapter (D-22; vendor selection deferred); the D-18 Academy event-registration destination, and with it end-to-end return-intent resumption (the Academy OQ-4 backend is implemented; waits for the frontend slice and the acknowledgement wording's review and publication) | *Remaining target lifecycle* |
 | **DEFERRED / OPEN** | Password recovery (separate, later), MFA, passkeys, social login, email change and others | *Deferred and separate* |
 | **LEGACY / RETIRED** | JWT, bearer tokens, `/auth/token`, CORS, bcrypt, `ACTIVE`/`DISABLED`, the `MEMBER` role, ACTIVE-unverified self-registration | Mentioned only where they explain a migration |
 
@@ -592,9 +592,12 @@ not here (§5.2, §6.1, §6.2, §6.8–§6.10). What the code still lacks:
 - **The D-18 Academy event-registration destination** (architecture §10):
   the page an `academy.event.register` intent resumes to, with explicit
   confirmation, and end-to-end resumption. It also needs the event-specific,
-  versioned acknowledgement whose product direction is set (Academy OQ-4,
-  Issue #98). Its wording and review are pending, and the registration API
-  does not yet accept or record it.
+  versioned acknowledgement (Academy OQ-4). Its backend is implemented
+  (Academy spec §9.9, Slices A–C; Issue #106): `GET
+  /academy/participation-policy` discovers the published version, and
+  registration requires the exact version and records the acknowledgement in
+  the same transaction. No version is published yet: the wording is an
+  unreviewed development draft (§9.9.9), so registration stays closed.
 - **A transactional email vendor adapter (D-22):** an implementation of
   `SecurityEmailProvider` for the selected vendor, mapping its responses to
   the four outcomes. Until it exists no verification email is sent outside
