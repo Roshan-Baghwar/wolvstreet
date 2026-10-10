@@ -12,7 +12,13 @@ import uuid
 from fastapi import APIRouter, Body, Depends, Response, status
 from sqlmodel import Session
 
-from app.api.academy_support import academy_errors, academy_transaction, public_event, public_event_summary
+from app.api.academy_support import (
+    academy_errors,
+    academy_transaction,
+    public_event,
+    public_event_summary,
+    registration_acknowledgement,
+)
 from app.core import academy_access
 from app.core.deps import get_current_user, get_session
 from app.core.time import utc_now_naive
@@ -39,13 +45,17 @@ from app.services import academy_attendance, academy_registrations
 
 router = APIRouter(prefix="/academy/me", tags=["academy"])
 
-_REGISTRATION_FIELDS = tuple(f for f in MyRegistration.model_fields if f != "event")
+_REGISTRATION_FIELDS = tuple(f for f in MyRegistration.model_fields if f not in ("event", "acknowledgement"))
+
+
+def _registration_values(db: Session, registration: AcademyRegistration) -> dict:
+    return {**{f: getattr(registration, f) for f in _REGISTRATION_FIELDS},
+            "acknowledgement": registration_acknowledgement(db, registration)}
 
 
 def _my_registration(db: Session, registration: AcademyRegistration) -> MyRegistration:
     event = db.get(AcademyEvent, registration.event_id)
-    return MyRegistration(**{f: getattr(registration, f) for f in _REGISTRATION_FIELDS},
-                          event=public_event_summary(db, event))
+    return MyRegistration(**_registration_values(db, registration), event=public_event_summary(db, event))
 
 
 def _my_attendance(db: Session, record: AcademySessionAttendance) -> MyAttendance:
@@ -73,14 +83,22 @@ def register(
     user: UserAccount = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> MyRegistration:
-    """Register for an event (§9.4–§9.6). 201 when a registration row is
-    created; 200 when an active one is returned unchanged or a cancelled one
-    is re-activated. A full event without a waitlist is 409
-    ``academy_event_full``."""
+    """Register for an event, acknowledging the published participation
+    policy (§9.4–§9.6, §9.9.4). 201 when a registration row is created; 200
+    when an active one is returned unchanged (no new acknowledgement) or a
+    cancelled one is re-activated (a fresh acknowledgement). 503
+    ``academy_registration_unavailable`` while no policy version is
+    published; 409 ``academy_event_not_registrable`` for an uncovered or
+    non-online event; 409 ``academy_policy_version_mismatch`` when the
+    acknowledged version is not the published one; 409 ``academy_event_full``
+    for a full event without a waitlist."""
     with academy_errors():
+        academy_registrations.require_published_policy_version()
         event = academy_access.get_public_event(session, payload.event_id)
     with academy_transaction(session):
-        registration = academy_registrations.register(session, event.id, user_id=user.id)
+        registration = academy_registrations.register(
+            session, event.id, user_id=user.id, participation_policy_version=payload.participation_policy_version,
+        )
         created = registration in session.new
     if not created:
         response.status_code = status.HTTP_200_OK
@@ -123,7 +141,7 @@ def read_my_registration(
         registration = academy_access.get_owned_registration(session, user, registration_id)
     event = session.get(AcademyEvent, registration.event_id)
     return MyRegistrationDetail(
-        **{f: getattr(registration, f) for f in _REGISTRATION_FIELDS},
+        **_registration_values(session, registration),
         event=public_event(session, event),
         attendance=[_my_attendance(session, a)
                     for a in academy_attendance.list_registrations_attendance(session, [registration.id])],

@@ -298,6 +298,37 @@ class AcademyRegistration(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utc_now_naive, sa_column_kwargs={"onupdate": utc_now_naive})
 
 
+class AcademyRegistrationAcknowledgement(SQLModel, table=True):
+    """One participant's own acknowledgement of one published participation-
+    policy version, recorded against a registration when that registration
+    was created or re-activated (OQ-4, Academy spec §9.9.1, §9.9.7).
+
+    Append-only by application convention: the services add rows and never
+    update or delete them. That is not database-level tamper-proofing. A
+    registration's current acknowledgement is its latest row. No IP address
+    or user agent is recorded; the actor is the registration's participant."""
+
+    __tablename__ = "academy_registration_acknowledgement"
+    __table_args__ = (
+        # No ON DELETE: registrations are never hard-deleted (BR-26), and evidence never goes with one.
+        ForeignKeyConstraint(["registration_id"], ["academy_registration.id"],
+                             name="fk_academy_registration_acknowledgement_registration_id"),
+        CheckConstraint("trim(policy_version) <> ''",
+                        name="ck_academy_registration_acknowledgement_policy_version_not_blank"),
+        Index("ix_academy_registration_acknowledgement_registration_id_acknowledged_at",
+              "registration_id", "acknowledged_at"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    registration_id: uuid.UUID
+    policy: AcademyParticipationPolicy
+    policy_version: str = Field(max_length=64)
+    acknowledged_at: datetime = Field(default_factory=utc_now_naive)
+
+    # Orders the insert after a registration staged in the same flush.
+    registration: AcademyRegistration = Relationship()
+
+
 class AcademySessionAttendance(SQLModel, table=True):
     """Whether a registrant attended one session. No row means "not recorded",
     not "absent". ``event_id`` exists so the composite keys guarantee that the

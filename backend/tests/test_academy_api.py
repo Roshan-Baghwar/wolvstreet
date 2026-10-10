@@ -40,11 +40,13 @@ from app.models import (
 from app.schemas import academy as schemas
 from tests.auth_helpers import app_client, cookie, session_for
 from tests.identity_helpers import user_account
+from app.core.config import get_settings
 
 BACKEND = Path(__file__).resolve().parents[1]
 API = "/api/v1/academy"
 SECRET_JOIN_URL = "https://meet.example.com/secret-room"
 SECRET_INSTRUCTIONS = "Passcode 918273"
+POLICY = get_settings().ACADEMY_PARTICIPATION_POLICY_VERSION  # tests/conftest.py
 PRIVATE_FIELDS = {"join_url", "join_instructions", "notes", "created_by_id", "updated_by_id", "recorded_by_id",
                   "cancelled_by_id", "participant_id", "user_id", "capacity", "waitlist_enabled"}
 
@@ -119,6 +121,7 @@ def seed_event(*, status=AcademyEventStatus.PUBLISHED, starts_in=timedelta(days=
         slug=f"event-{uuid.uuid4().hex[:8]}", title="Understanding Market Structure", summary="Open session",
         event_type=AcademyEventType.OPEN_SESSION, delivery_mode=AcademyDeliveryMode.ONLINE, timezone="Asia/Kolkata",
         status=status, created_by_id=creator, updated_by_id=creator,
+        participation_policy=AcademyParticipationPolicy.ACADEMY_PARTICIPATION,  # §9.9.2: registrable
     )
     if status != AcademyEventStatus.DRAFT:
         values["published_at"] = now - timedelta(days=1)
@@ -182,8 +185,12 @@ def set_event(event_id: uuid.UUID, **fields) -> None:
         session.commit()
 
 
+def registration_body(event_id, version=POLICY) -> dict:
+    return {"event_id": str(event_id), "participation_policy_version": version}
+
+
 def register(client, headers, event_id) -> dict:
-    response = client.post(f"{API}/me/registrations", json={"event_id": str(event_id)}, headers=headers)
+    response = client.post(f"{API}/me/registrations", json=registration_body(event_id), headers=headers)
     assert response.status_code in (200, 201), response.text
     return response.json()
 
@@ -350,7 +357,7 @@ def test_first_registration_creates_the_participant(client, asha):
     assert participant_count() == 0
     assert client.get(f"{API}/me/registrations", headers=asha).json() == {"upcoming": [], "past": [], "cancelled": []}
 
-    response = client.post(f"{API}/me/registrations", json={"event_id": str(event_id)}, headers=asha)
+    response = client.post(f"{API}/me/registrations", json=registration_body(event_id), headers=asha)
     assert response.status_code == 201
     body = response.json()
     assert body["status"] == "confirmed" and body["source"] == "self_service"
@@ -361,7 +368,7 @@ def test_first_registration_creates_the_participant(client, asha):
 def test_duplicate_registration_is_idempotent(client, asha):
     event_id, _ = seed_event()
     first = register(client, asha, event_id)
-    again = client.post(f"{API}/me/registrations", json={"event_id": str(event_id)}, headers=asha)
+    again = client.post(f"{API}/me/registrations", json=registration_body(event_id), headers=asha)
     assert again.status_code == 200
     assert again.json()["id"] == first["id"] and again.json()["status"] == "confirmed"
     with Session(engine) as session:
@@ -376,7 +383,7 @@ def test_cancelled_registration_reactivates_the_same_row(client, asha):
     assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
     assert cancelled.json()["cancelled_by"] == "participant"
 
-    again = client.post(f"{API}/me/registrations", json={"event_id": str(event_id)}, headers=asha)
+    again = client.post(f"{API}/me/registrations", json=registration_body(event_id), headers=asha)
     assert again.status_code == 200
     assert again.json()["id"] == first["id"] and again.json()["status"] == "confirmed"
 
@@ -390,7 +397,7 @@ def test_cancelling_without_a_body_is_allowed(client, asha):
 def test_full_event_without_waitlist_is_409_event_full_and_stages_nothing(client, asha, ravi):
     event_id, _ = seed_event(capacity=1)
     register(client, asha, event_id)
-    response = client.post(f"{API}/me/registrations", json={"event_id": str(event_id)}, headers=ravi)
+    response = client.post(f"{API}/me/registrations", json=registration_body(event_id), headers=ravi)
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "academy_event_full"
     assert participant_count() == 1  # the refused request left no participant behind (rolled back)
@@ -399,7 +406,7 @@ def test_full_event_without_waitlist_is_409_event_full_and_stages_nothing(client
 def test_full_event_with_waitlist_waitlists(client, asha, ravi):
     event_id, _ = seed_event(capacity=1, waitlist_enabled=True)
     register(client, asha, event_id)
-    response = client.post(f"{API}/me/registrations", json={"event_id": str(event_id)}, headers=ravi)
+    response = client.post(f"{API}/me/registrations", json=registration_body(event_id), headers=ravi)
     assert response.status_code == 201 and response.json()["status"] == "waitlisted"
 
 
@@ -414,16 +421,22 @@ def test_registration_refused_for_invalid_event_state_or_window(client, asha, se
     if setup.get("registration_opens_at") == "future":
         setup = dict(registration_opens_at=utc_now_naive() + timedelta(days=1))
     event_id, _ = seed_event(**setup)
-    response = client.post(f"{API}/me/registrations", json={"event_id": str(event_id)}, headers=asha)
+    response = client.post(f"{API}/me/registrations", json=registration_body(event_id), headers=asha)
     assert response.status_code == expected_status
     assert response.json()["detail"]["code"] == code
     assert participant_count() == 0
 
 
 def test_registration_request_shape_is_validated(client, asha):
-    for payload in ({}, {"event_id": "not-a-uuid"}, {"event_id": str(uuid.uuid4()), "status": "confirmed"}):
-        assert client.post(f"{API}/me/registrations", json=payload, headers=asha).status_code == 422
-    assert client.post(f"{API}/me/registrations", json={"event_id": str(uuid.uuid4())},
+    event_id = str(uuid.uuid4())
+    for payload in ({}, {"event_id": "not-a-uuid", "participation_policy_version": POLICY},
+                    {"event_id": event_id},  # the acknowledged version is required (§9.9.4)
+                    {"event_id": event_id, "participation_policy_version": ""},
+                    {"event_id": event_id, "participation_policy_version": "   "},
+                    {"event_id": event_id, "participation_policy_version": "x" * 65},
+                    {"event_id": event_id, "participation_policy_version": POLICY, "status": "confirmed"}):
+        assert client.post(f"{API}/me/registrations", json=payload, headers=asha).status_code == 422, payload
+    assert client.post(f"{API}/me/registrations", json=registration_body(event_id),
                        headers=asha).status_code == 404
 
 
@@ -698,28 +711,20 @@ def test_admin_session_lifecycle(client, admin, asha):
 
 # --- Admin: registrations -------------------------------------------------------------------------
 
-def test_admin_registers_an_existing_user(client, admin):
+def test_admin_cannot_register_a_user_on_their_behalf(client, admin):
+    """§9.9.6: only the participant can acknowledge the participation policy,
+    so admin-assisted registration is refused by the service and writes
+    nothing, whoever the user is."""
     event_id, _ = seed_event()
-    user_id = make_user("walkin@example.com")
-    response = client.post(f"{API}/admin/events/{event_id}/registrations", json={"user_id": str(user_id)},
-                           headers=admin)
-    assert response.status_code == 201
-    body = response.json()
-    assert body["source"] == "admin" and body["status"] == "confirmed"
-    assert body["user_id"] == str(user_id) and body["user_email"] == "walkin@example.com"
-    again = client.post(f"{API}/admin/events/{event_id}/registrations", json={"user_id": str(user_id)},
-                        headers=admin)
-    assert again.status_code == 200 and again.json()["id"] == body["id"]
-    assert participant_count() == 1
-
-    unknown = client.post(f"{API}/admin/events/{event_id}/registrations", json={"user_id": str(uuid.uuid4())},
-                          headers=admin)
-    assert unknown.status_code == 404 and unknown.json()["detail"]["code"] == "academy_user_not_found"
-    disabled = make_user("disabled@example.com", status=AccountStatus.DEACTIVATED)
-    refused = client.post(f"{API}/admin/events/{event_id}/registrations", json={"user_id": str(disabled)},
-                          headers=admin)
-    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "academy_inactive_user"
-    assert participant_count() == 1
+    for user_id in (make_user("walkin@example.com"), uuid.uuid4(),
+                    make_user("disabled@example.com", status=AccountStatus.DEACTIVATED)):
+        response = client.post(f"{API}/admin/events/{event_id}/registrations", json={"user_id": str(user_id)},
+                               headers=admin)
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "academy_participant_acknowledgement_required"
+    assert participant_count() == 0
+    with Session(engine) as session:
+        assert session.exec(select(AcademyRegistration)).all() == []
 
 
 def test_admin_lists_inspects_and_cancels_registrations(client, admin, asha, ravi):
@@ -815,10 +820,9 @@ def test_attendance_refused_for_waitlisted_or_other_event_registrations(client, 
 
 def test_admin_event_reports_derive_from_registrations_and_attendance(client, admin, asha, ravi):
     event_id, session_id = seed_event(capacity=2, waitlist_enabled=True)
-    walkin = make_user("walkin@example.com")
+    walkin = auth(make_user("walkin@example.com"))
     first, second = register(client, asha, event_id), register(client, ravi, event_id)
-    waitlisted = client.post(f"{API}/admin/events/{event_id}/registrations", json={"user_id": str(walkin)},
-                             headers=admin).json()
+    waitlisted = register(client, walkin, event_id)
     assert waitlisted["status"] == "waitlisted"
     start_session_now(session_id)
     client.put(f"{API}/admin/sessions/{session_id}/attendance/{first['id']}", json={"status": "attended"},
@@ -1059,8 +1063,8 @@ def test_publication_does_not_require_coverage(client, admin):
 
 
 def test_public_event_responses_show_the_coverage_or_null(client):
-    covered, _ = seed_event(participation_policy=AcademyParticipationPolicy.ACADEMY_PARTICIPATION)
-    uncovered, _ = seed_event()
+    covered, _ = seed_event()  # seeded events are covered by default
+    uncovered, _ = seed_event(participation_policy=None)
     listed = {item["id"]: item for item in client.get(f"{API}/events").json()}
     assert listed[str(covered)]["participation_policy"] == COVERED
     assert listed[str(uncovered)]["participation_policy"] is None
@@ -1068,13 +1072,75 @@ def test_public_event_responses_show_the_coverage_or_null(client):
     assert detail["participation_policy"] == COVERED and not keys_in(detail) & PRIVATE_FIELDS
 
 
-def test_interim_gap_registration_ignores_coverage_until_the_enforcement_slice(client, asha):
-    """Pins the known, temporary gap (Issue #106): Slice B is metadata only.
-    An uncovered event still reports registration_open and still accepts a
-    registration through the API. The registration-enforcement slice must
-    invert this test, enforcing coverage and the published policy version in
-    both the endpoint and registration_open."""
-    event_id, _ = seed_event()
+def test_the_interim_gap_is_closed_coverage_is_enforced(client, asha):
+    """Inverts the Slice B interim-gap test (Issue #106): an uncovered event
+    is neither shown as open nor accepts a registration through the API."""
+    event_id, _ = seed_event(participation_policy=None)
     public = client.get(f"{API}/events/{slug_of(event_id)}").json()
-    assert public["participation_policy"] is None and public["registration_open"] is True
-    assert register(client, asha, event_id)["status"] == "confirmed"
+    assert public["participation_policy"] is None and public["registration_open"] is False
+    response = client.post(f"{API}/me/registrations", json=registration_body(event_id), headers=asha)
+    assert response.status_code == 409 and response.json()["detail"]["code"] == "academy_event_not_registrable"
+    assert participant_count() == 0
+
+
+# --- Registration enforcement and acknowledgement evidence (OQ-4 Slice C, §9.9.4–§9.9.6) -----------
+
+def test_registration_returns_the_acknowledgement_to_the_participant_and_admin(client, admin, asha):
+    event_id, _ = seed_event()
+    mine = register(client, asha, event_id)
+    assert mine["acknowledgement"]["policy_version"] == POLICY and mine["acknowledgement"]["acknowledged_at"]
+    assert set(mine["acknowledgement"]) == {"policy_version", "acknowledged_at"}
+    detail = client.get(f"{API}/me/registrations/{mine['id']}", headers=asha).json()
+    assert detail["acknowledgement"] == mine["acknowledgement"]
+    listed = client.get(f"{API}/me/registrations", headers=asha).json()["upcoming"]
+    assert [item["acknowledgement"] for item in listed] == [mine["acknowledgement"]]
+    as_admin = client.get(f"{API}/admin/registrations/{mine['id']}", headers=admin).json()
+    assert as_admin["acknowledgement"] == mine["acknowledgement"]
+
+
+def test_nothing_published_is_503_and_not_open(client, asha, monkeypatch):
+    event_id, _ = seed_event()
+    monkeypatch.setattr(get_settings(), "ACADEMY_PARTICIPATION_POLICY_VERSION", "")
+    assert client.get(f"{API}/events/{slug_of(event_id)}").json()["registration_open"] is False
+    for target in (event_id, uuid.uuid4()):  # unavailable is answered before the event is looked up
+        response = client.post(f"{API}/me/registrations", json=registration_body(target, "anything"), headers=asha)
+        assert response.status_code == 503
+        assert response.json() == {"detail": {"code": "academy_registration_unavailable",
+                                              "message": "Academy registration is not available yet."}}
+    assert participant_count() == 0
+
+
+def test_a_version_mismatch_is_a_request_time_409_not_the_public_flag(client, asha):
+    event_id, _ = seed_event()
+    assert client.get(f"{API}/events/{slug_of(event_id)}").json()["registration_open"] is True
+    response = client.post(f"{API}/me/registrations", json=registration_body(event_id, "policy-test-0"),
+                           headers=asha)
+    assert response.status_code == 409 and response.json()["detail"]["code"] == "academy_policy_version_mismatch"
+    assert participant_count() == 0
+
+
+@pytest.mark.parametrize("mode", [AcademyDeliveryMode.PHYSICAL, AcademyDeliveryMode.HYBRID])
+def test_a_non_online_event_is_not_registrable(client, asha, mode):
+    event_id, _ = seed_event(participation_policy=None, delivery_mode=mode)
+    assert client.get(f"{API}/events/{slug_of(event_id)}").json()["registration_open"] is False
+    response = client.post(f"{API}/me/registrations", json=registration_body(event_id), headers=asha)
+    assert response.status_code == 409 and response.json()["detail"]["code"] == "academy_event_not_registrable"
+
+
+def test_a_duplicate_after_a_version_change_through_the_api(client, asha, monkeypatch):
+    event_id, _ = seed_event()
+    original = register(client, asha, event_id)
+    monkeypatch.setattr(get_settings(), "ACADEMY_PARTICIPATION_POLICY_VERSION", "policy-test-2")
+    stale = client.post(f"{API}/me/registrations", json=registration_body(event_id), headers=asha)
+    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "academy_policy_version_mismatch"
+    current = client.post(f"{API}/me/registrations", json=registration_body(event_id, "policy-test-2"), headers=asha)
+    assert current.status_code == 200 and current.json()["id"] == original["id"]
+    assert current.json()["acknowledgement"] == original["acknowledgement"]  # no re-acknowledgement in V1
+
+
+def test_no_response_carries_another_participants_evidence(client, admin, asha, ravi):
+    event_id, _ = seed_event()
+    mine, theirs = register(client, asha, event_id), register(client, ravi, event_id)
+    assert client.get(f"{API}/me/registrations/{theirs['id']}", headers=asha).status_code == 404
+    listed = client.get(f"{API}/me/registrations", headers=asha).json()
+    assert [item["id"] for group in listed.values() for item in group] == [mine["id"]]

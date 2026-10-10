@@ -11,6 +11,15 @@ Registering again while CONFIRMED or WAITLISTED returns the existing row
 unchanged (§9.6). Cancelling frees a place but promotes nobody: waitlist
 promotion is an explicit admin action in V1 (BR-24).
 
+Registration requires the OQ-4 participation policy (§9.9): a published
+policy version, an event covered by it (``participation_policy``) and ONLINE,
+and the participant's own acknowledgement of exactly the published version.
+A created or re-activated registration stages one append-only
+``AcademyRegistrationAcknowledgement`` in the same transaction; a duplicate
+adds none. ``is_registration_open`` applies the same event-level rule, so
+the public flag and ``register`` cannot drift. Administrators cannot
+acknowledge for a participant, so ``register`` refuses source ADMIN.
+
 Capacity is a shared resource, so every operation that decides or changes a
 registration's status first locks the event row (``SELECT … FOR UPDATE``,
 §9.5) and only then reads the registrations. Concurrent decisions for the same
@@ -27,13 +36,17 @@ from datetime import datetime
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from app.core.config import get_settings
 from app.core.time import utc_now_naive
 from app.models import (
+    AcademyDeliveryMode,
     AcademyEvent,
     AcademyEventSession,
     AcademyEventStatus,
     AcademyParticipant,
+    AcademyParticipationPolicy,
     AcademyRegistration,
+    AcademyRegistrationAcknowledgement,
     AcademyRegistrationActor,
     AcademyRegistrationSource,
     AcademyRegistrationStatus,
@@ -60,7 +73,22 @@ class InvalidRegistrationTransition(AcademyServiceError):
 
 
 class EventNotRegistrable(AcademyServiceError):
-    """The event is DRAFT, CANCELLED or COMPLETED (BR-13, BR-20)."""
+    """The event is DRAFT, CANCELLED or COMPLETED (BR-13, BR-20), or not
+    covered by the participation policy, or not ONLINE (§9.9.2)."""
+
+
+class RegistrationUnavailable(AcademyServiceError):
+    """No participation-policy version is published (§9.9.3), so no
+    registration can be accepted."""
+
+
+class PolicyVersionMismatch(AcademyServiceError):
+    """The acknowledged version is not exactly the published one (§9.9.4)."""
+
+
+class ParticipantAcknowledgementRequired(AcademyServiceError):
+    """Only the participant can acknowledge the participation policy, so an
+    administrator cannot register someone on their behalf (§9.9.6)."""
 
 
 class RegistrationNotOpen(AcademyServiceError):
@@ -172,13 +200,39 @@ def capacity_state(db: Session, event: AcademyEvent) -> str:
 
 
 def is_registration_open(db: Session, event: AcademyEvent) -> bool:
-    """Whether the event is PUBLISHED and inside its registration window now
-    (BR-13, BR-20), by the same rule ``register`` applies."""
+    """Whether a registration for the event could be accepted now, by the same
+    event-level rule ``register`` applies: a policy version is published, the
+    event is PUBLISHED, covered and ONLINE, and inside its registration window
+    (BR-13, BR-20, §9.9.2). Whether a request acknowledges the right version
+    is decided per request, so it is not part of this flag."""
     try:
         _require_open_registration(db, event, utc_now_naive())
-    except (EventNotRegistrable, RegistrationNotOpen, RegistrationClosed):
+    except (RegistrationUnavailable, EventNotRegistrable, RegistrationNotOpen, RegistrationClosed):
         return False
     return True
+
+
+def published_policy_version() -> str:
+    """The published participation-policy version, exactly as configured;
+    empty while none is published (§9.9.3)."""
+    return get_settings().ACADEMY_PARTICIPATION_POLICY_VERSION
+
+
+def require_published_policy_version() -> str:
+    version = published_policy_version()
+    if not version:
+        raise RegistrationUnavailable("Academy registration is not available yet.")
+    return version
+
+
+def latest_acknowledgement(db: Session, registration_id: uuid.UUID) -> AcademyRegistrationAcknowledgement | None:
+    """The registration's current acknowledgement: its latest evidence row."""
+    return db.exec(
+        select(AcademyRegistrationAcknowledgement)
+        .where(AcademyRegistrationAcknowledgement.registration_id == registration_id)
+        .order_by(AcademyRegistrationAcknowledgement.acknowledged_at.desc(),
+                  AcademyRegistrationAcknowledgement.id.desc())
+    ).first()
 
 
 # --- Rules ----------------------------------------------------------------------------------------
@@ -190,18 +244,35 @@ def _first_session_start(db: Session, event: AcademyEvent) -> datetime | None:
     )).one()
 
 
-def _require_open_registration(db: Session, event: AcademyEvent, now: datetime) -> None:
-    """PUBLISHED and inside the window (BR-13, BR-20). An unset opening is the
-    publication instant; an unset closing is the start of the event's first
-    non-cancelled session, and without one registration is closed."""
+def _require_registrable_event(event: AcademyEvent) -> None:
+    """PUBLISHED (BR-13), covered by the participation policy and ONLINE
+    (§9.9.2: the V1 shared policy covers online-only events)."""
     if event.status != AcademyEventStatus.PUBLISHED:
         raise EventNotRegistrable(f"Registration is not possible for an event that is {event.status.value}.")
+    if (event.participation_policy != AcademyParticipationPolicy.ACADEMY_PARTICIPATION
+            or event.delivery_mode != AcademyDeliveryMode.ONLINE):
+        raise EventNotRegistrable("This event is not open for registration.")
+
+
+def _require_registration_window(db: Session, event: AcademyEvent, now: datetime) -> None:
+    """Inside the window (BR-20). An unset opening is the publication instant;
+    an unset closing is the start of the event's first non-cancelled session,
+    and without one registration is closed."""
     opens_at = event.registration_opens_at or event.published_at
     closes_at = event.registration_closes_at or _first_session_start(db, event)
     if opens_at is not None and now < opens_at:
         raise RegistrationNotOpen("Registration for this event has not opened yet.")
     if closes_at is None or now >= closes_at:
         raise RegistrationClosed("Registration for this event has closed.")
+
+
+def _require_open_registration(db: Session, event: AcademyEvent, now: datetime) -> None:
+    """The event-level registration rule shared by ``register`` and
+    ``is_registration_open``: a published policy version, a registrable event
+    and an open window."""
+    require_published_policy_version()
+    _require_registrable_event(event)
+    _require_registration_window(db, event, now)
 
 
 def _allocate(db: Session, event: AcademyEvent) -> AcademyRegistrationStatus:
@@ -240,19 +311,37 @@ def register(
     event_id: uuid.UUID,
     *,
     user_id: uuid.UUID,
+    participation_policy_version: str | None = None,
     source: AcademyRegistrationSource = AcademyRegistrationSource.SELF_SERVICE,
 ) -> AcademyRegistration:
-    """Register ``user_id`` for the event (§9.4–§9.6).
+    """Register ``user_id`` for the event, acknowledging
+    ``participation_policy_version`` (§9.4–§9.6, §9.9.4–§9.9.6).
 
-    Returns the existing row unchanged when already CONFIRMED or WAITLISTED;
-    re-activates a CANCELLED row by current capacity; otherwise creates one.
-    The participant record is created only once a registration is certain to
-    be staged, so a refused request leaves nothing behind (BR-4). ``source``
-    records who created a new row (SELF_SERVICE or ADMIN); both follow the
-    same rules (§9.5.4)."""
+    The whole request is validated first, in this order: source ADMIN is
+    refused (only the participant can acknowledge); a policy version must be
+    published; the event must exist and be registrable (PUBLISHED, covered,
+    ONLINE); the acknowledged version must equal the published one exactly;
+    the window must be open. A duplicate is validated like any request.
+
+    Then: returns the existing row unchanged, with no new acknowledgement,
+    when already CONFIRMED or WAITLISTED; re-activates a CANCELLED row by
+    current capacity; otherwise creates one. A created or re-activated row
+    stages one acknowledgement of the published version in the same
+    transaction; earlier acknowledgements are kept. The participant record is
+    created only once a registration is certain to be staged, so a refused
+    request leaves nothing behind (BR-4)."""
+    if source != AcademyRegistrationSource.SELF_SERVICE:
+        raise ParticipantAcknowledgementRequired(
+            "Only the participant can acknowledge the participation policy, so an administrator cannot "
+            "register them."
+        )
+    published = require_published_policy_version()
     event = _lock_event(db, event_id)
     now = utc_now_naive()
-    _require_open_registration(db, event, now)
+    _require_registrable_event(event)
+    if participation_policy_version != published:
+        raise PolicyVersionMismatch("The participation policy has changed. Please review it again.")
+    _require_registration_window(db, event, now)
     get_active_user(db, user_id)
 
     participant = find_participant(db, user_id)
@@ -270,6 +359,10 @@ def register(
         )
     _set_status(registration, status, now)
     db.add(registration)
+    db.add(AcademyRegistrationAcknowledgement(
+        registration=registration, registration_id=registration.id, policy=event.participation_policy,
+        policy_version=published, acknowledged_at=now,
+    ))
     return registration
 
 

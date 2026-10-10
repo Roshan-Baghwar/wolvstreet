@@ -40,9 +40,11 @@ def client():
 
 # --- Discovery ----------------------------------------------------------------------------
 
-def test_unpublished_by_default_and_discovery_fails_closed(client):
+def test_unpublished_by_default_and_discovery_fails_closed(client, monkeypatch):
+    monkeypatch.delenv("ACADEMY_PARTICIPATION_POLICY_VERSION")  # tests/conftest.py publishes one
     assert Settings(_env_file=None, DATABASE_URL="sqlite://",
                     LOGIN_THROTTLE_SECRET="test-only-secret").ACADEMY_PARTICIPATION_POLICY_VERSION == ""
+    monkeypatch.setattr(get_settings(), "ACADEMY_PARTICIPATION_POLICY_VERSION", "")
     response = client.get(POLICY_URL)
     assert response.status_code == 503
     assert response.json() == UNAVAILABLE

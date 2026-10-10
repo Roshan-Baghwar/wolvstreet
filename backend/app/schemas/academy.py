@@ -60,6 +60,14 @@ Text200 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200
 LongText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=20000)]
 Timezone = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+def _not_blank(value: str) -> str:
+    if not value.strip():
+        raise ValueError("must not be blank")
+    return value
+
+
+# Compared exactly with the published version (§9.9.4), so never stripped.
+PolicyVersion = Annotated[str, StringConstraints(min_length=1, max_length=64), AfterValidator(_not_blank)]
 HttpUrl = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2048),
                     AfterValidator(_http_url)]
 CapacityState = Literal["unlimited", "available", "waitlist", "full"]
@@ -162,6 +170,8 @@ class SessionUpdate(_Patch):
 
 class RegistrationCreate(_Request):
     event_id: UUID
+    # The participation-policy version the participant acknowledged (§9.9.4).
+    participation_policy_version: PolicyVersion
 
 
 class AdminRegistrationCreate(_Request):
@@ -274,6 +284,14 @@ class ResourceView(_Response):
 
 # --- Responses: participant -----------------------------------------------------------------------
 
+class RegistrationAcknowledgement(_Response):
+    """A registration's current acknowledgement: the policy version the
+    participant acknowledged, and when (§9.9.4)."""
+
+    policy_version: str
+    acknowledged_at: datetime
+
+
 class MyRegistration(_Response):
     id: UUID
     event_id: UUID
@@ -284,6 +302,7 @@ class MyRegistration(_Response):
     waitlisted_at: datetime | None
     cancelled_at: datetime | None
     cancelled_by: AcademyRegistrationActor | None
+    acknowledgement: RegistrationAcknowledgement | None
     event: PublicEventSummary
 
 
@@ -389,6 +408,7 @@ class AdminRegistration(_Response):
     cancelled_by: AcademyRegistrationActor | None
     cancelled_by_id: UUID | None
     cancellation_reason: str | None
+    acknowledgement: RegistrationAcknowledgement | None
     created_at: datetime
     updated_at: datetime
 

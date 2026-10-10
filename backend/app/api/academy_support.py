@@ -22,7 +22,13 @@ from app.models import (
     AcademySessionStatus,
     UserAccount,
 )
-from app.schemas.academy import AdminRegistration, PublicEvent, PublicEventSummary, PublicSession
+from app.schemas.academy import (
+    AdminRegistration,
+    PublicEvent,
+    PublicEventSummary,
+    PublicSession,
+    RegistrationAcknowledgement,
+)
 from app.services import academy_attendance as attendance
 from app.services import academy_events as events
 from app.services import academy_participants as participants
@@ -31,6 +37,7 @@ from app.services import academy_resources as resources
 from app.services.academy_events import AcademyServiceError
 
 _404, _409, _422 = status.HTTP_404_NOT_FOUND, status.HTTP_409_CONFLICT, status.HTTP_422_UNPROCESSABLE_CONTENT
+_503 = status.HTTP_503_SERVICE_UNAVAILABLE
 
 # (service error, HTTP status, stable code, fixed message or None to use the service's own)
 _ERRORS: tuple[tuple[type[AcademyServiceError], int, str, str | None], ...] = (
@@ -45,6 +52,10 @@ _ERRORS: tuple[tuple[type[AcademyServiceError], int, str, str | None], ...] = (
     (registrations.EventNotRegistrable, _409, "academy_event_not_registrable", None),
     (registrations.RegistrationNotOpen, _409, "academy_registration_not_open", None),
     (registrations.RegistrationClosed, _409, "academy_registration_closed", None),
+    (registrations.PolicyVersionMismatch, _409, "academy_policy_version_mismatch", None),
+    (registrations.ParticipantAcknowledgementRequired, _409, "academy_participant_acknowledgement_required", None),
+    (registrations.RegistrationUnavailable, _503, "academy_registration_unavailable",
+     "Academy registration is not available yet."),
     (registrations.InvalidRegistrationTransition, _409, "academy_invalid_registration_transition", None),
     (participants.InactiveUser, _409, "academy_inactive_user", None),
     (participants.ParticipantSuspended, _409, "academy_participant_suspended", None),
@@ -153,5 +164,12 @@ def admin_registration(db: Session, registration: AcademyRegistration) -> AdminR
         user_email=user.email,
         user_full_name=user.full_name,
         participant_status=participant.status,
+        acknowledgement=registration_acknowledgement(db, registration),
     )
+
+
+def registration_acknowledgement(db: Session, registration: AcademyRegistration) -> RegistrationAcknowledgement | None:
+    """The registration's current acknowledgement (§9.9.4), or None."""
+    latest = registrations.latest_acknowledgement(db, registration.id)
+    return RegistrationAcknowledgement.model_validate(latest) if latest else None
 
