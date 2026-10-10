@@ -50,13 +50,13 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["registration_id"], ["academy_registration.id"],
                                 name="fk_academy_registration_acknowledgement_registration_id"),
         sa.CheckConstraint("trim(policy_version) <> ''",
-                           name="ck_academy_registration_acknowledgement_policy_version_not_blank"),
+                           name="ck_academy_registration_ack_policy_version_not_blank"),
     )
-    op.create_index("ix_academy_registration_acknowledgement_registration_id_acknowledged_at",
+    op.create_index("ix_academy_registration_ack_registration_id_acknowledged_at",
                     "academy_registration_acknowledgement", ["registration_id", "acknowledged_at"])
 
 
 def downgrade() -> None:
-    op.drop_index("ix_academy_registration_acknowledgement_registration_id_acknowledged_at",
+    op.drop_index("ix_academy_registration_ack_registration_id_acknowledged_at",
                   table_name="academy_registration_acknowledgement")
     op.drop_table("academy_registration_acknowledgement")

@@ -1272,10 +1272,10 @@ def test_acknowledgement_schema_is_intact(migrated_url):
                    if table == ACKNOWLEDGEMENT_TABLE}
     fk = definitions["fk_academy_registration_acknowledgement_registration_id"]
     assert "REFERENCES academy_registration(id)" in fk and "ON DELETE" not in fk
-    assert "btrim" in definitions["ck_academy_registration_acknowledgement_policy_version_not_blank"]
+    assert "btrim" in definitions["ck_academy_registration_ack_policy_version_not_blank"]
     indexes = {name: definition for table, name, definition in schema["indexes"] if table == ACKNOWLEDGEMENT_TABLE}
     assert "(registration_id, acknowledged_at)" in \
-        indexes["ix_academy_registration_acknowledgement_registration_id_acknowledged_at"]
+        indexes["ix_academy_registration_ack_registration_id_acknowledged_at"]
     assert not [row for row in schema["triggers"] if row[0] == ACKNOWLEDGEMENT_TABLE]
 
 

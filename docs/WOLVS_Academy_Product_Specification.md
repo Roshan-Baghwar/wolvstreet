@@ -795,8 +795,8 @@ non-blank. Checks run in this order:
 |---|---|---|
 | 1 | Body valid | `422` (the existing request-validation shape) |
 | 2 | A policy version is published | `503 academy_registration_unavailable` |
-| 3 | Event exists and is publicly visible | `404 academy_event_not_found` (existing) |
-| 4 | `participation_policy` is set on the event | `409 academy_event_not_registrable` (existing code) |
+| 3 | Event exists and is publicly visible | `404 academy_event_not_found` (existing). A `DRAFT` event is hidden by the public access boundary, so it's answered here as not found |
+| 4 | The visible event is registrable: not `CANCELLED`/`COMPLETED`, `participation_policy` set, `ONLINE` | `409 academy_event_not_registrable` (existing code) |
 | 5 | Submitted version equals the published version | `409 academy_policy_version_mismatch`. The client re-fetches the policy, shows that version's wording and asks again. No silent retry |
 | 6 | Existing rules: window, active user, participant suspension, capacity/waitlist | Existing codes, unchanged |
 

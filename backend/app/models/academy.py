@@ -314,8 +314,8 @@ class AcademyRegistrationAcknowledgement(SQLModel, table=True):
         ForeignKeyConstraint(["registration_id"], ["academy_registration.id"],
                              name="fk_academy_registration_acknowledgement_registration_id"),
         CheckConstraint("trim(policy_version) <> ''",
-                        name="ck_academy_registration_acknowledgement_policy_version_not_blank"),
-        Index("ix_academy_registration_acknowledgement_registration_id_acknowledged_at",
+                        name="ck_academy_registration_ack_policy_version_not_blank"),
+        Index("ix_academy_registration_ack_registration_id_acknowledged_at",
               "registration_id", "acknowledged_at"),
     )
 
