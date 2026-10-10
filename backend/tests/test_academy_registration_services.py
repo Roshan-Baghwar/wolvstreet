@@ -2,16 +2,13 @@
 
 Each test drives a service, commits as a caller would, and checks the persisted
 rows. SQLite cannot lock rows, so the event-row lock is verified by the SQL the
-service issues; the PostgreSQL tests at the end (opt-in, WOLVS_TEST_POSTGRES_URL)
-prove that competing registrations are serialised and cannot overbook.
+service issues; test_postgres_academy_registration.py proves against real
+PostgreSQL that competing registrations are serialised and cannot overbook.
 """
-import os
-import threading
 import uuid
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import create_engine as sa_create_engine
 from sqlalchemy import event as sa_event
 from sqlalchemy.dialects import postgresql
 from sqlmodel import Session, SQLModel, create_engine, select
@@ -797,88 +794,3 @@ def test_evidence_has_no_update_or_delete_path_in_the_application():
             offending.append(path.name)
     assert offending == []
 
-
-# --- PostgreSQL concurrency (opt-in) ---------------------------------------------------------------
-
-POSTGRES_URL = os.getenv("WOLVS_TEST_POSTGRES_URL", "")
-postgres_only = pytest.mark.skipif(
-    not POSTGRES_URL, reason="Set WOLVS_TEST_POSTGRES_URL to run PostgreSQL concurrency tests.")
-
-
-@pytest.fixture()
-def pg_engine():
-    from tests.test_postgres_migrations import temporary_database
-
-    with temporary_database() as url:
-        engine = sa_create_engine(url, pool_size=12)
-        SQLModel.metadata.create_all(engine)
-        try:
-            yield engine
-        finally:
-            engine.dispose()
-
-
-def pg_setup(engine, *, capacity: int, users: int, waitlist: bool = False):
-    with Session(engine) as db:
-        creator = make_user(db, full_name="Creator")
-        event = open_event(db, creator, capacity=capacity, waitlist_enabled=waitlist)
-        user_ids = [make_user(db).id for _ in range(users)]
-        return event.id, user_ids
-
-
-@postgres_only
-def test_postgres_a_competing_registration_waits_for_the_event_lock(pg_engine):
-    event_id, (first, second) = pg_setup(pg_engine, capacity=1, users=2, waitlist=True)
-    outcome = {}
-
-    with Session(pg_engine) as holder:
-        registrations.register(holder, event_id, user_id=first, participation_policy_version=POLICY)
-        holder.flush()  # first holds the event lock with its registration uncommitted
-
-        def compete():
-            with Session(pg_engine) as db:
-                outcome["status"] = registrations.register(db, event_id, user_id=second, participation_policy_version=POLICY).status
-                db.commit()
-
-        competitor = threading.Thread(target=compete)
-        competitor.start()
-        competitor.join(timeout=1.0)
-        assert competitor.is_alive(), "the competing registration must block on the event row lock"
-        holder.commit()
-    competitor.join(timeout=10)
-
-    assert outcome["status"] == WAITLISTED  # it saw the committed confirmation, not the stale count
-    with Session(pg_engine) as db:
-        assert registrations.confirmed_count(db, event_id) == 1
-
-
-@postgres_only
-def test_postgres_simultaneous_registrations_never_overbook(pg_engine):
-    capacity, contenders = 3, 10
-    event_id, user_ids = pg_setup(pg_engine, capacity=capacity, users=contenders)
-    start = threading.Barrier(contenders)
-    results: list[str] = []
-    lock = threading.Lock()
-
-    def attempt(user_id):
-        with Session(pg_engine) as db:
-            start.wait()
-            try:
-                status = registrations.register(db, event_id, user_id=user_id, participation_policy_version=POLICY).status.value
-                db.commit()
-            except EventFull:
-                status = "full"
-            with lock:
-                results.append(status)
-
-    threads = [threading.Thread(target=attempt, args=(user_id,)) for user_id in user_ids]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(timeout=30)
-
-    assert sorted(results) == ["confirmed"] * capacity + ["full"] * (contenders - capacity)
-    with Session(pg_engine) as db:
-        assert registrations.confirmed_count(db, event_id) == capacity
-        assert len(db.exec(select(AcademyRegistration).where(AcademyRegistration.event_id == event_id)).all()) \
-            == capacity
