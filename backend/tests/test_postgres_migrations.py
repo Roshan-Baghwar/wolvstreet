@@ -1237,8 +1237,10 @@ def test_event_policy_coverage_upgrade_leaves_existing_events_uncovered():
 
 
 def test_downgrade_of_event_policy_coverage_removes_only_its_column_constraint_and_enum():
+    """Scoped to its own revision: built at EVENT_POLICY_COVERAGE, not head, so
+    later revisions' objects are not part of the comparison."""
     with temporary_database() as url:
-        upgrade_head(url)
+        assert alembic(url, "upgrade", EVENT_POLICY_COVERAGE).returncode == 0
         built = catalog(url)
         result = alembic(url, "downgrade", SECURITY_EMAIL_DUE_INDEX)
         assert result.returncode == 0, result.stderr[-4000:]
@@ -1250,7 +1252,7 @@ def test_downgrade_of_event_policy_coverage_removes_only_its_column_constraint_a
             key: [row for row in value if "participation_policy" not in repr(row) and "participationpolicy" not in repr(row)]
             for key, value in built.items() if key != "version"}
         assert schema["version"] == SECURITY_EMAIL_DUE_INDEX
-        upgrade_head(url)
+        assert alembic(url, "upgrade", EVENT_POLICY_COVERAGE).returncode == 0
         assert catalog(url) == built
 
 
@@ -1272,7 +1274,8 @@ def test_acknowledgement_schema_is_intact(migrated_url):
                    if table == ACKNOWLEDGEMENT_TABLE}
     fk = definitions["fk_academy_registration_acknowledgement_registration_id"]
     assert "REFERENCES academy_registration(id)" in fk and "ON DELETE" not in fk
-    assert "btrim" in definitions["ck_academy_registration_ack_policy_version_not_blank"]
+    # PostgreSQL renders trim() as btrim(...) or TRIM(BOTH FROM ...), depending on the version.
+    assert "TRIM" in definitions["ck_academy_registration_ack_policy_version_not_blank"].upper()
     indexes = {name: definition for table, name, definition in schema["indexes"] if table == ACKNOWLEDGEMENT_TABLE}
     assert "(registration_id, acknowledged_at)" in \
         indexes["ix_academy_registration_ack_registration_id_acknowledged_at"]
