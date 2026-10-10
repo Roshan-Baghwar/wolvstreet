@@ -1,11 +1,12 @@
 import { Link, useParams } from 'react-router-dom'
 import { ButtonLink, TextLink } from '../components/actions/Actions'
-import { instantLabel, paragraphs, registrationState, timezoneLabel } from '../components/academy/eventDetail'
+import { instantLabel, needsPolicy, paragraphs, registrationState, timezoneLabel } from '../components/academy/eventDetail'
 import { deliveryLabel, eventTypeLabel, eventWhen } from '../components/home/eventFormat'
 import { parseInstant } from '../api/academy'
 import { EVENT_PAGE as COPY } from '../content/academy'
 import { ACCESS } from '../content/site'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { policyAvailability, useParticipationPolicy } from '../hooks/useParticipationPolicy'
 import { usePublicEvent } from '../hooks/usePublicEvent'
 import './AcademyEvent.css'
 
@@ -19,12 +20,16 @@ export default function AcademyEvent() {
   return <EventView key={slug} slug={slug} />
 }
 
+// Policy discovery is asked at most once, and only when its answer can change
+// what is shown: a covered event that is not open yet and has a future
+// opening date (Academy spec §9.9; Issue #106 F1).
 export function EventView({ slug }) {
   const { status, event, retry } = usePublicEvent(slug)
-  return <EventPage status={status} event={event} retry={retry} />
+  const policy = useParticipationPolicy({ enabled: status === 'ready' && needsPolicy(event) })
+  return <EventPage status={status} event={event} retry={retry} policy={policyAvailability(policy.status)} />
 }
 
-export function EventPage({ status, event, retry, now }) {
+export function EventPage({ status, event, retry, now, policy }) {
   useDocumentTitle(status === 'ready' ? event.title : status === 'not-found' ? COPY.notFoundTitle : 'Academy event')
   if (status !== 'ready') {
     return (
@@ -46,7 +51,7 @@ export function EventPage({ status, event, retry, now }) {
   }
 
   const when = eventWhen(event)
-  const state = registrationState(event, { now })
+  const state = registrationState(event, { now, policy })
   const kind = [eventTypeLabel(event.event_type), deliveryLabel(event.delivery_mode)].filter(Boolean).join(' · ')
   const about = paragraphs(event.description)
   const sessions = Array.isArray(event.sessions) ? event.sessions : []

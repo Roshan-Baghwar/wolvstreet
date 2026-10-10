@@ -28,7 +28,8 @@ export default function AcademyOpenDoor() {
   )
 }
 
-export function EventListing({ status, events = [], retry }) {
+// `now` exists for tests, like EventPage's.
+export function EventListing({ status, events = [], retry, now }) {
   return (
     <div className="ws-events" aria-live="polite" aria-busy={status === 'loading'}>
       {status === 'loading' && <p className="ws-events-message ws-info">{COPY.loading}</p>}
@@ -46,7 +47,7 @@ export function EventListing({ status, events = [], retry }) {
       )}
       {status === 'ready' && events.length > 0 && (
         <ol className="ws-events-list" aria-labelledby="academy-events-title">
-          {events.map(event => <EventRow key={event.id} event={event} heading="h4" />)}
+          {events.map(event => <EventRow key={event.id} event={event} heading="h4" now={now} />)}
         </ol>
       )}
     </div>

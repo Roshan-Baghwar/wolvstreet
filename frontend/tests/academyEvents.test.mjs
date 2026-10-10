@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { getPublicEvent, listPublicEvents, parseInstant, upcomingEvents } from '../src/api/academy.js'
-import { instantLabel, paragraphs, registrationState, timezoneLabel } from '../src/components/academy/eventDetail.js'
-import { availabilityLabel, deliveryLabel, eventTypeLabel, eventWhen } from '../src/components/home/eventFormat.js'
+import { getParticipationPolicy, getPublicEvent, listPublicEvents, parseInstant, upcomingEvents } from '../src/api/academy.js'
+import { instantLabel, needsPolicy, paragraphs, registrationState, timezoneLabel } from '../src/components/academy/eventDetail.js'
+import { availabilityLabel, deliveryLabel, eventTypeLabel, eventWhen, registrationAvailability } from '../src/components/home/eventFormat.js'
 
 // Shaped like the backend's PublicEventSummary (app/schemas/academy.py).
 const event = (overrides = {}) => ({
@@ -10,7 +10,7 @@ const event = (overrides = {}) => ({
   event_type: 'open_session', status: 'published', delivery_mode: 'online', timezone: 'Asia/Kolkata',
   starts_at: '2026-10-10T13:00:00', ends_at: '2026-10-10T14:30:00',
   registration_opens_at: null, registration_closes_at: null, registration_open: true, capacity_state: 'available',
-  published_at: '2026-09-01T00:00:00', cancelled_at: null, cancellation_reason: null, completed_at: null,
+  participation_policy: 'academy_participation', published_at: '2026-09-01T00:00:00', cancelled_at: null, cancellation_reason: null, completed_at: null,
   ...overrides,
 })
 
@@ -67,8 +67,67 @@ test('registration state is plain words, never a countdown or seat count', () =>
   assert.equal(availabilityLabel(event({ capacity_state: 'unlimited' }), { now }), 'Places available')
   assert.equal(availabilityLabel(event({ capacity_state: 'waitlist' }), { now }), 'Full — waitlist open')
   assert.equal(availabilityLabel(event({ capacity_state: 'full' }), { now }), 'Full')
-  assert.equal(availabilityLabel(event({ registration_open: false }), { now }), 'Registration closed')
-  assert.equal(availabilityLabel(event({ registration_open: false, registration_opens_at: '2026-10-05T04:00:00' }), { now }), 'Registration opens 5 Oct')
+  assert.equal(availabilityLabel(event({ registration_open: false, registration_closes_at: '2026-09-30T00:00:00' }), { now }), 'Registration closed')
+  assert.equal(availabilityLabel(event({ registration_open: false }), { now }), 'Registration not yet open')
+  assert.equal(availabilityLabel(event({ registration_open: false, participation_policy: null }), { now }), 'Registration not available')
+  const early = event({ registration_open: false, registration_opens_at: '2026-10-05T04:00:00' })
+  assert.equal(availabilityLabel(early, { now }), 'Registration not yet open', 'the listing does not ask for the policy, so names no date')
+  assert.equal(availabilityLabel(early, { now, policy: 'published' }), 'Registration opens 5 Oct')
+})
+
+// Issue #106 F1 (Slice D-a): since OQ-4 Slice C, registration_open is false
+// for unnamed reasons, so "closed" needs the window to have ended and a date
+// needs a covered event and a published policy.
+test('availability says closed only after the window, and a date only when it can open then', () => {
+  const now = new Date('2026-10-01T00:00:00Z')
+  const kind = (overrides, policy) => registrationAvailability(event(overrides), { now, policy }).kind
+  const closedWindow = { registration_open: false, registration_closes_at: '2026-09-30T00:00:00' }
+  const future = { registration_open: false, registration_opens_at: '2026-10-05T04:00:00' }
+  // F1-1, F1-2, F1-3: unchanged.
+  assert.equal(kind({ status: 'cancelled', registration_open: false }), 'cancelled')
+  assert.equal(kind({ status: 'completed', registration_open: false }), 'past')
+  assert.equal(kind({ starts_at: '2026-09-20T10:00:00', ends_at: '2026-09-20T11:00:00' }), 'past')
+  assert.deepEqual(['available', 'unlimited', 'waitlist', 'full'].map(capacity_state => kind({ capacity_state })), ['open', 'open', 'waitlist', 'full'])
+  // F1-4: closed only once the window has ended (registration_closes_at, else the first session's start).
+  assert.equal(kind(closedWindow), 'closed')
+  assert.equal(kind({ ...closedWindow, participation_policy: null }), 'closed', 'an ended window is closed, covered or not')
+  assert.equal(kind({ registration_open: false, starts_at: '2026-09-30T12:00:00', ends_at: '2026-10-02T12:00:00' }), 'closed', 'the default window ends when the first session starts')
+  assert.equal(kind({ registration_open: false }, 'unpublished'), 'pending', 'the production default (no published version) is never "closed" before the window ends')
+  // F1-5: uncovered is "not available", never promised a date, whatever the policy.
+  for (const policy of ['published', 'unpublished', 'unknown']) {
+    assert.equal(kind({ ...future, participation_policy: null }, policy), 'unavailable', policy)
+    assert.equal(kind({ registration_open: false, participation_policy: undefined }, policy), 'unavailable', policy)
+  }
+  // F1-6: a date only for a covered event with a published policy.
+  assert.equal(kind(future, 'published'), 'upcoming')
+  // F1-7: otherwise neutral, with no date.
+  assert.equal(kind(future, 'unpublished'), 'pending')
+  assert.equal(kind(future, 'unknown'), 'pending')
+  assert.equal(kind(future), 'pending')
+  assert.equal(kind({ registration_open: false, starts_at: null, ends_at: null }), 'pending', 'an unscheduled event is not called closed')
+  assert.equal(kind({ registration_open: false, registration_opens_at: '2026-09-01T00:00:00' }, 'published'), 'pending', 'a past opening date is never shown')
+})
+
+test('the event page asks for the policy only when the answer can change what it shows', () => {
+  const now = new Date('2026-10-01T00:00:00Z')
+  const future = { registration_open: false, registration_opens_at: '2026-10-05T04:00:00' }
+  assert.equal(needsPolicy(event(future), now), true)
+  assert.equal(needsPolicy(event(), now), false, 'already open')
+  assert.equal(needsPolicy(event({ ...future, participation_policy: null }), now), false, 'uncovered: never a date')
+  assert.equal(needsPolicy(event({ registration_open: false }), now), false, 'no opening date')
+  assert.equal(needsPolicy(event({ registration_open: false, registration_opens_at: '2026-09-01T00:00:00' }), now), false, 'opening date passed')
+  assert.equal(needsPolicy(event({ ...future, status: 'cancelled' }), now), false)
+  assert.equal(needsPolicy(null, now), false)
+})
+
+test('policy discovery is one uncached request to the public endpoint', async () => {
+  let seen
+  globalThis.fetch = async (url, init) => { seen = { url, init }; return Response.json({ policy: 'academy_participation', version: 'v1' }) }
+  assert.deepEqual(await getParticipationPolicy(), { policy: 'academy_participation', version: 'v1' })
+  assert.equal(seen.url, '/api/v1/academy/participation-policy')
+  assert.equal(seen.init.cache, 'no-store')
+  globalThis.fetch = async () => Response.json({ detail: { code: 'academy_registration_unavailable', message: 'Academy registration is not available yet.' } }, { status: 503 })
+  await assert.rejects(getParticipationPolicy(), { name: 'ApiError', status: 503, code: 'academy_registration_unavailable' })
 })
 
 test('event types and delivery use the Academy vocabulary', () => {
@@ -104,9 +163,16 @@ test('registration state comes only from status, registration_open and capacity_
   assert.equal(state({ capacity_state: 'unlimited' }).action, 'Register')
   assert.deepEqual([state({ capacity_state: 'waitlist' }).label, state({ capacity_state: 'waitlist' }).action], ['Full — waitlist open', 'Join waitlist'])
   assert.deepEqual([state({ capacity_state: 'full' }).label, state({ capacity_state: 'full' }).action], ['Full', undefined])
-  const early = state({ registration_open: false, registration_opens_at: '2026-10-05T04:00:00' })
+  const future = { registration_open: false, registration_opens_at: '2026-10-05T04:00:00' }
+  const early = registrationState(event(future), { now, policy: 'published' })
   assert.deepEqual([early.kind, early.note, early.action], ['upcoming', 'Registration opens Mon 5 Oct 2026, 09:30 GMT+5:30.', undefined])
-  assert.deepEqual([state({ registration_open: false }).kind, state({ registration_open: false }).action], ['closed', undefined])
+  assert.deepEqual(state(future), { kind: 'pending', label: 'Registration not yet open', note: 'Registration for this event has not opened.' })
+  assert.deepEqual(state({ ...future, participation_policy: null }), { kind: 'unavailable', label: 'Registration not available', note: 'Registration is not open for this event.' })
+  const closed = state({ registration_open: false, registration_closes_at: '2026-09-30T00:00:00' })
+  assert.deepEqual(closed, { kind: 'closed', label: 'Registration closed', note: 'This event is no longer taking registrations.' })
+  for (const overrides of [{ registration_open: false }, { ...future, participation_policy: null }]) {
+    assert.doesNotMatch(JSON.stringify(state(overrides)), /no longer|opens/, 'never "closed" before the window ends, never a date it cannot keep')
+  }
   assert.deepEqual(state({ status: 'cancelled', cancellation_reason: 'Speaker unavailable.' }), { kind: 'cancelled', label: 'Cancelled', note: 'Speaker unavailable.' })
   assert.equal(state({ status: 'cancelled' }).note, 'This event has been cancelled.')
   assert.equal(state({ status: 'completed' }).kind, 'past')

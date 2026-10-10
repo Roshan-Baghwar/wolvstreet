@@ -130,7 +130,7 @@ test('environment facts state only what the architecture establishes', () => {
 
 test('the Academy listing settles into events, a calm empty state, or an error with a retry', async () => {
   const { EventListing } = await server.ssrLoadModule('/src/components/home/AcademyOpenDoor.jsx')
-  const listing = props => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(EventListing, props)))
+  const listing = props => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(EventListing, { now: new Date('2026-10-01T00:00:00Z'), ...props })))
   const event = {
     id: 'e1', slug: 'risk-fundamentals', title: 'Risk Management Fundamentals', summary: 'Position sizing and drawdown.', event_type: 'open_session', delivery_mode: 'online',
     timezone: 'Asia/Kolkata', starts_at: '2026-10-10T13:00:00', ends_at: '2026-10-10T14:30:00', registration_open: true, capacity_state: 'waitlist',

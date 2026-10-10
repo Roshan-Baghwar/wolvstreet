@@ -6,7 +6,8 @@ import './EventList.css'
 
 // The Academy calendar: the homepage's programme listing, with each row a
 // link to its event. Loading, empty and error are stated, never faked.
-export default function EventList({ status, events = [], retry, labelledBy }) {
+// `now` exists for tests, like EventPage's.
+export default function EventList({ status, events = [], retry, labelledBy, now }) {
   return (
     <div className="ws-events" aria-live="polite" aria-busy={status === 'loading'}>
       {status === 'loading' && <p className="ws-events-message ws-info">{COPY.loading}</p>}
@@ -19,7 +20,7 @@ export default function EventList({ status, events = [], retry, labelledBy }) {
       {status === 'ready' && events.length === 0 && <p className="ws-events-message">{COPY.empty}</p>}
       {status === 'ready' && events.length > 0 && (
         <ol className="ws-events-list" aria-labelledby={labelledBy}>
-          {events.map(event => <EventRow key={event.id} event={event} />)}
+          {events.map(event => <EventRow key={event.id} event={event} now={now} />)}
         </ol>
       )}
     </div>
@@ -28,7 +29,7 @@ export default function EventList({ status, events = [], retry, labelledBy }) {
 
 // Shared with the homepage listing, where the row sits under an h3 and so
 // takes an h4.
-export function EventRow({ event, heading: Heading = 'h3' }) {
+export function EventRow({ event, heading: Heading = 'h3', now }) {
   const when = eventWhen(event)
   const kind = [eventTypeLabel(event.event_type), deliveryLabel(event.delivery_mode)].filter(Boolean).join(' · ')
   return (
@@ -45,7 +46,7 @@ export function EventRow({ event, heading: Heading = 'h3' }) {
       <dl className="ws-event-when">
         <div><dt className="ws-visually-hidden">Date</dt><dd><time dateTime={when.iso}>{when.date}</time></dd></div>
         <div><dt className="ws-visually-hidden">Time</dt><dd>{when.time}</dd></div>
-        <div><dt className="ws-visually-hidden">Registration</dt><dd className="ws-info">{availabilityLabel(event)}</dd></div>
+        <div><dt className="ws-visually-hidden">Registration</dt><dd className="ws-info">{availabilityLabel(event, { now })}</dd></div>
       </dl>
     </li>
   )
