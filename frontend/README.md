@@ -146,6 +146,8 @@ $env:WOLVS_E2E_REQUEST_LOG = '1'; $env:WOLVS_E2E_PROXY_DEBUG = '1'; npm run e2e
 
 On bash it is `WOLVS_E2E_REQUEST_LOG=1 WOLVS_E2E_PROXY_DEBUG=1 npm run e2e`.
 
-These traces localized the intermittent `/auth/me` stall in Issue #98. The stalled request started while the test's `page.unroute()` was switching Playwright interception off, and it never reached the proxy. **Change a page's routes before reloading it, never while its first requests are in flight.**
+These traces localized the intermittent `/auth/me` stall in Issue #98 to a **race window**. In every captured failure (4 of 45 bounded executions), the stalled request started while the test's `page.unroute()` was switching Playwright request interception off. It never reached the Vite proxy or the backend.
+
+That timing is observed. The **internal mechanism** in Playwright or Chromium that leaves the request unanswered is **not proven**. Changing the routes before the reload closed the window (45/45 under the same bound; PR #105). **Change a page's routes before reloading it, never while its first requests are in flight.**
 
 The suite proves the local, single-origin setup only. Production `www` → `app` navigation, deep links on the application host, the `__Host-` cookie over HTTPS, `/api` routing and real email delivery are deployment and release acceptance checks.

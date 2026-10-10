@@ -153,8 +153,11 @@ import uvicorn  # noqa: E402
 from app.main import app  # noqa: E402
 
 # --- Diagnostics (the suite's own harness; nothing here changes the API) -----------------
-# For the intermittent /auth/me stall seen once in CI (Issue #98). The root
-# cause is unconfirmed; these leave evidence if it recurs, they do not fix it.
+# Added for the intermittent /auth/me stall (Issue #98). With the request
+# traces they localized it to a race window: the request started while the
+# test changed Playwright interception, and never reached the proxy or here.
+# Why it stays unanswered inside Playwright/Chromium is not proven. These
+# leave evidence for any future stall; they fix nothing.
 #
 # A request slower than SLOW_SECONDS is logged when it finishes, and one still
 # in flight after STALL_SECONDS dumps every thread's stack once. Healthy runs
