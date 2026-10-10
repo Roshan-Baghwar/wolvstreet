@@ -39,6 +39,7 @@ const summary = (overrides = {}) => ({
   event_type: 'open_session', status: 'published', delivery_mode: 'online', timezone: 'Asia/Kolkata',
   starts_at: '2026-10-10T13:00:00', ends_at: '2026-10-10T14:30:00',
   registration_opens_at: null, registration_closes_at: null, registration_open: true, capacity_state: 'available',
+  participation_policy: 'academy_participation',
   published_at: '2026-09-01T00:00:00', cancelled_at: null, cancellation_reason: null, completed_at: null,
   ...overrides,
 })
@@ -79,7 +80,7 @@ test('the Academy calendar renders its loading state first', () => {
 
 test('the calendar lists events as links, or says plainly that there are none or that it failed', async () => {
   const { default: EventList } = await server.ssrLoadModule('/src/components/academy/EventList.jsx')
-  const list = props => routed(createElement(EventList, { labelledBy: 'academy-events-title', ...props }))
+  const list = props => routed(createElement(EventList, { labelledBy: 'academy-events-title', now: NOW, ...props }))
 
   const ready = list({ status: 'ready', events: [summary(), summary({ id: 'e2', slug: 'weekend', title: 'Market Structure Weekend', event_type: 'weekend_bootcamp', delivery_mode: 'hybrid', capacity_state: 'waitlist', summary: null })] })
   assert.match(ready, /aria-busy="false"/)
@@ -137,7 +138,7 @@ test('an event states what it is and when, in its own timezone, with the zone na
 
 test('registration is stated as a state, and the action goes to Access', async () => {
   const { EventPage } = await server.ssrLoadModule('/src/pages/AcademyEvent.jsx')
-  const page = overrides => routed(createElement(EventPage, { status: 'ready', event: detail(overrides), now: NOW }))
+  const page = (overrides, policy) => routed(createElement(EventPage, { status: 'ready', event: detail(overrides), now: NOW, policy }))
   const block = html => html.match(/<section class="ws-event-register[^"]*"[^>]*>([\s\S]*?)<\/section>/)[1]
 
   const open = page()
@@ -150,8 +151,10 @@ test('registration is stated as a state, and the action goes to Access', async (
 
   for (const [overrides, label] of [
     [{ capacity_state: 'full' }, 'Full'],
-    [{ registration_open: false }, 'Registration closed'],
+    [{ registration_open: false, registration_closes_at: '2026-09-30T00:00:00' }, 'Registration closed'],
+    [{ registration_open: false }, 'Registration not yet open'],
     [{ registration_open: false, registration_opens_at: '2026-10-05T04:00:00' }, 'Registration not yet open'],
+    [{ registration_open: false, registration_opens_at: '2026-10-05T04:00:00', participation_policy: null }, 'Registration not available'],
     [{ status: 'cancelled', registration_open: false, cancellation_reason: 'Speaker unavailable.' }, 'Cancelled'],
     [{ status: 'completed', registration_open: false }, 'Event has taken place'],
   ]) {
@@ -160,7 +163,15 @@ test('registration is stated as a state, and the action goes to Access', async (
     assert.doesNotMatch(html, /ws-button|href="\/access"/, `${label}: no registration action`)
     assert.match(html, /<a class="ws-text-link" href="\/academy"[^>]*><span>See other Academy events/, `${label}: a way on`)
   }
-  assert.match(block(page({ registration_open: false, registration_opens_at: '2026-10-05T04:00:00' })), /Registration opens Mon 5 Oct 2026, 09:30 GMT\+5:30\./)
+  // Issue #106 F1: a date only for a covered event once discovery says a version is published.
+  const future = { registration_open: false, registration_opens_at: '2026-10-05T04:00:00' }
+  assert.match(block(page(future, 'published')), /Registration opens Mon 5 Oct 2026, 09:30 GMT\+5:30\./)
+  for (const policy of [undefined, 'unknown', 'unpublished']) {
+    assert.doesNotMatch(block(page(future, policy)), /Registration opens|no longer taking/, `policy ${policy}: no date, not closed`)
+  }
+  assert.doesNotMatch(block(page({ ...future, participation_policy: null }, 'published')), /Registration opens/, 'uncovered: never a date')
+  assert.doesNotMatch(block(page({ registration_open: false })), /no longer taking/, 'not "closed" before the window ends')
+  assert.match(block(page({ registration_open: false, registration_closes_at: '2026-09-30T00:00:00' })), /This event is no longer taking registrations\./)
   assert.match(block(page({ status: 'cancelled', registration_open: false, cancellation_reason: 'Speaker unavailable.' })), /Speaker unavailable\./)
   assert.doesNotMatch(page({ capacity_state: 'full' }), /\d+ (places|seats)|left|countdown/i)
 })

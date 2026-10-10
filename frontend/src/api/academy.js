@@ -13,6 +13,14 @@ export function getPublicEvent(slug, { signal } = {}) {
   return apiRequest(`/academy/events/${encodeURIComponent(slug)}`, { signal })
 }
 
+// The published Academy participation-policy version (OQ-4, Academy spec
+// §9.9.4): 200 {policy, version}, or 503 academy_registration_unavailable
+// while none is published. Identity-free and no-store; the version is an
+// opaque identifier, sent back exactly as received.
+export function getParticipationPolicy({ signal } = {}) {
+  return apiRequest('/academy/participation-policy', { signal, cache: 'no-store' })
+}
+
 // The backend serialises instants as naive UTC ("2026-10-10T13:00:00"), so an
 // instant without an offset is read as UTC, never as the visitor's local time.
 export function parseInstant(value) {

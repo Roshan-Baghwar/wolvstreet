@@ -244,8 +244,9 @@ class PublicEventSummary(_Response):
     registration_closes_at: datetime | None
     registration_open: bool
     capacity_state: CapacityState
-    # §9.9.2. Descriptive only for now: registration_open does not yet
-    # depend on it (the registration-enforcement slice, Issue #106).
+    # §9.9.2. null means the event is not registrable. registration_open is
+    # true only with a published policy version and a PUBLISHED, covered,
+    # ONLINE event inside its registration window (OQ-4 Slice C).
     participation_policy: AcademyParticipationPolicy | None
     published_at: datetime | None
     cancelled_at: datetime | None
