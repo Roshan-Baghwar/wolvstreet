@@ -26,6 +26,7 @@ from app.models import (
     AcademyEventStatus,
     AcademyEventType,
     AcademyParticipant,
+    AcademyParticipationPolicy,
     AcademyRegistration,
     AcademyResource,
     AcademyResourceStatus,
@@ -972,3 +973,108 @@ def test_academy_participation_changes_no_role_or_identity(client, asha):
     before = client.get("/api/v1/auth/me", headers=asha).json()
     register(client, asha, event_id)
     assert client.get("/api/v1/auth/me", headers=asha).json() == before
+
+
+# --- Participation-policy coverage (OQ-4 Backend Slice B, Academy spec §9.9.2) ---------------------
+
+COVERED = "academy_participation"
+
+
+def test_a_new_event_is_uncovered_unless_coverage_is_given(client, admin):
+    uncovered = client.post(f"{API}/admin/events", json=event_payload(), headers=admin)
+    assert uncovered.status_code == 201 and uncovered.json()["participation_policy"] is None
+    covered = client.post(f"{API}/admin/events", json=event_payload(slug="covered", participation_policy=COVERED),
+                          headers=admin)
+    assert covered.status_code == 201 and covered.json()["participation_policy"] == COVERED
+    with Session(engine) as session:
+        assert session.get(AcademyEvent, uuid.UUID(covered.json()["id"])).participation_policy.value == COVERED
+
+
+def test_coverage_is_set_cleared_by_explicit_null_and_kept_when_omitted(client, admin):
+    event_id = client.post(f"{API}/admin/events", json=event_payload(), headers=admin).json()["id"]
+    url = f"{API}/admin/events/{event_id}"
+    assert client.patch(url, json={"participation_policy": COVERED}, headers=admin).json()["participation_policy"] \
+        == COVERED
+    assert client.patch(url, json={"title": "Renamed"}, headers=admin).json()["participation_policy"] == COVERED
+    assert client.patch(url, json={"participation_policy": None}, headers=admin).json()["participation_policy"] is None
+
+
+@pytest.mark.parametrize("value", ["other_policy", "ACADEMY_PARTICIPATION", "", 1, True])
+def test_an_unsupported_policy_value_is_rejected(client, admin, value):
+    assert client.post(f"{API}/admin/events", json=event_payload(participation_policy=value),
+                       headers=admin).status_code == 422
+    event_id = client.post(f"{API}/admin/events", json=event_payload(slug="valid"), headers=admin).json()["id"]
+    assert client.patch(f"{API}/admin/events/{event_id}", json={"participation_policy": value},
+                        headers=admin).status_code == 422
+
+
+@pytest.mark.parametrize("mode", ["physical", "hybrid"])
+def test_coverage_is_online_only_but_physical_and_hybrid_events_stay_valid(client, admin, mode):
+    refused = client.post(f"{API}/admin/events", json=event_payload(delivery_mode=mode, participation_policy=COVERED),
+                          headers=admin)
+    assert refused.status_code == 422 and refused.json()["detail"]["code"] == "academy_invalid_event_settings"
+    created = client.post(f"{API}/admin/events", json=event_payload(delivery_mode=mode), headers=admin)
+    assert created.status_code == 201 and created.json()["participation_policy"] is None
+    response = client.patch(f"{API}/admin/events/{created.json()['id']}", json={"participation_policy": COVERED},
+                            headers=admin)
+    assert response.status_code == 422 and response.json()["detail"]["code"] == "academy_invalid_event_settings"
+
+
+@pytest.mark.parametrize("mode", ["physical", "hybrid"])
+def test_a_covered_event_leaves_online_only_by_clearing_its_coverage(client, admin, mode):
+    event_id = client.post(f"{API}/admin/events", json=event_payload(participation_policy=COVERED),
+                           headers=admin).json()["id"]
+    url = f"{API}/admin/events/{event_id}"
+    refused = client.patch(url, json={"delivery_mode": mode}, headers=admin)
+    assert refused.status_code == 422 and refused.json()["detail"]["code"] == "academy_invalid_event_settings"
+    assert client.get(url, headers=admin).json()["delivery_mode"] == "online"
+    moved = client.patch(url, json={"delivery_mode": mode, "participation_policy": None}, headers=admin)
+    assert moved.status_code == 200
+    assert moved.json()["delivery_mode"] == mode and moved.json()["participation_policy"] is None
+
+
+def test_coverage_changes_on_a_published_event_with_registrations_leave_them_untouched(client, admin, asha):
+    event_id, _ = seed_event()
+    registration = register(client, asha, event_id)
+    url = f"{API}/admin/events/{event_id}"
+    assert client.patch(url, json={"participation_policy": COVERED}, headers=admin).status_code == 200
+    cleared = client.patch(url, json={"participation_policy": None}, headers=admin)
+    assert cleared.status_code == 200 and cleared.json()["participation_policy"] is None
+    mine = client.get(f"{API}/me/registrations/{registration['id']}", headers=asha).json()
+    assert mine["status"] == registration["status"] == "confirmed"
+
+
+@pytest.mark.parametrize("status", [AcademyEventStatus.CANCELLED, AcademyEventStatus.COMPLETED])
+def test_coverage_is_read_only_on_cancelled_and_completed_events(client, admin, status):
+    event_id, _ = seed_event(status=status)
+    response = client.patch(f"{API}/admin/events/{event_id}", json={"participation_policy": COVERED}, headers=admin)
+    assert response.status_code == 409 and response.json()["detail"]["code"] == "academy_event_not_editable"
+
+
+def test_publication_does_not_require_coverage(client, admin):
+    event_id = client.post(f"{API}/admin/events", json=event_payload(), headers=admin).json()["id"]
+    client.post(f"{API}/admin/events/{event_id}/sessions", json=session_payload(), headers=admin)
+    published = client.post(f"{API}/admin/events/{event_id}/publish", headers=admin)
+    assert published.status_code == 200 and published.json()["participation_policy"] is None
+
+
+def test_public_event_responses_show_the_coverage_or_null(client):
+    covered, _ = seed_event(participation_policy=AcademyParticipationPolicy.ACADEMY_PARTICIPATION)
+    uncovered, _ = seed_event()
+    listed = {item["id"]: item for item in client.get(f"{API}/events").json()}
+    assert listed[str(covered)]["participation_policy"] == COVERED
+    assert listed[str(uncovered)]["participation_policy"] is None
+    detail = client.get(f"{API}/events/{slug_of(covered)}").json()
+    assert detail["participation_policy"] == COVERED and not keys_in(detail) & PRIVATE_FIELDS
+
+
+def test_interim_gap_registration_ignores_coverage_until_the_enforcement_slice(client, asha):
+    """Pins the known, temporary gap (Issue #106): Slice B is metadata only.
+    An uncovered event still reports registration_open and still accepts a
+    registration through the API. The registration-enforcement slice must
+    invert this test, enforcing coverage and the published policy version in
+    both the endpoint and registration_open."""
+    event_id, _ = seed_event()
+    public = client.get(f"{API}/events/{slug_of(event_id)}").json()
+    assert public["participation_policy"] is None and public["registration_open"] is True
+    assert register(client, asha, event_id)["status"] == "confirmed"

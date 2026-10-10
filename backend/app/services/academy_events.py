@@ -31,6 +31,7 @@ from app.models import (
     AcademyEventSession,
     AcademyEventStatus,
     AcademyEventType,
+    AcademyParticipationPolicy,
     AcademyRegistration,
     AcademyRegistrationStatus,
     AcademySessionAttendance,
@@ -42,7 +43,7 @@ EDITABLE_EVENT_STATUSES = (AcademyEventStatus.DRAFT, AcademyEventStatus.PUBLISHE
 
 EVENT_FIELDS = frozenset({
     "slug", "title", "summary", "description", "event_type", "delivery_mode", "timezone",
-    "capacity", "waitlist_enabled", "registration_opens_at", "registration_closes_at",
+    "capacity", "waitlist_enabled", "registration_opens_at", "registration_closes_at", "participation_policy",
 })
 # §7.4: a PUBLISHED event keeps its slug and display timezone; its type and
 # delivery mode change only while no registration exists.
@@ -112,9 +113,14 @@ def validate_event_settings(
     capacity: int | None,
     registration_opens_at: datetime | None,
     registration_closes_at: datetime | None,
+    delivery_mode: AcademyDeliveryMode | None = None,
+    participation_policy: AcademyParticipationPolicy | None = None,
 ) -> None:
     """Capacity is NULL (unlimited) or positive; a registration window, when
-    both ends are given, closes after it opens. Raises InvalidEventSettings.
+    both ends are given, closes after it opens; participation-policy coverage
+    only on an ONLINE event, because the V1 shared policy covers online-only
+    events (OQ-4, §9.9.2). Physical and hybrid events stay valid, uncovered.
+    Raises InvalidEventSettings.
 
     For callers creating or editing an event, so they get a domain error
     before the database check constraints would reject the row."""
@@ -126,6 +132,8 @@ def validate_event_settings(
         and registration_closes_at <= registration_opens_at
     ):
         raise InvalidEventSettings("Registration must close after it opens.")
+    if participation_policy is not None and delivery_mode != AcademyDeliveryMode.ONLINE:
+        raise InvalidEventSettings("Participation-policy coverage is available for online events only.")
 
 
 def _cancellation_reason(reason: str | None) -> str:
@@ -292,16 +300,20 @@ def create_event(
     waitlist_enabled: bool = False,
     registration_opens_at: datetime | None = None,
     registration_closes_at: datetime | None = None,
+    participation_policy: AcademyParticipationPolicy | None = None,
 ) -> AcademyEvent:
-    """Stage a new DRAFT event (§7.3). Sessions are added separately."""
+    """Stage a new DRAFT event (§7.3), uncovered unless ``participation_policy``
+    is given (§9.9.2). Sessions are added separately."""
     validate_event_settings(
         capacity=capacity, registration_opens_at=registration_opens_at, registration_closes_at=registration_closes_at,
+        delivery_mode=delivery_mode, participation_policy=participation_policy,
     )
     _require_unique_slug(db, slug)
     event = AcademyEvent(
         slug=slug, title=title, summary=summary, description=description, event_type=event_type,
         delivery_mode=delivery_mode, timezone=timezone, capacity=capacity, waitlist_enabled=waitlist_enabled,
         registration_opens_at=registration_opens_at, registration_closes_at=registration_closes_at,
+        participation_policy=participation_policy,
         status=AcademyEventStatus.DRAFT, created_by_id=actor_id, updated_by_id=actor_id,
     )
     db.add(event)
@@ -315,7 +327,13 @@ def update_event(db: Session, event_id: uuid.UUID, *, actor_id: uuid.UUID, **cha
     delivery mode only while no registration exists; capacity never below the
     confirmed count (BR-25). CANCELLED / COMPLETED: read-only. Status changes
     only through publish / cancel / complete. The event row is locked so a
-    capacity change and a concurrent registration are serialised."""
+    capacity change and a concurrent registration are serialised.
+
+    Participation-policy coverage (§9.9.2) may be set or cleared (None) on a
+    DRAFT or PUBLISHED event, with or without registrations; clearing it
+    leaves existing registrations untouched. The resulting event must be
+    ONLINE while covered, so a covered event leaves ONLINE only in an edit
+    that also clears its coverage."""
     event = _lock_event(db, event_id)
     _require_editable_event(event)
     changes = _changed(event, changes, EVENT_FIELDS)
@@ -333,6 +351,8 @@ def update_event(db: Session, event_id: uuid.UUID, *, actor_id: uuid.UUID, **cha
         capacity=value("capacity"),
         registration_opens_at=value("registration_opens_at"),
         registration_closes_at=value("registration_closes_at"),
+        delivery_mode=value("delivery_mode"),
+        participation_policy=value("participation_policy"),
     )
     if changes.get("capacity") is not None and changes["capacity"] < _confirmed_count(db, event):
         raise InvalidEventSettings("Capacity cannot be reduced below the number of confirmed registrations.")
