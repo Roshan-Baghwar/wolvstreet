@@ -242,6 +242,16 @@ class PublicEvent(PublicEventSummary):
     sessions: list[PublicSession]
 
 
+class ParticipationPolicy(BaseModel):
+    """The currently published participation-policy version (OQ-4, §9.9.4):
+    an opaque identifier, exactly as configured, that a future registration
+    will send back unchanged. Identifiers only; the wording is frontend
+    content keyed by this version (§9.9.3)."""
+
+    policy: Literal["academy_participation"]
+    version: str
+
+
 class ResourceView(_Response):
     """A published resource as a public visitor or participant sees it."""
 
