@@ -131,4 +131,23 @@ npm run e2e
 
 Playwright starts the real API with `e2e/backend.py`, with a throwaway SQLite database seeded with the test identities in `e2e/identity.json` (`backend/.env` is not read). Alongside it run the backend's own security-email worker and local SMTP catcher provider, which deliver to a catcher in that process, readable at `127.0.0.1:8025`. Playwright also starts the Vite dev server, then runs the journeys in `e2e/` in Chromium with no retries. The backend's Python defaults to `backend/.venv`; set `WOLVS_E2E_PYTHON` to use another. CI runs it as **Frontend Browser Suite**, a trial job that is not yet required (promotion criterion in `.github/workflows/frontend-e2e.yml`).
 
+**Diagnostics.** `e2e/backend.py` logs any API request slower than 2 s. If a request is still in flight after 8 s, it dumps every thread's stack once. Healthy runs print nothing.
+
+Two opt-in traces, both off by default, follow one request across the three layers, each with a UTC timestamp:
+
+- `WOLVS_E2E_REQUEST_LOG=1` logs the browser's side of each `/api` request and navigation (`e2e/registration.spec.js`), plus the start and finish of every backend request.
+- `WOLVS_E2E_PROXY_DEBUG=1` logs Vite's proxy lifecycle for each request: sent upstream, answered, ended, failed, or closed by the browser.
+
+Only the method and path are logged, to stderr: never a query string, header, cookie or body.
+
+```powershell
+$env:WOLVS_E2E_REQUEST_LOG = '1'; $env:WOLVS_E2E_PROXY_DEBUG = '1'; npm run e2e
+```
+
+On bash it is `WOLVS_E2E_REQUEST_LOG=1 WOLVS_E2E_PROXY_DEBUG=1 npm run e2e`.
+
+These traces localized the intermittent `/auth/me` stall in Issue #98 to a **race window**. In every captured failure (4 of 45 bounded executions), the stalled request started while the test's `page.unroute()` was switching Playwright request interception off. It never reached the Vite proxy or the backend.
+
+That timing is observed. The **internal mechanism** in Playwright or Chromium that leaves the request unanswered is **not proven**. Changing the routes before the reload closed the window (45/45 under the same bound; PR #105). **Change a page's routes before reloading it, never while its first requests are in flight.**
+
 The suite proves the local, single-origin setup only. Production `www` → `app` navigation, deep links on the application host, the `__Host-` cookie over HTTPS, `/api` routing and real email delivery are deployment and release acceptance checks.
