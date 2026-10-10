@@ -34,6 +34,20 @@
 > "preserved", the amended wording below applies. The v2 Academy product
 > behaviour in §2–§21 and §24–§25 is unchanged.
 
+> **OQ-4 contract agreed (Issue #106, 2026-10-10). Not implemented.** The
+> registration participation acknowledgement is specified as a contract in
+> §9.9. Its wording is still being drafted and reviewed. No code, migration,
+> API change or configured policy version exists for it. An implementation
+> handoff must authorize the backend slice once a reviewed version is ready
+> to publish.
+
+> **No admin console exists (correction, 2026-10-10).** Statements below that
+> Academy operations run "inside the existing admin console" describe the
+> original target. The legacy admin console was removed in the September 2026
+> C3 frontend reset, and V2 admin screens have not been built. On `dev`,
+> Academy operations exist only as the ADMIN-only API under `/academy/admin`
+> (`get_current_admin`). See §18.
+
 ### How to read decision labels
 
 Every non-trivial statement is tagged with where its authority comes from:
@@ -44,6 +58,7 @@ Every non-trivial statement is tagged with where its authority comes from:
 | **[repo]** | Established by committed Phase 2 decisions / code (Tasks 01–04). |
 | **[assumption]** | A reasonable implementation assumption made by this spec. Can be changed by product review without contradicting v2. |
 | **[open]** | A genuinely unresolved product/business decision, listed in §26. The spec states a recommended default so engineering is not blocked, but it must be confirmed. |
+| **[decided]** | Settled by an explicit product owner decision recorded in a discussion issue. Its implementation status is stated next to it. |
 
 ---
 
@@ -88,8 +103,9 @@ A system in which WOLVSTREET operations staff publish **educational events**
 (open sessions, workshops, weekend bootcamps, intensive bootcamps), each made
 of one or more scheduled **sessions** delivered online, physically or both.
 People **register** for events for free, **attend** sessions, and access the
-**resources** attached to them. Operations staff run the whole thing from the
-existing admin console.
+**resources** attached to them. Operations staff run the whole thing through
+ADMIN-only operations. The target is admin screens on the C3 frontend; today
+only the `/academy/admin` API exists (§18).
 
 ### 2.2 What Academy is not
 
@@ -178,6 +194,9 @@ can also be an Academy participant if they register for an event.
    contextual to this action, not a global site signup (Product Architecture
    v2 §48.1; §26 OQ-1).
 3. System checks the event is published, registration window open, not cancelled/completed.
+   *Target (OQ-4 contract, §9.9; not implemented):* the event must also be
+   covered by the participation policy, and the participant must explicitly
+   acknowledge the policy's currently published version.
 4. On first ever registration, an Academy participant record is created for the user (§12).
 5. If capacity remains → registration **CONFIRMED**. If full and the event has
    a waitlist → **WAITLISTED**. Otherwise registration is refused with a clear reason.
@@ -246,7 +265,10 @@ can also be an Academy participant if they register for an event.
 /academy/me/profile              Academy profile (Academy-owned fields only, §12.3); identity data read from UserAccount
 ```
 
-### 6.3 Admin (existing admin console, `/admin/...`)
+### 6.3 Admin (target admin screens, `/admin/...`; not built)
+
+No admin frontend exists on `dev` (see the correction at the top of this
+document). The routes below are the intended information architecture.
 
 ```
 /admin/academy/events            Event list (all states), create
@@ -292,6 +314,7 @@ publication time.
 | `waitlist_enabled` | Boolean; only meaningful with a capacity | [assumption] |
 | `registration_opens_at` | Optional UTC instant; `NULL` = opens on publication | [assumption] |
 | `registration_closes_at` | Optional UTC instant; `NULL` = closes at the start of the first scheduled session | [assumption] |
+| `participation_policy` | Nullable. One V1 value: `academy_participation`. `NULL` = the event is not cleared for registration (§9.9). **Not implemented** | [decided, OQ-4] |
 | `timezone` | IANA display timezone for the event (e.g. `Asia/Kolkata`); sessions may override | [assumption, consistent with appointments] |
 | `hosts` | Zero or more host assignments (§12.5) | [assumption] |
 | `topic tags` | Optional free classification (Market Education, Risk, Research, Process, Professional Development) | [v2 §51] — see OQ-9 |
@@ -458,6 +481,9 @@ sessions) is FUTURE.
 - The event must be `PUBLISHED`, the current time must be inside the
   registration window, and the event must not be `CANCELLED`/`COMPLETED`.
 - No eligibility, payment, consent PDF, Lab or Floor relationship is required. **[v2 §3.2]**
+- *Target (OQ-4 contract, §9.9; not implemented):* the event must be covered
+  by the participation policy, and the participant must acknowledge its
+  currently published version themself. **[decided]**
 - Registration requires a WOLVSTREET identity; there is no guest (email-only)
   registration (**OQ-1**, resolved at the identity level).
 
@@ -476,7 +502,7 @@ sessions) is FUTURE.
 | `cancelled_by` | `PARTICIPANT` \| `ADMIN` (+ admin `UserAccount.id` when admin) |
 | `cancellation_reason` | Optional (participant), required (admin), ≤ 500 chars |
 | `source` | `SELF_SERVICE` \| `ADMIN` (who created it) |
-| `terms_acknowledged_version` | Only if OQ-4 decides registration requires an acknowledgement |
+| *(acknowledgement evidence)* | Not a column on the registration. Append-only `academy_registration_acknowledgement` rows (§9.9). **Not implemented** |
 | `created_at`, `updated_at` | Server |
 
 **Uniqueness**: exactly **one registration row per (event, participant)**,
@@ -527,7 +553,10 @@ event-level registration policy then.
    admin UI). **[assumption]** — automatic promotion requires notifications (OQ-5).
 4. Staff may add a participant directly (source `ADMIN`); the same capacity rule
    applies. Exceeding capacity requires raising capacity first (explicit,
-   auditable). **[assumption]**
+   auditable). **[assumption]** *Implemented today. Under the OQ-4 contract
+   (§9.9.6) admin-assisted registration becomes unavailable in V1: an
+   administrator cannot acknowledge on a participant's behalf.* **[decided; not
+   implemented]**
 
 ### 9.6 Duplicate registration behaviour
 
@@ -540,6 +569,10 @@ event-level registration policy then.
 
 Concurrent duplicate requests are resolved by the unique constraint plus the
 event row lock; the loser returns the winner's row. **[assumption]**
+
+Under the OQ-4 contract, every request must still pass the policy and version
+checks (§9.9.4). A duplicate records no new acknowledgement, and a
+re-activation records a new one (§9.9.5). **[decided; not implemented]**
 
 ### 9.7 Cancellation and withdrawal
 
@@ -561,6 +594,212 @@ Payment, Product, fee snapshot, refund, or gateway link. **[v2 §3.2]** Existing
 paid-Academy infrastructure is legacy (§22–§23). If WOLVSTREET ever charges for
 a specific Academy programme (OQ-2), that is a new, explicit product decision
 and must not be re-introduced by re-using the legacy course-fee path.
+
+### 9.9 Participation acknowledgement (OQ-4 contract)
+
+> **Status: AGREED CONTRACT, NOT IMPLEMENTED.** These decisions were settled in
+> [Issue #106](https://github.com/Roshan-Baghwar/wolvstreet/issues/106)
+> (2026-10-10). On `dev`, `POST /academy/me/registrations` takes only
+> `event_id` and nothing records an acknowledgement. Implementation waits for
+> two things: (1) the wording is drafted and reviewed, with a version ready
+> to publish; (2) a scoped implementation handoff is approved. Until then this
+> section authorizes no migration, API change, configured policy version,
+> frontend form, Slice D or Register CTA change. It resolves Academy OQ-4 and
+> is not a Layer 1 decision (there is no D-54).
+
+#### 9.9.1 What is recorded
+
+- A participant's own explicit acknowledgement of **one published version of
+  the Academy participation policy**: the event's participation requirements
+  and the relevant risk disclosure. It's recorded against **one
+  registration** when that registration is created or re-activated.
+- It is Academy-owned. It is **not** `legal_consent`: that table holds the
+  account-level Terms and Privacy consent in the identity domain. Identity
+  code still imports no Academy module.
+- It is not a signature, and no document is stored. The evidence is which
+  version was acknowledged, and when.
+
+#### 9.9.2 Which events: explicit coverage, fail closed
+
+- `academy_event.participation_policy` is nullable. Its only V1 value is
+  `academy_participation`, the shared policy.
+- `NULL` means **registration is not available** for the event, through any
+  path.
+- Setting the key is an administrator's explicit statement that the event's
+  requirements and relevant risks are **genuinely covered** by the shared
+  wording. The one key is **not** a blanket approval. An event whose
+  requirements or risks differ materially stays `NULL` and cannot open. Event-specific
+  policies are a future extension, such as a second key with its own wording
+  and versions. This contract doesn't specify one.
+- The admin event create/edit API accepts the field. Clearing it later closes
+  new registrations and leaves existing registrations and their evidence
+  untouched. Event edits are not audited today, and this contract doesn't
+  add auditing.
+- Public event responses expose `participation_policy` (the key or `null`),
+  so a page can show that registration is unavailable without attempting it.
+
+#### 9.9.3 Version source, wording, publication and withdrawal
+
+- **Accepted version (authoritative):** the backend setting
+  `ACADEMY_PARTICIPATION_POLICY_VERSION` (default empty), the same pattern as
+  `TERMS_OF_SERVICE_VERSION`. The value is an opaque identifier, non-blank and
+  at most 64 characters (for example `2026-11-01`), compared by exact string
+  equality.
+- **Wording:** immutable, version-keyed frontend content in the repository,
+  reviewed through a PR. Git therefore records the exact text of every
+  version. Old versions stay available so past evidence can be interpreted.
+  They are never edited or deleted. **A version identifier is never reused
+  for different text.** This is an operational rule; code cannot enforce it.
+- **Safe rollout order:**
+  1. Merge and deploy frontend content that knows the new version.
+  2. Only then set the backend setting to publish it.
+
+  The discovery response is `no-store`.
+- **Unknown version (frontend):** if the client doesn't know the version it's
+  given, it fails closed. It doesn't show the form, doesn't show substitute
+  wording, and never submits another version. The page never displays one
+  text and submits a different version.
+- **Withdrawal:** unset the setting. New registrations stop (`503`).
+  Existing registrations, cancellations, attendance, resources and evidence
+  are unaffected. Nothing is deleted or rewritten.
+- **A new version** applies to new registrations and re-activations only.
+  Existing evidence is immutable.
+- **V1 rule: no forced re-acknowledgement.** Active registrations are not
+  sent through acknowledgement again when the version changes. This is a V1
+  product rule, not a guarantee that future changes can never require
+  renewal. If a future material change makes existing acknowledgements
+  insufficient, the changed requirements cannot be applied on the strength of
+  the old evidence. An explicit policy and implementation decision must come
+  first.
+- No live policy version is configured until its exact wording has been
+  reviewed.
+
+#### 9.9.4 API shape (future)
+
+`GET /api/v1/academy/participation-policy`: public, identity-free,
+`Cache-Control: no-store`.
+
+- `200 {"policy": "academy_participation", "version": "<v>"}`
+- `503 {"detail": {"code": "academy_registration_unavailable", "message": …}}`
+  while no version is published
+
+`POST /api/v1/academy/me/registrations` takes
+`{event_id, participation_policy_version}`; the new field is required and
+non-blank. Checks run in this order:
+
+| # | Check | Failure |
+|---|---|---|
+| 1 | Body valid | `422` (the existing request-validation shape) |
+| 2 | A policy version is published | `503 academy_registration_unavailable` |
+| 3 | Event exists and is publicly visible | `404 academy_event_not_found` (existing) |
+| 4 | `participation_policy` is set on the event | `409 academy_event_not_registrable` (existing code) |
+| 5 | Submitted version equals the published version | `409 academy_policy_version_mismatch`. The client re-fetches the policy, shows that version's wording and asks again. No silent retry |
+| 6 | Existing rules: window, active user, participant suspension, capacity/waitlist | Existing codes, unchanged |
+
+Success codes are unchanged (`201` created, `200` returned or re-activated).
+The participant registration response gains
+`acknowledgement: {policy_version, acknowledged_at} | null`, the latest
+evidence row. The admin registration view shows the same field, read-only.
+New error codes: `academy_registration_unavailable`,
+`academy_policy_version_mismatch` and
+`academy_participant_acknowledgement_required` (§9.9.6). All follow the
+existing `{"detail": {"code", "message"}}` convention, with 409 for state
+conflicts.
+
+#### 9.9.5 Registration edge cases
+
+| Case | Behaviour |
+|---|---|
+| New registration (`CONFIRMED` or `WAITLISTED`) | One evidence row, in the same transaction as the registration. A refused request leaves nothing behind (no participant, registration or evidence row, as `register` already guarantees for participant rows) |
+| Duplicate while `CONFIRMED`/`WAITLISTED` | Checks 1–5 still apply. The existing registration is returned unchanged, with **no** new evidence row |
+| Re-activation of a `CANCELLED` row (cancelled by participant or admin) | A new evidence row for the current version. Earlier rows are kept |
+| Waitlist promotion (admin) | No new acknowledgement. The one recorded at registration applies |
+| Cancellation | Evidence untouched |
+
+#### 9.9.6 No admin bypass
+
+- An administrator **cannot acknowledge on a participant's behalf**. No
+  acknowledgement evidence is manufactured, and there is no nullable or
+  source-based exemption. Self-service registration is the only path that
+  obtains a participant's acknowledgement.
+- Admin-assisted registration
+  (`POST /academy/admin/events/{event_id}/registrations`, source `ADMIN`) is
+  therefore **unavailable in V1**. The route stays and returns
+  `409 academy_participant_acknowledgement_required` for every event, writing
+  nothing. A refusal coded this way follows the existing Academy error
+  convention (409 for a state conflict). If the implementation handoff
+  instead removes the route, it must document the removal explicitly.
+- There is no "created by an admin, awaiting the participant's
+  acknowledgement" state in V1. That workflow would be a separately specified
+  extension: a distinct, non-confirmed state that the participant completes
+  themself.
+- Admin cancellation, waitlist promotion and attendance are unchanged.
+- **Operator path for a pilot:** event setup for a staff-controlled pilot uses
+  a documented, access-controlled, auditable operator procedure. A small
+  tested operator script is preferred over ad-hoc raw HTTP calls. This
+  contract does not authorize building an admin UI or operator tooling.
+
+#### 9.9.7 Durable evidence and migration (future)
+
+A new append-only table, `academy_registration_acknowledgement`:
+
+| Column | Rule |
+|---|---|
+| `id` | UUID primary key |
+| `registration_id` | FK → `academy_registration`. No cascade (registrations are never hard-deleted, BR-26) |
+| `policy` | The event's policy key at the time (`academy_participation`) |
+| `policy_version` | Non-blank (CHECK), ≤ 64 characters |
+| `acknowledged_at` | Server time, naive UTC (the project convention) |
+
+- Indexed on `(registration_id, acknowledged_at)`. No IP address or user
+  agent, as with `legal_consent`. The actor is always the participant,
+  derivable through registration → participant → `user_id`, which is unique
+  and immutable.
+- It's a separate table, not columns on `academy_registration`: re-activation
+  adds evidence without overwriting earlier evidence, and there's no nullable
+  exemption or backfill.
+- **Migration:** one additive revision on the head at implementation time
+  (`5c8e2a7d4f19` today). It adds the table and `academy_event.participation_policy`
+  following the repository's enum convention. There's no backfill: existing
+  pre-production events become `NULL` and aren't registrable until an
+  administrator covers them. Downgrade drops both, and the PostgreSQL
+  migration suite covers it.
+- **Retention:** evidence lives as long as its registration. Deleting an
+  identity that ever became `ACTIVE` stays the deferred platform retention
+  decision (OQ-20), as for `legal_consent`.
+
+#### 9.9.8 Acceptance tests (for the future implementation)
+
+1. Discovery returns `503 academy_registration_unavailable` with no version
+   configured. With one configured, it returns `200` with exactly the
+   configured key and version and `Cache-Control: no-store`.
+2. Self-service registration returns:
+   - `503` while unpublished;
+   - `409 academy_event_not_registrable` on an uncovered event;
+   - `409 academy_policy_version_mismatch` for a stale or unknown version.
+
+   In none of these cases is a participant, registration or evidence row
+   created.
+3. A successful new registration commits exactly one evidence row carrying
+   the published version, in the same transaction.
+4. A duplicate active registration adds no row. A re-activation adds one and
+   keeps earlier rows.
+5. Waitlist promotion and cancellation leave evidence unchanged.
+6. Admin `register_user` returns `409 academy_participant_acknowledgement_required`
+   and writes nothing.
+7. Changing the configured version doesn't alter existing rows. New
+   registrations record the new version.
+8. Clearing `participation_policy` blocks new registrations and leaves
+   existing registrations and evidence intact.
+9. The migration upgrades and downgrades cleanly, the models match the
+   schema, and the existing PostgreSQL suites stay green.
+10. Public and participant schemas still carry no admin-only fields, and no
+    response includes another participant's evidence.
+
+**Out of scope for the contract and its implementation slice:** the wording
+text, the frontend acknowledgement form, Slice D (the event-registration
+destination), the public Register CTA switch, D-18 return-intent resumption,
+Terms/Privacy pages, FQ-20, the email vendor and hosting.
 
 ---
 
@@ -861,6 +1100,7 @@ Numbered for reference by the database/API design task and tests.
 - **BR-25** Capacity cannot be reduced below the current confirmed count. **[assumption]**
 - **BR-26** Registrations are never hard-deleted. **[assumption]**
 - **BR-27** A `SUSPENDED` participant cannot create or re-activate registrations. **[assumption]**
+- **BR-27a** Registration requires an event covered by a participation policy and the participant's own acknowledgement of its currently published version, recorded append-only against the registration. No administrator can acknowledge for a participant (§9.9). **[decided, OQ-4; not implemented]**
 
 ### Attendance
 
@@ -926,8 +1166,16 @@ lists, registrant counts beyond a capacity state, internal notes, or
 
 ## 18. Admin Experience
 
-Delivered inside the **existing admin console and authentication** (`/admin`,
-`get_current_admin`). No separate admin system. **[repo]**
+Target: delivered as admin screens on the C3 frontend over the existing
+authentication (`get_current_admin`), with no separate admin system.
+**Current state (correction, 2026-10-10):** the legacy admin console was
+removed in the September 2026 frontend reset, and no V2 admin screens exist.
+The operations below exist only as the ADMIN-only API under `/academy/admin`.
+A staff-controlled pilot may use a documented, access-controlled, auditable
+operator procedure, preferably a small tested script (§9.9.6). Before public
+launch, a supported way to create and publish events and operate
+registrations is needed: a minimal admin UI or a deliberately designed and
+tested operator tool. Neither is built or authorized.
 
 ### 18.1 Events
 
@@ -936,6 +1184,7 @@ Delivered inside the **existing admin console and authentication** (`/admin`,
 - Cancel event (reason required) — cascades to scheduled sessions (BR-14).
 - Complete event (BR-15).
 - Configure capacity, waitlist, registration window, delivery mode, timezone, hosts, tags.
+- Set or clear the event's participation policy coverage (§9.9.2). **[decided; not implemented]**
 
 ### 18.2 Sessions
 
@@ -946,7 +1195,7 @@ Delivered inside the **existing admin console and authentication** (`/admin`,
 ### 18.3 Registrations
 
 - View registrations per event with filters (Confirmed / Waitlisted / Cancelled).
-- Register a user on their behalf (source ADMIN) — requires an existing `UserAccount` (OQ-1).
+- Register a user on their behalf (source ADMIN) — requires an existing `UserAccount` (OQ-1). *Implemented in the API today. Unavailable in V1 under the OQ-4 contract (§9.9.6).*
 - Promote waitlisted → confirmed (capacity permitting), FIFO order suggested.
 - Cancel/remove a registration (reason required).
 - Export roster (CSV) for physical check-in. **[assumption]**
@@ -985,7 +1234,9 @@ cross-event reporting is not yet implemented. **[repo, Phase 3 Task 08]**
 
 ### 18.8 Admin UI reuse
 
-The existing admin shell, layout, sidebar, design system
+*(Historical: the shell, pages and design system described here were removed
+in the September 2026 frontend reset. Future admin screens are built on the C3
+foundation.)* The existing admin shell, layout, sidebar, design system
 ([admin-ui-design-system.md](archive/admin-ui-design-system.md)), auth context and
 API client are reused. The existing Cohorts / Sessions / Attendance /
 Enrollments / Students pages serve the legacy model and are classified in §23.
@@ -1093,7 +1344,7 @@ retire (§23).
 | Desk | Internal operation (future) |
 | Public enquiries / CRM (`Lead`, admission appointments) | Shared platform/CRM concern, not Academy participation |
 | Payments, billing, finance reporting | Finance/billing (Lab and legacy only; not Academy V1) |
-| Legal consent document workflow | Consent/document system (shared; Academy V1 uses none unless OQ-4) |
+| Legal consent document workflow | Consent/document system (shared). Academy V1 uses none: its OQ-4 participation acknowledgement is an Academy-owned registration record (§9.9), not a consent document |
 | Physical sites / Financial Centres | Future facilities concept **[v2 §5, §29]** |
 
 ### 21.3 Dependency direction
@@ -1372,7 +1623,7 @@ Academy V1 includes exactly:
 | **OQ-1** | **How does a public visitor obtain an account to register?** Accounts are invite-only today (no public signup). Options: (a) public self-signup in the identity domain; (b) guest registration by email with later account claim; (c) staff-created accounts only. | Blocks self-service registration. (b) creates duplicate-identity risk; (a) is an identity-domain feature (email verification, abuse controls). | (a) public self-signup delivered as a separate **identity** task before Academy self-service launch; Academy requires an account. **RESOLVED at the architectural/identity level:** public Academy registration requires a WOLVSTREET identity. Option (a) exists as a system-wide identity capability (`POST /auth/register` + email verification, [identity-and-authentication.md](identity-and-authentication.md)), used contextually from the registration flow rather than as a global site signup (Product Architecture v2 §48.1). Academy owns only the participant/registration created afterwards. Self-service launch is **not** production-ready until email delivery, resend verification and abuse/rate protection land. *(Status, Issue #98: resend verification and abuse/rate protection exist, and so does the frontend identity journey. Production email delivery (no vendor adapter) and the event-registration destination do not.)* |
 | **OQ-2** | Will any Academy programme ever be paid (e.g. physical intensive bootcamps)? | v2 says "fundamentally free" but does not rule out cost recovery. | V1: all free. Any paid programme is a new explicit decision and a new billing design, not the legacy course-fee path. |
 | **OQ-3** | Do some events (e.g. intensives) need application/selection instead of first-come registration? | Would add a PENDING state and review workflow. | V1: no; first-come with capacity + waitlist. |
-| **OQ-4** | Must registrants acknowledge terms / risk disclosure / code of conduct at registration? If so, a click-through versioned acknowledgement, or nothing? | Legal/compliance; affects registration schema. The legacy signed-PDF consent flow is not proposed. | Click-through acknowledgement of a versioned public terms/risk page, recorded on the registration. Needs legal confirmation. **Direction (Issue #98, 2026-10-09; not a resolution):** an explicit, unticked, versioned acknowledgement of the event's participation requirements and relevant risk disclosure, recorded by the backend against the registration with its version and timestamp. It is separate from the account-level Terms and Privacy consent. Roshan, as product owner, drafts the wording, which is then reviewed. Approved wording is versioned, never silently replaced. The wording, its review and the backend contract are **pending**: the current registration API does not accept or record an acknowledgement. |
+| **OQ-4** | Must registrants acknowledge terms / risk disclosure / code of conduct at registration? If so, a click-through versioned acknowledgement, or nothing? | Legal/compliance; affects registration schema. The legacy signed-PDF consent flow is not proposed. | Click-through acknowledgement of a versioned public terms/risk page, recorded on the registration. Needs legal confirmation. **Direction (Issue #98, 2026-10-09; not a resolution):** an explicit, unticked, versioned acknowledgement of the event's participation requirements and relevant risk disclosure, recorded by the backend against the registration with its version and timestamp. It is separate from the account-level Terms and Privacy consent. Roshan, as product owner, drafts the wording, which is then reviewed. Approved wording is versioned, never silently replaced. **Contract AGREED (Issue #106, 2026-10-10), §9.9:** explicit event coverage (`participation_policy`, `NULL` = not registrable); participant-only acknowledgement with no admin bypass (admin-assisted registration unavailable in V1); append-only evidence per registration, new evidence on re-activation; no forced re-acknowledgement in V1; immutable version-keyed wording with frontend-first rollout. **Still pending:** the wording and its review. **Not implemented:** the current registration API doesn't accept or record an acknowledgement. |
 | **OQ-5** | Notifications: are confirmation emails, reminders, reschedule/cancellation notices required for V1 launch? Which channel and provider? Marketing consent? | No notification infrastructure exists; affects waitlist promotion and operations. | Required for a real launch but delivered as a separate platform notification task; Academy V1 core does not block on it. |
 | **OQ-6** | Event "completion" threshold per event type (for history display)? | Display only; no credential. | All non-cancelled sessions attended (ATTENDED/PARTIAL); intensives configurable later. |
 | **OQ-7** | Is `EXCUSED` (or `LATE`) attendance needed operationally? | Minor schema choice. | No. |
@@ -1403,7 +1654,7 @@ Academy V1 includes exactly:
 | D5 | v2 Academy tables are created on the **fresh V2 migration baseline** (Clean-Slate D3), not as additive revisions on the legacy chain from `b8d3e6f1a2c5`. Legacy tables are dropped by the reset | Migration-baseline task, then Academy implementation task | Everything v2 |
 | D6 | Timezone convention (UTC-naive persistence + IANA display tz, as admission appointments) applied to sessions | Academy domain model task | Sessions |
 | D7 | Notification capability (OQ-5) | Platform task | Automatic promotion, reminders |
-| D8 | Legal copy for registration acknowledgement (OQ-4) | Legal/product | Registration acknowledgement field |
+| D8 | Legal copy for registration acknowledgement (OQ-4). The contract is agreed (§9.9); the wording and its review are pending | Legal/product | Implementing the §9.9 contract and publishing a policy version |
 | D9 | Frontend: public Academy pages, participant "My Academy", admin Academy screens | Frontend tasks (Phase 2.4) | User-visible launch |
 | D10 | Removal of the legacy Lab implementation, including Academy-based eligibility (Clean-Slate D6) | Clean-slate implementation task | Full removal of Academy→Lab legacy coupling |
 
@@ -1413,7 +1664,7 @@ Academy V1 includes exactly:
 
 Each is a separate, narrowly scoped task; none is started by this spec.
 
-1. **Human/product review of this spec**, resolving at least OQ-1 and OQ-4 (OQ-13 and OQ-17 are resolved by the Clean-Slate Decisions).
+1. **Human/product review of this spec**, resolving at least OQ-1 and OQ-4 (OQ-13 and OQ-17 are resolved by the Clean-Slate Decisions). *(OQ-1 is resolved at the identity level. OQ-4's contract is agreed (§9.9), and its wording and review are pending.)*
 2. **WOLVS Lab Product Specification** (v2 §58 step 3) — including Lab's own
    membership/eligibility independent of Academy, and the fate of the current
    Lab enrollment/billing/consent machinery.
