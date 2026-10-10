@@ -1,7 +1,7 @@
 # WOLVSTREET — Phase 2 Engineering State
 
 **Status:** Engineering checkpoint (not a product specification)
-**Checkpoint baseline:** `dev` at `118513d` (merge of PR #93, local SMTP catcher), 2026-10-08, plus the Issue #94 browser contract surface and the Issue #98 frontend lifecycle (through PR #102, `3dd00f9`) recorded below. Earlier checkpoints: `e23dc0f` (PR #82, D-53 recorded), `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
+**Checkpoint baseline:** `dev` at `118513d` (merge of PR #93, local SMTP catcher), 2026-10-08, plus the Issue #94 browser contract surface and the Issue #98 frontend lifecycle (through PR #102, `3dd00f9`) recorded below, plus the Academy OQ-4 acknowledgement contract agreed in Issue #106 (docs only, not implemented). Earlier checkpoints: `e23dc0f` (PR #82, D-53 recorded), `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
 **Alembic head:** `5c8e2a7d4f19` (pending-registration lifecycle slice 2, after this checkpoint). Active lineage: `67d220efa493` (V2 foundation baseline) → `36509b07b02c` → `15cfe65f434a` → `3ae223a8368d` → `38eeed05f0b0` → `643cc0a017ba` → `d27a193d68ca` → `fbf22b5d1b4c` → `5c8e2a7d4f19` (§6.1, §7.2)
 
 > **Where WOLVSTREET v2 stands (2026-10-06).** v2 is a clean architectural
@@ -28,8 +28,10 @@
 > **frontend Layer 1 lifecycle** on the application host is implemented
 > (Issue #98 slices A, C, B and D0), except the D-18 Academy
 > event-registration destination, so end-to-end return-intent resumption is
-> not (§7.2, §10). A vendor adapter remains; its selection is deliberately
-> deferred. Password recovery is separate and comes later. No D-54
+> not (§7.2, §10). The Academy OQ-4 participation-acknowledgement contract
+> is agreed (Issue #106, Academy spec §9.9). Its wording and review are
+> pending, and it is **not implemented**. A vendor adapter remains; its
+> selection is deliberately deferred. Password recovery is separate and comes later. No D-54
 > exists; a new decision is recorded only if a genuine architectural ambiguity
 > appears (§9 rule 13).
 
@@ -144,7 +146,8 @@ Layer 1 authentication tasks (canonical record:
 | 12 | Frontend Layer 1 lifecycle, slice C (Issue #98): the D-18 return-intent module (`frontend/src/intent/returnIntent.js`): one versioned `localStorage` record `{v: 1, kind, params, created_at}`, closed registry (`academy.event.register`, strict slug), deliberate-entry-only writes with the parameters stripped from the address bar, a fixed 60-minute lifetime, clearing on consumption, an invalid or expired read, cancellation and a proven sign-out; storage failures safe. `academy.event.register` has no destination yet, so sign-in leads to the Layer 1 home and keeps the intent; the public Register CTA is unchanged; **end-to-end resumption is deferred** to the participant destination | **IMPLEMENTED V2** (module; resumption deferred) | §7.2, Layer 1 §10 |
 | 13 | Frontend Layer 1 lifecycle, slice B (Issue #98). `/auth/register`: the form is shown only with a valid `academy.event.register` intent, with a fallback otherwise (FQ-20 open); consent versions are discovered at runtime, fail closed, and are sent back exactly. `/auth/check-email`: ungated; user-triggered resend with a generic answer; the address is kept in page memory only. `/auth/verify#token=…`: the token is read from the fragment and removed at once; token and candidate password are required (D-53); no session is created. Errors map from stable codes, with `Retry-After` countdowns and no automatic retries. Browser journeys run through the backend's worker and local SMTP catcher provider. No backend change. Registration is unreachable from the public product; there is no production email vendor (D-22) and no participant destination | **IMPLEMENTED V2** (frontend; release dependencies remain) | §7.2, §10 |
 | 14 | Frontend Layer 1 lifecycle, slice D0 (Issue #98, PR #102): a verification link opened on an already-open `/auth/verify` page replaces its route-owned state before the fragment is stripped (smoke-test finding F1); no backend change | **IMPLEMENTED V2** | §7.2 |
-| **Next** | Slice D (Issue #98), the D-18 Academy event-registration destination plus the public CTA switch with end-to-end D-18 resumption. **Not authorized.** It waits for Academy OQ-4: the direction is set, but the wording, its review and a backend contract recording the acknowledgement are pending. Other open release dependencies: the transactional email vendor adapter; the Terms/Privacy pages (D-20); FQ-20; deployment acceptance (hosts, `__Host-` cookie over HTTPS, deep links, delivery) | **NOT STARTED** | §7.2 |
+| — | Academy OQ-4 participation-acknowledgement contract (Issue #106): explicit event coverage (`academy_event.participation_policy`, `NULL` = not registrable), participant-only acknowledgement with no admin bypass, append-only `academy_registration_acknowledgement` evidence, no forced re-acknowledgement in V1, immutable version-keyed wording with frontend-first rollout; API shape, migration and acceptance tests specified as a future contract. Docs only | **AGREED** (not implemented; wording and review pending) | [Academy spec §9.9](WOLVS_Academy_Product_Specification.md) |
+| **Next** | Slice D (Issue #98), the D-18 Academy event-registration destination plus the public CTA switch with end-to-end D-18 resumption. **Not authorized.** It waits for Academy OQ-4: the contract is agreed (Issue #106, Academy spec §9.9), but the wording and its review are pending, and the backend contract is not implemented. That needs its own handoff once a reviewed version is ready to publish. Other open release dependencies: the transactional email vendor adapter; the Terms/Privacy pages (D-20); FQ-20; deployment acceptance (hosts, `__Host-` cookie over HTTPS, deep links, delivery) | **NOT STARTED** | §7.2 |
 | — | Transactional email vendor adapter | **DEFERRED** (vendor selection) | §7.2 |
 
 ---
@@ -159,7 +162,7 @@ lives in the documents referenced.
 | Layer 1 authentication and identity: decisions **D-01 to D-53** are authoritative (sessions, credentials, lifecycle, verification, security email, pending-registration credential binding). Decision numbers are not a progress counter; there is no D-54. | [Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md) §14 |
 | `UserAccount` is the single canonical WOLVSTREET identity: one person → one identity → many environment relationships. There are no Academy, Lab, Floor or Mind accounts. | Layer 1 D-01; [identity-and-authentication.md](identity-and-authentication.md) |
 | Identity lifecycle states are `PENDING_VERIFICATION`, `ACTIVE`, `SUSPENDED`, `DEACTIVATED`; only `ACTIVE` may authenticate. | Layer 1 D-11, D-17, D-19 |
-| Platform roles (`UserRole`: `STAFF`, `MENTOR`, `ADMIN`) are global operator roles, non-hierarchical, separate from product participation, and imply no product membership. An ordinary identity holds **no** role. The generic `MEMBER` role is retired. `ADMIN` authorises the admin console. | Layer 1 D-15, D-19; [authorization-boundaries.md](authorization-boundaries.md) |
+| Platform roles (`UserRole`: `STAFF`, `MENTOR`, `ADMIN`) are global operator roles, non-hierarchical, separate from product participation, and imply no product membership. An ordinary identity holds **no** role. The generic `MEMBER` role is retired. `ADMIN` authorises administrative operations (today the ADMIN-only API, `get_current_admin`; no admin frontend exists, §6.2). | Layer 1 D-15, D-19; [authorization-boundaries.md](authorization-boundaries.md) |
 | Identity ≠ product membership ≠ authorisation. | [authorization-boundaries.md](authorization-boundaries.md), [identity-product-participant-boundary.md](identity-product-participant-boundary.md) |
 | Academy participation is owned by the Academy domain. | [WOLVS_Academy_Product_Specification.md](WOLVS_Academy_Product_Specification.md) §12, §21 |
 | Lab membership is owned by the Lab domain, keyed to `user_id`, and independent of Academy. | [WOLVS_Lab_Product_Specification.md](WOLVS_Lab_Product_Specification.md) §4, §9, §24 |
@@ -196,16 +199,27 @@ This section is a summary; the specification governs Academy product behaviour.
   and idempotent duplicates.
 - **Attendance:** recorded per session per registration.
 - **Resources:** scoped to an event or session, `PUBLIC` or `REGISTRANTS`.
-- **Operations:** ADMIN-only in V1, inside the existing admin console.
-  Hosts are display metadata only.
+- **Operations:** ADMIN-only in V1. Hosts are display metadata only.
+  **No admin console exists** (correction, 2026-10-10). The legacy console
+  was removed in the September 2026 frontend reset and no V2 admin screens
+  exist, so Academy operations are available only through the ADMIN-only API
+  under `/academy/admin`. For a staff-controlled pilot, a documented,
+  access-controlled, auditable operator procedure is acceptable, preferably
+  a small tested script. Before public launch, a supported operator path is
+  required: a minimal admin UI or a designed and tested operator tool.
+  Neither is built or authorized (Issue #106; Academy spec §18).
 - **Important exclusions:** payments or fees of any kind; LMS or course
   engine; certificates or exams; gamification; notifications infrastructure;
   anything that creates, gates or feeds Lab membership.
 - **Unresolved questions that matter for upcoming work:** registration terms
-  acknowledgement (OQ-4). Its product direction is set in Issue #98: an
-  explicit, versioned, backend-recorded acknowledgement, with the wording
-  drafted by Roshan as product owner. The wording, its review and the backend
-  contract are pending, so it is not resolved. Also open: notifications
+  acknowledgement (OQ-4). Its direction was set in Issue #98, and its
+  **contract was agreed in Issue #106** (Academy spec §9.9). That contract
+  covers explicit event coverage, participant-only acknowledgement (so
+  admin-assisted registration is unavailable in V1), append-only evidence,
+  and immutable version-keyed wording with frontend-first rollout. The
+  wording, drafted by Roshan as product owner, and its review are pending.
+  The contract is **not implemented**: no migration, API change or
+  configured policy version exists. Also open: notifications
   (OQ-5) and STAFF operations (OQ-16).
   Account acquisition (OQ-1) is resolved at the architectural/identity level
   (§4.4), but self-service launch still needs the V2 Pending Identity
@@ -421,7 +435,7 @@ record. The component-level map remains the
 | Document security | `consent_storage`, `document_security`, `pdf_security`, `malware_scanner`, `consent_security_reconciliation`, the `pypdf` package, `CONSENT_*`/`CLAMAV_*` settings, and the staging/production consent-storage startup requirement (Clean-Slate D9; used only by the retired consent workflow) |
 | CRM | `Lead` (typed by the retiring `ProductType` enum, with Student-conversion semantics) and `AdmissionAppointment` with their routes, services, schemas and tests (Clean-Slate D7/D8). **Legacy Lead: retired.** A future neutral enquiry/Lead capability is **open** (not designed, no schema) |
 | Other | in-memory `/waitlist`, legacy admin dashboard/operations endpoints, 12 legacy reconciliation/verification/seed scripts, `verify_payment_locks`, `backend/pytest_results.txt` |
-| Admin frontend | every legacy admin page, component and API module; the admin console is a neutral shell (Dashboard placeholder, single sidebar entry) until V2 admin screens exist |
+| Admin frontend | every legacy admin page, component and API module; the admin console was left as a neutral shell (Dashboard placeholder, single sidebar entry). *(Superseded: the September 2026 frontend reset removed that shell too. No admin frontend exists on `dev`; see §4.)* |
 | Public frontend | the enquiry form's submission to `POST /leads`; the enquiry sections now point to the WOLVSTREET mailbox as a **temporary contact fallback, not a V2 Lead implementation**. Public positioning copy is otherwise unchanged (see §6.4) |
 
 ### 6.3 Retained foundation
@@ -531,9 +545,9 @@ subsection only summarises.
 - the **D-18 Academy event-registration destination** (§10), and with it
   end-to-end return-intent resumption. The rest of the frontend lifecycle is
   implemented (Issue #98; [identity-and-authentication.md](identity-and-authentication.md),
-  *Frontend lifecycle*). It is blocked on Academy OQ-4: the direction is
-  set, but the wording, its review and a backend contract that records the
-  acknowledgement are pending;
+  *Frontend lifecycle*). It is blocked on Academy OQ-4: the backend contract
+  is agreed (Issue #106, Academy spec §9.9) but not implemented, and the
+  wording and its review are pending;
 - a **provider adapter** for the transactional email vendor (D-22; vendor
   selection deliberately deferred). Until it exists **no verification email
   is sent** outside development and test (Layer 1 C-20), although the
@@ -608,8 +622,9 @@ Registration stays unreachable from the public product: no CTA emits an
 intent, and FQ-20 is open. There is no production email vendor, and the
 Terms/Privacy pages that D-20 requires before public registration do not
 exist yet. The next slice (D, the event-registration destination) is not
-authorized. It waits for the OQ-4 wording and review and for a backend
-acknowledgement contract.
+authorized. It waits for the OQ-4 wording and review, and for the agreed
+acknowledgement contract (Academy spec §9.9) to be implemented under its own
+handoff.
 
 ---
 
@@ -642,6 +657,7 @@ hard-code them as if they were decided (Lab spec §31; Academy spec §26.2).
 | Payment provider selection (after the V2 billing model; the legacy Razorpay integration was retired in Task 10) | Clean-Slate D10; Lab LOQ-1 |
 | Relationship of future Floor, Mind and Intelligence to Lab | Lab LOQ-24, LOQ-25, LOQ-26 |
 | STAFF (non-admin) operations for Academy and Lab | Academy OQ-16; Lab LOQ-20 |
+| Academy operator path. Pilot: a documented, access-controlled, auditable procedure, preferably a tested script. Public launch: a minimal admin UI or a designed and tested operator tool. Neither is built or authorized | Issue #106; Academy spec §18 |
 | Notifications capability (security email is **not** this: it is part of the Layer 1 identity security subsystem, D-47) | Academy OQ-5; Lab §33 D8 |
 
 This document does not answer these questions.
@@ -731,7 +747,9 @@ change after product/architecture review, especially as the open decisions in
    to the participant destination). ~~B: registration with consent
    discovery, check-email/resend and verification~~ — **done** (frontend).
    ~~D0: the same-tab verification-link fix~~ — **done** (PR #102). Next:
-   D, the event-registration destination, blocked on OQ-4 (see above).
+   D, the event-registration destination, blocked on OQ-4. The contract is
+   agreed (Issue #106, Academy spec §9.9); the wording and review are
+   pending, and the backend contract slice needs its own handoff.
    Release dependencies remain:
    - the email vendor adapter;
    - the participant destination, with end-to-end D-18 resumption;
