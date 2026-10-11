@@ -10,12 +10,13 @@ import { Facts } from '../../components/page/PageIntro'
 import { useAdminRead } from '../../hooks/useAdminRead'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AdminHead, AdminLoadFailed, AdminLoading, AdminNotFound } from './AdminParts'
+import EventSessions from './AdminSessions'
 
 const SAVED = { created: 'Event created as a draft.', updated: 'Changes saved.' }
 
 // /admin/academy/events/:eventId: every field of the admin event, read-only.
-// B-1 offers Edit only while the event is a draft or published; lifecycle
-// actions, sessions and the roster come in later slices.
+// Edit only while the event is a draft or published, and its sessions
+// (B-2a). Event lifecycle actions (B-2b) and the roster (B-3) come later.
 export default function AdminEventDetail() {
   const { eventId } = useParams()
   if (!isEventId(eventId)) return <AdminNotFound line="This event does not exist." />
@@ -28,10 +29,10 @@ function EventDetail({ eventId }) {
   if (event.status === 'loading') return <AdminLoading what="the event" />
   if (event.status === 'not-found') return <AdminNotFound line="This event does not exist." />
   if (event.status !== 'ready') return <AdminLoadFailed what="The event" onRetry={event.reload} />
-  return <EventFacts event={event.data} />
+  return <EventFacts event={event.data}><EventSessions event={event.data} /></EventFacts>
 }
 
-export function EventFacts({ event }) {
+export function EventFacts({ event, children }) {
   const { state } = useLocation()
   const saved = SAVED[state?.saved]
   const heading = useRef(null)
@@ -77,6 +78,7 @@ export function EventFacts({ event }) {
           {paragraphs(event.description).map((text, index) => <p key={index}>{text}</p>)}
         </div>
       )}
+      {children}
       <div className="ws-auth-aside"><TextLink to="/admin/academy/events">All events</TextLink></div>
     </section>
   )

@@ -36,3 +36,29 @@
 
 .ws-admin-form { max-width: 720px; }
 .ws-admin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+
+/* Sessions and their confirmations (Milestone B-2a). */
+.ws-admin-sessions { display: flex; flex-direction: column; gap: 16px; padding-top: 24px; border-top: 2px solid var(--ws-ink); }
+.ws-admin-sessions h2 { font-size: 24px; font-weight: 800; font-stretch: var(--ws-width-heading); letter-spacing: -.01em; }
+.ws-admin-sessions h2:focus, .ws-admin-confirm h4:focus { outline: none; }
+.ws-admin-session-list { border-bottom: 1px solid var(--ws-rule); }
+.ws-admin-session { display: flex; flex-direction: column; gap: 8px; padding: 18px 0; }
+.ws-admin-session h3 { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.ws-admin-when { font-size: 16px; font-variant-numeric: tabular-nums; }
+.ws-admin-session-facts { display: grid; gap: 4px; max-width: 820px; font-size: 15px; line-height: 1.45; }
+.ws-admin-session-facts div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 5fr); gap: 16px; }
+.ws-admin-session-facts dd { overflow-wrap: anywhere; white-space: pre-line; }
+.ws-admin-confirm { max-width: 720px; gap: 14px; padding: 16px; border: 2px solid var(--ws-ink); font-size: 16px; line-height: 1.5; }
+.ws-admin-confirm h4 { font-size: 18px; font-weight: 800; font-stretch: var(--ws-width-heading); }
+.ws-admin-zone { font-weight: 700; color: var(--ws-ink); }
+.ws-time-choice { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--ws-rule); font-size: 15px; }
+.ws-time-choice legend, .ws-time-choice .ws-consent label {
+  padding: 0; font-size: 15px; line-height: 1.45; letter-spacing: 0; text-transform: none; font-stretch: var(--ws-width-voice);
+}
+.ws-time-choice legend { margin-bottom: 6px; font-weight: 700; }
+.ws-time-choice .ws-consent label { font-weight: 400; }
+
+@media (max-width: 720px) {
+  .ws-admin-session-facts div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+.ws-time-choice input[type='radio'] { width: 20px; height: 20px; min-height: 0; margin: 2px 0 0; padding: 0; accent-color: var(--ws-ink); }

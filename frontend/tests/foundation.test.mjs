@@ -71,7 +71,10 @@ test('Archivo is self-hosted and width carries hierarchy', async () => {
   assert.doesNotMatch(html, /fonts\.googleapis|fonts\.gstatic/)
   const { dependencies } = JSON.parse(pkg)
   // No animation, chart, image or data-fetching libraries: the homepage is React and CSS.
-  assert.deepEqual(Object.keys(dependencies).sort(), ['@fontsource-variable/archivo', 'react', 'react-dom', 'react-router-dom'])
+  // The one exception is the admin console's Temporal polyfill (Issue #106 B-2a), pinned
+  // exactly and loaded only in the lazy admin chunk (scripts/check-production-bundle.mjs).
+  assert.deepEqual(Object.keys(dependencies).sort(), ['@fontsource-variable/archivo', 'react', 'react-dom', 'react-router-dom', 'temporal-polyfill'])
+  assert.equal(dependencies['temporal-polyfill'], '1.0.5', 'pinned exactly')
 })
 
 test('under 900px the open menu is a second header row, so the top row never reflows', async () => {
