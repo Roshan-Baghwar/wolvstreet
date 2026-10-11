@@ -3,7 +3,7 @@ import { apiRequest } from './client.js'
 // The admin Academy API (backend app/api/routes/academy_admin.py), ADMIN only:
 // every call is authorized again by the server (get_current_admin), whatever
 // the page shows. Milestone B-1 uses the event list, create, read and edit;
-// B-2a adds sessions. Event lifecycle actions, the roster, attendance and
+// B-2a adds sessions; B-2b the event lifecycle. The roster, attendance and
 // resources are later slices. Writes are same-origin, so the browser's Origin and
 // Sec-Fetch-Site headers are the CSRF defence (D-44): no token.
 const BASE = '/academy/admin/events'
@@ -28,6 +28,24 @@ export function createAdminEvent(fields) {
 // A partial edit (EventUpdate): only the fields sent change.
 export function updateAdminEvent(eventId, changes) {
   return apiRequest(`${BASE}/${encodeURIComponent(eventId)}`, { method: 'PATCH', json: changes })
+}
+
+// --- Event lifecycle (Milestone B-2b) -------------------------------------------------------------
+
+// DRAFT → PUBLISHED; the server requires a scheduled session (BR-11).
+export function publishAdminEvent(eventId) {
+  return apiRequest(`${BASE}/${encodeURIComponent(eventId)}/publish`, { method: 'POST' })
+}
+
+// PUBLISHED → CANCELLED with a public reason; its scheduled sessions are
+// cancelled with it (BR-14). Registrations are not changed.
+export function cancelAdminEvent(eventId, reason) {
+  return apiRequest(`${BASE}/${encodeURIComponent(eventId)}/cancel`, { method: 'POST', json: { reason } })
+}
+
+// PUBLISHED → COMPLETED, once no session is scheduled (BR-15).
+export function completeAdminEvent(eventId) {
+  return apiRequest(`${BASE}/${encodeURIComponent(eventId)}/complete`, { method: 'POST' })
 }
 
 // --- Sessions (Milestone B-2a) -------------------------------------------------------------------

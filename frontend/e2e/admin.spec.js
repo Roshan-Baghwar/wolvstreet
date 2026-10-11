@@ -98,7 +98,9 @@ test('admin: create a draft, edit it, and a duplicate slug is refused on the fie
   await expect(facts).toContainText('CapacityUnlimited')
   await expect(facts).toContainText('Registration opensAt publication')
   await expect(facts).toContainText('Registration closesWhen the first session starts')
-  await expect(page.getByRole('button', { name: /publish|cancel|complete/i })).toHaveCount(0) // no lifecycle actions in B-1
+  // A draft without sessions cannot be published yet (B-2b), and has nothing to cancel or complete.
+  await expect(page.getByRole('button', { name: 'Publish event' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: /cancel|complete/i })).toHaveCount(0)
 
   await page.getByRole('link', { name: 'Edit event' }).click()
   await page.getByRole('button', { name: 'Save changes' }).click()

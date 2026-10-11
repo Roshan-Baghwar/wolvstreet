@@ -1,28 +1,21 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { useLocation, useOutletContext } from 'react-router-dom'
-import { cancelEventSession, completeEventSession, listEventSessions } from '../../api/academyAdmin'
+import { useOutletContext } from 'react-router-dom'
+import { cancelEventSession, completeEventSession } from '../../api/academyAdmin'
 import { ButtonLink } from '../../components/actions/Actions'
 import { instantLabel } from '../../components/academy/eventDetail'
 import { adminFailure, deliveryName, isEditable, SAVE_MESSAGES } from '../../components/admin/adminEvents'
-import { endsInFuture, entryZone, entryZoneKnown, SESSION_DONE, sessionEditable, sessionStatusName, sessionWhen } from '../../components/admin/adminSessions'
+import { endsInFuture, entryZone, entryZoneKnown, sessionEditable, sessionStatusName, sessionWhen } from '../../components/admin/adminSessions'
 import { FormMessage, TextAreaField } from '../../components/forms/Form'
-import { useAdminRead } from '../../hooks/useAdminRead'
 
 // The event's sessions on its admin page (Milestone B-2a): every session with
 // its times in its entry zone, and, while the event is a draft or published,
 // Add session, Edit, and the two session actions. Cancelling or completing
 // a session is confirmed in an inline panel and sent once; cancelling a
-// session never cancels the event. Event lifecycle actions are B-2b.
-export default function EventSessions({ event }) {
-  const { state } = useLocation()
-  const [round, setRound] = useState(0)
-  const [done, setDone] = useState(SESSION_DONE[state?.session] ?? null)
-  const onDone = kind => { setDone(SESSION_DONE[kind] ?? null); setRound(value => value + 1) }
-  return <SessionList key={round} event={event} done={done} onDone={onDone} onReload={() => { setDone(null); setRound(value => value + 1) }} />
-}
-
-function SessionList({ event, done, onDone, onReload }) {
-  const sessions = useAdminRead(signal => listEventSessions(event.id, { signal }))
+// session never cancels the event. The sessions read is the event page's,
+// shared with the lifecycle actions (B-2b); after any action the page reads
+// the event and its sessions again.
+export default function EventSessions({ event, sessions, notice = null, onDone, onReload }) {
+  const done = notice?.focus === 'sessions' ? notice.text : null
   const heading = useRef(null)
   useEffect(() => { if (done && sessions.status === 'ready') heading.current?.focus() }, [done, sessions.status])
   const editable = isEditable(event)
@@ -170,7 +163,7 @@ export function SessionConfirm({ kind, session, event, name, onClose, onDone, on
       {cancelling && (
         <TextAreaField
           id={`${id}-reason`} name="reason" label="Reason" value={reason} rows={3} maxLength={500} required error={error}
-          hint="Required. Up to 500 characters. It is shown with the cancelled session."
+          hint="Required, 1–500 characters. It is shown publicly with the cancelled session on the event page."
           onChange={change => setReason(change.target.value)}
         />
       )}
