@@ -62,7 +62,7 @@ test('the registration form appears only inside a valid intent; without one, the
   await page.goto('/auth/register')
   await expect(page.getByRole('heading', { level: 1, name: 'Registration' })).toBeVisible()
   await expect(page.locator('form')).toHaveCount(0)
-  await expect(page.getByText('Event registration is not open yet, so an account cannot be created here.')).toBeVisible()
+  await expect(page.getByText('Accounts are created when you register for an Academy event: choose an event and use Register on its page.')).toBeVisible()
 
   await page.goto('/auth/register?intent=academy.event.register&slug=Not_Valid')
   await expect(page).toHaveURL('/auth/register')
@@ -164,9 +164,12 @@ test('register → check-email → the emailed link in another tab → verify �
   await verification.getByLabel('Email', { exact: true }).fill(address)
   await verification.getByLabel('Password', { exact: true }).fill(CANDIDATE)
   await verification.getByRole('button', { name: 'Sign in' }).click()
-  await expect(verification).toHaveURL('/account') // no participant destination yet
-  await expect(verification.getByText(address)).toBeVisible()
-  expect(await stored(verification)).toBe(intent) // kept for the flow that will use it
+  // The intent resumes to its destination (Issue #106 Slice D-b). risk-weekend
+  // is not a seeded event, so it is shown as unavailable and the intent is
+  // kept; registering is proven in academy.spec.js.
+  await expect(verification).toHaveURL('/my-academy/register/risk-weekend')
+  await expect(verification.getByRole('heading', { level: 1, name: 'This event isn’t available' })).toBeVisible()
+  expect(await stored(verification)).toBe(intent)
 })
 
 test('an existing address gets the same answer, and the form works with the keyboard alone', async ({ page }) => {
@@ -387,14 +390,14 @@ test('signing in before verifying leads to check-email with the address remember
   await expect(page.getByLabel('Email', { exact: true })).toHaveValue(address)
 })
 
-test('a signed-in visitor is sent home from registration but may still use check-email and verify', async ({ page }) => {
+test('a signed-in visitor is sent on from registration but may still use check-email and verify', async ({ page }) => {
   await page.goto('/auth/sign-in')
   await page.getByLabel('Email', { exact: true }).fill(account(9))
   await page.getByLabel('Password', { exact: true }).fill(identity.password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page).toHaveURL('/account')
   await page.goto(`/auth/register${ENTRY}`)
-  await expect(page).toHaveURL('/account')
+  await expect(page).toHaveURL('/my-academy/register/risk-weekend') // the intent's destination
   await page.goto('/auth/check-email')
   await expect(page.getByRole('heading', { level: 1, name: 'Verify your email address' })).toBeVisible()
   await page.goto('/auth/verify#token=e2e-signed-in-token')

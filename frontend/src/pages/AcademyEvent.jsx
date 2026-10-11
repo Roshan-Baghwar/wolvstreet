@@ -1,13 +1,13 @@
 import { Link, useParams } from 'react-router-dom'
-import { ButtonLink, TextLink } from '../components/actions/Actions'
+import { AppButtonLink, TextLink } from '../components/actions/Actions'
 import { instantLabel, needsPolicy, paragraphs, registrationState, timezoneLabel } from '../components/academy/eventDetail'
 import { deliveryLabel, eventTypeLabel, eventWhen } from '../components/home/eventFormat'
 import { parseInstant } from '../api/academy'
 import { EVENT_PAGE as COPY } from '../content/academy'
-import { ACCESS } from '../content/site'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { policyAvailability, useParticipationPolicy } from '../hooks/useParticipationPolicy'
 import { usePublicEvent } from '../hooks/usePublicEvent'
+import { registrationEntry } from '../intent/returnIntent'
 import './AcademyEvent.css'
 
 // An Academy event (UX specification §14.1, "Event: decide"): what it is,
@@ -88,9 +88,9 @@ export function EventPage({ status, event, retry, now, policy }) {
             <p className="ws-event-register-note">{state.note}</p>
             {state.action ? (
               <>
-                <ButtonLink to={ACCESS.to} aria-describedby="event-account-note">
+                <AppButtonLink to={registrationEntry(event.slug)} aria-describedby="event-account-note">
                   <span>{state.action}<span className="ws-visually-hidden"> for {event.title}</span></span><span aria-hidden="true">→</span>
-                </ButtonLink>
+                </AppButtonLink>
                 <p className="ws-event-register-note" id="event-account-note">{COPY.accountNote}</p>
               </>
             ) : (

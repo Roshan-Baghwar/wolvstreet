@@ -85,6 +85,7 @@ export function VerifyForm({ token, verified = false, onVerified, submit = verif
           <h1 id="page-title" ref={heading} tabIndex={-1}>Email address verified</h1>
         </div>
         <p className="ws-auth-line" role="status">Your email address is verified. Sign in to continue.</p>
+        <p className="ws-auth-line">Verifying does not sign you in or register you for an event. If you were registering for an event, sign in and confirm your registration on the event’s page.</p>
         <ButtonLink to="/auth/sign-in">Sign in</ButtonLink>
       </section>
     )

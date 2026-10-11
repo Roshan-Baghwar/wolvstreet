@@ -12,6 +12,13 @@ security-email worker, with the backend's local SMTP catcher provider
 local provider path only: there is no production email vendor (D-22), and
 nothing here says anything about real delivery.
 
+Academy event registration (Issue #106 Slice D-b) runs in the Academy spec's
+draft mode (§9.9.3): ENVIRONMENT is explicitly "test", the database is this
+throwaway one, and the published participation-policy version is the one
+draft identifier the frontend knows (draft-academy-participation). Evidence
+recorded here is test data, never policy evidence. The Academy events the
+suite needs are seeded below (e2e/academy.json names them).
+
 The database is SQLite in a temporary directory, built from the models as the
 backend's own HTTP tests build theirs (PostgreSQL behaviour is covered by the
 backend's PostgreSQL suites). The process runs from that directory, so
@@ -38,6 +45,7 @@ from pathlib import Path
 E2E = Path(__file__).resolve().parent
 BACKEND = E2E.parent.parent / "backend"
 IDENTITY = json.loads((E2E / "identity.json").read_text(encoding="utf-8"))
+ACADEMY = json.loads((E2E / "academy.json").read_text(encoding="utf-8"))
 SMTP_PORT = 2525
 MAILBOX_PORT = 8025  # GET / → every caught message, as JSON
 
@@ -54,6 +62,7 @@ os.environ.update({
     "BREACHED_PASSWORD_CHECK": "disabled",
     "TERMS_OF_SERVICE_VERSION": "terms-e2e-1",
     "PRIVACY_POLICY_VERSION": "privacy-e2e-1",
+    "ACADEMY_PARTICIPATION_POLICY_VERSION": ACADEMY["policy_version"],  # draft mode, test only (§9.9.3)
     "SECURITY_EMAIL_LOCAL_SMTP_ENABLED": "true",
     "SECURITY_EMAIL_LOCAL_SMTP_HOST": "127.0.0.1",
     "SECURITY_EMAIL_LOCAL_SMTP_PORT": str(SMTP_PORT),
@@ -143,6 +152,49 @@ with Session(engine) as session:
         create_user(session, email=IDENTITY["email"].replace("{n}", str(n)), password=IDENTITY["password"],
                     full_name=IDENTITY["full_name"])
     session.commit()
+
+
+def seed_academy() -> None:
+    """The published Academy events of e2e/academy.json, each with one online
+    session a week ahead. "fill" places a seeded registration (through the
+    real registration service, so with its acknowledgement) to make an event
+    full."""
+    from datetime import timedelta
+
+    from app.core.time import utc_now_naive
+    from app.models import (AcademyDeliveryMode, AcademyEvent, AcademyEventSession, AcademyEventStatus,
+                            AcademyEventType, AcademyParticipationPolicy)
+    from app.services import academy_registrations
+
+    now = utc_now_naive()
+    with Session(engine) as session:
+        operator = create_user(session, email=ACADEMY["operator_email"], password=IDENTITY["password"], full_name="E2E Operator")
+        filler = create_user(session, email=ACADEMY["filler_email"], password=IDENTITY["password"], full_name="E2E Filler")
+        session.commit()
+        for spec in ACADEMY["events"]:
+            event = AcademyEvent(
+                slug=spec["slug"], title=spec["title"], event_type=AcademyEventType.OPEN_SESSION,
+                status=AcademyEventStatus.PUBLISHED, published_at=now - timedelta(days=3),
+                delivery_mode=AcademyDeliveryMode.ONLINE, timezone="Asia/Kolkata",
+                capacity=spec.get("capacity"), waitlist_enabled=spec.get("waitlist", False),
+                registration_closes_at=now - timedelta(days=1) if spec.get("closed") else None,
+                participation_policy=AcademyParticipationPolicy.ACADEMY_PARTICIPATION if spec.get("covered", True) else None,
+                created_by_id=operator.id, updated_by_id=operator.id,
+            )
+            session.add(event)
+            session.flush()
+            starts_at = now + timedelta(days=7)
+            session.add(AcademyEventSession(event_id=event.id, starts_at=starts_at, ends_at=starts_at + timedelta(hours=2),
+                                            delivery_mode=AcademyDeliveryMode.ONLINE, created_by_id=operator.id,
+                                            updated_by_id=operator.id))
+            session.commit()
+            if spec.get("fill"):
+                academy_registrations.register(session, event.id, user_id=filler.id,
+                                               participation_policy_version=ACADEMY["policy_version"])
+                session.commit()
+
+
+seed_academy()
 
 stop_worker = threading.Event()
 threading.Thread(target=run_worker, args=(engine, LocalSmtpProvider(get_settings()), stop_worker), daemon=True).start()

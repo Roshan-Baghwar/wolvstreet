@@ -32,16 +32,33 @@ export const ENTRY_PARAM = 'intent'
 const SLUG = /^[a-z0-9-]{1,100}$/
 
 // The closed registry. Each kind names its parameters with their exact
-// validation and the internal destination it maps to. `destination` is null
-// while the destination does not exist: academy.event.register's participant
-// page is not yet designed or authorized, so an intent of that kind is kept
-// but cannot be resumed (Issue #98, R2). Kinds are added only with their flows.
+// validation and the internal destination it maps to, built from the
+// validated parameters only. academy.event.register resumes to the Academy
+// event-registration destination (Issue #106 Slice D-b, D-1), which re-reads
+// the event and asks for an explicit confirmation; resuming never registers.
+// Kinds are added only with their flows.
 export const INTENT_KINDS = Object.freeze({
   'academy.event.register': Object.freeze({
     params: Object.freeze({ slug: value => typeof value === 'string' && SLUG.test(value) }),
-    destination: null,
+    destination: ({ slug }) => registrationPath(slug),
   }),
 })
+
+// The Academy event-registration destination on the application host.
+export const REGISTRATION_PATH_PREFIX = '/my-academy/register/'
+export function registrationPath(slug) {
+  if (typeof slug !== 'string' || !SLUG.test(slug)) throw new Error(`Not an event slug: ${JSON.stringify(slug)}`)
+  return `${REGISTRATION_PATH_PREFIX}${slug}`
+}
+
+// An intent-bearing entry to the destination for `slug` (a deliberate entry,
+// written by the application host's entry hook when it is opened).
+export function registrationEntry(slug, path = registrationPath(slug)) {
+  return `${path}?${ENTRY_PARAM}=academy.event.register&slug=${slug}`
+}
+
+// Whether `slug` is a valid event slug for the registry.
+export const isEventSlug = value => typeof value === 'string' && SLUG.test(value)
 
 function validParams(kind, params) {
   const spec = INTENT_KINDS[kind]?.params

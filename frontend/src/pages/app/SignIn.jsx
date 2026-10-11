@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { TextLink } from '../../components/actions/Actions'
 import { signIn } from '../../api/auth'
 import { useCountdown } from '../../hooks/useCountdown'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { parseIntentEntry } from '../../intent/returnIntent'
 import { signedInDestination } from '../../session/destinations'
 import { SessionPending } from '../../session/RequireSession'
 import { ANONYMOUS, AUTHENTICATED, RESOLVING } from '../../session/sessionModel'
@@ -14,10 +15,15 @@ import './Auth.css'
 
 // /auth/sign-in. Signed in already → signedInDestination(). Anonymous or
 // unavailable → the form (an outage must not hide it). While /auth/me is
-// first in flight, a neutral state.
+// first in flight, a neutral state. A signed-in visitor arriving with intent
+// parameters waits until AppLayout's entry hook has written the intent and
+// removed them (its effect runs after this page renders), so the intent's
+// destination is the one followed.
 export default function SignIn() {
   useDocumentTitle('Sign in')
   const { status, refresh, signedOut } = useSession()
+  const { search } = useLocation()
+  if (status === AUTHENTICATED && parseIntentEntry(search).present) return <SessionPending />
   if (status === AUTHENTICATED) return <Navigate to={signedInDestination()} replace />
   if (status === RESOLVING) return <SessionPending />
   return <SignInForm refresh={refresh} signedOut={signedOut === true} />
@@ -103,7 +109,7 @@ export function SignInForm({ refresh, signedOut = false, submit = signIn }) {
         <button type="submit" className="ws-button" disabled={pending || wait > 0}>{pending ? 'Signing in' : 'Sign in'}</button>
       </form>
       <div className="ws-auth-aside">
-        <p>Accounts are created when you register for an Academy event. Event registration is not open yet.</p>
+        <p>Accounts are created when you register for an Academy event, from the event’s page.</p>
         <TextLink to="/academy">Browse the Academy</TextLink>
       </div>
     </section>

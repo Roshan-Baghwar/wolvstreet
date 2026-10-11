@@ -2,10 +2,10 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { register } from '../../api/auth'
 import { TextLink } from '../../components/actions/Actions'
+import { EventContextBySlug } from '../../components/academy/EventContext'
 import { Consent, Field, FormMessage } from '../../components/forms/Form'
 import { useCountdown } from '../../hooks/useCountdown'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
-import { usePublicEvent } from '../../hooks/usePublicEvent'
 import { useRegistrationTerms } from '../../hooks/useRegistrationTerms'
 import { parseIntentEntry, returnIntent } from '../../intent/returnIntent'
 import { signedInDestination } from '../../session/destinations'
@@ -16,13 +16,13 @@ import { AUTHENTICATED, RESOLVING } from '../../session/sessionModel'
 import { useSession } from '../../session/useSession'
 import './Auth.css'
 
-// /auth/register (Issue #98 slice B). Standalone registration is an open
-// product question (FQ-20), so the form is shown only inside an intent: a
-// valid, unexpired academy.event.register return intent (D-18). That is a
-// presentation gate, not authorization: the API is public by design and
-// decides everything. Without an intent the page explains where accounts
-// come from and shows no form. Nothing in the public product emits such an
-// intent yet, so registration is deliberately unreachable from it.
+// /auth/register (Issue #98 slice B). There is no standalone signup (FQ-20,
+// Issue #106): the form is shown only inside an intent, a valid, unexpired
+// academy.event.register return intent (D-18), which an event's Register
+// action creates. That is a presentation gate, not authorization or a
+// backend boundary: the API is public by design and decides everything.
+// Without an intent the page explains where accounts come from and shows no
+// form. Creating an account never registers anyone for an event.
 export default function Register() {
   useDocumentTitle('Register')
   const { status } = useSession()
@@ -36,6 +36,9 @@ export default function Register() {
     if (!parseIntentEntry(search).present) setIntent(returnIntent.read())
   }, [key, search])
 
+  // As on sign-in: with intent parameters still in the address, the entry
+  // hook has not written the intent yet, so wait for it.
+  if (status === AUTHENTICATED && parseIntentEntry(search).present) return <SessionPending />
   if (status === AUTHENTICATED) return <Navigate to={signedInDestination()} replace />
   if (status === RESOLVING || intent === undefined) return <SessionPending />
   if (intent?.kind !== 'academy.event.register') return <RegistrationFallback />
@@ -49,7 +52,7 @@ export function RegistrationFallback() {
         <p className="ws-info">WOLVSTREET identity</p>
         <h1 id="page-title">Registration</h1>
       </div>
-      <p className="ws-auth-line">Accounts are created when you register for an Academy event. Event registration is not open yet, so an account cannot be created here.</p>
+      <p className="ws-auth-line">Accounts are created when you register for an Academy event: choose an event and use Register on its page.</p>
       <div className="ws-auth-aside">
         <TextLink to="/academy">Browse the Academy</TextLink>
         <TextLink to="/auth/sign-in">Sign in</TextLink>
@@ -68,18 +71,6 @@ function RegistrationPage({ intent, onCancel }) {
   return <RegistrationForm intent={intent} terms={terms} onCancel={onCancel} onRegistered={onRegistered} />
 }
 
-// The intent's context strip (UX §13.1): what the account is being created
-// for, with a visible way to stop.
-function IntentContext({ slug, onCancel }) {
-  const event = usePublicEvent(slug)
-  return (
-    <aside className="ws-intent" aria-label="What you are doing">
-      <p className="ws-info">Academy event registration</p>
-      <p className="ws-intent-title">{event.status === 'ready' ? event.event.title : slug}</p>
-      <button type="button" className="ws-text-link" onClick={onCancel}><span>Cancel</span></button>
-    </aside>
-  )
-}
 
 // The form itself; `terms` is useRegistrationTerms()'s state. It can be
 // submitted only with discovered versions, sent back exactly as received.
@@ -134,8 +125,8 @@ export function RegistrationForm({ intent, terms, onCancel, onRegistered, submit
         <p className="ws-info">WOLVSTREET identity</p>
         <h1 id="page-title">Create your account</h1>
       </div>
-      <IntentContext slug={intent.params.slug} onCancel={onCancel} />
-      <p className="ws-auth-line">One WOLVSTREET identity is used across every environment. After registering, you verify your email address, then sign in.</p>
+      <EventContextBySlug slug={intent.params.slug} onCancel={onCancel} />
+      <p className="ws-auth-line">One WOLVSTREET identity is used across every environment. After registering, you verify your email address, then sign in and confirm your event registration.</p>
       <FormMessage failure={failure} wait={wait} messageRef={message} />
       {terms.status === 'loading' && <p className="ws-info" aria-live="polite">Loading the current Terms of Service and Privacy Policy.</p>}
       {terms.status === 'unavailable' && <p className="ws-auth-status" role="status">Registration is not available yet: the Terms of Service and Privacy Policy are not published.</p>}

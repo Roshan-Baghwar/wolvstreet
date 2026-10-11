@@ -21,6 +21,22 @@ export function getParticipationPolicy({ signal } = {}) {
   return apiRequest('/academy/participation-policy', { signal, cache: 'no-store' })
 }
 
+// The caller's registrations (participant API, session cookie), grouped
+// {upcoming, past, cancelled}; each carries event_id, status and the latest
+// acknowledgement.
+export function listMyRegistrations({ signal } = {}) {
+  return apiRequest('/academy/me/registrations', { signal })
+}
+
+// Register for an event, acknowledging exactly the policy version that was
+// shown (Academy spec §9.9.4). 201 created; 200 returned or re-activated.
+export function registerForEvent({ eventId, participationPolicyVersion }) {
+  return apiRequest('/academy/me/registrations', {
+    method: 'POST',
+    json: { event_id: eventId, participation_policy_version: participationPolicyVersion },
+  })
+}
+
 // The backend serialises instants as naive UTC ("2026-10-10T13:00:00"), so an
 // instant without an offset is read as UTC, never as the visitor's local time.
 export function parseInstant(value) {

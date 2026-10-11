@@ -39,3 +39,14 @@
 .ws-auth-part h2 { font-size: 20px; font-weight: 800; font-stretch: var(--ws-width-heading); letter-spacing: -.01em; }
 .ws-auth-part { display: flex; flex-direction: column; gap: 8px; padding-top: 20px; border-top: 1px solid var(--ws-rule); }
 .ws-auth-head h1:focus { outline: none; }
+
+/* Academy event registration (Issue #106 Slice D-b). */
+.ws-intent-details { flex-basis: 100%; font-size: 15px; line-height: 1.45; color: var(--ws-ink-2); }
+.ws-bridge-choices { display: flex; flex-wrap: wrap; gap: 12px; }
+.ws-button.ws-button-secondary { background: transparent; color: var(--ws-ink); outline: 1px solid var(--ws-ink); outline-offset: -1px; }
+.ws-button.ws-button-secondary:hover { background: var(--ws-ink); color: var(--ws-bone); }
+.ws-policy { display: flex; flex-direction: column; gap: 12px; max-width: 62ch; padding: 20px 0 0; border-top: 1px solid var(--ws-rule); font-size: 16px; line-height: 1.55; }
+.ws-policy h2 { font-size: 20px; font-weight: 800; font-stretch: var(--ws-width-heading); letter-spacing: -.01em; }
+.ws-policy-draft { padding: 10px 14px; border: 2px dashed var(--ws-ink); font-size: 14px; font-weight: 700; line-height: 1.4; }
+.ws-confirm-sessions { display: flex; flex-direction: column; gap: 4px; padding-left: 20px; font-size: 15px; line-height: 1.45; }
+.ws-form .ws-consent { width: 100%; }

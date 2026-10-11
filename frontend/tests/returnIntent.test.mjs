@@ -6,9 +6,8 @@ import {
 import { HOME_PATH, signedInDestination } from '../src/session/destinations.js'
 import { sessionFromError } from '../src/session/sessionModel.js'
 
-// Issue #98 slice C: the D-18 return-intent module. These tests prove the
-// module's rules; they do not prove end-to-end resumption, which needs the
-// participant destination (not yet designed or authorized).
+// Issue #98 slice C: the D-18 return-intent module, with the destination
+// Issue #106 Slice D-b added (end-to-end resumption is in e2e/).
 
 const T0 = Date.parse('2026-10-09T10:00:00Z')
 const ENTRY = '?intent=academy.event.register&slug=risk-weekend'
@@ -177,7 +176,7 @@ test('8. the verification link, opened in another tab, neither overwrites nor de
 })
 
 test('9. no path, URL or unsupported kind becomes a destination', () => {
-  assert.equal(intentDestination({ kind: 'academy.event.register', params: { slug: 'risk-weekend' } }), null, 'its destination does not exist yet (R2)')
+  assert.equal(intentDestination({ kind: 'academy.event.register', params: { slug: 'risk-weekend' } }), '/my-academy/register/risk-weekend')
   for (const intent of [
     null, undefined, {}, { kind: 'lab.apply', params: {} }, { kind: 'academy.event.register', params: { slug: '//evil.example' } },
     { kind: 'academy.event.register', params: { slug: 'a', destination: '/admin' } }, { kind: '/admin', params: {} }, { kind: 'https://evil.example', params: {} },
@@ -185,11 +184,11 @@ test('9. no path, URL or unsupported kind becomes a destination', () => {
   for (const search of ['?intent=/admin', '?intent=https://evil.example', '?intent=academy.event.register&slug=https://evil.example', '?next=https://evil.example', '?return_to=/admin']) {
     assert.equal(parseIntentEntry(search).intent, null, search)
   }
-  // Sign-in leads home while the only kind has no destination, and keeps the intent.
+  // Sign-in leads to the intent's destination without consuming it; with no intent, home.
   const { store, raw } = setup()
   store.enter(ENTRY)
-  assert.equal(signedInDestination(store), HOME_PATH)
-  assert.ok(raw(), 'not consumed by an unavailable destination')
+  assert.equal(signedInDestination(store), '/my-academy/register/risk-weekend')
+  assert.ok(raw(), 'the destination consumes it, not sign-in')
   assert.equal(signedInDestination(setup().store), HOME_PATH)
 })
 

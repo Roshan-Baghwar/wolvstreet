@@ -103,7 +103,7 @@ test('registration without a valid intent: the fallback, never a form', async ()
   const html = inRouter(createElement(RegistrationFallback))
   assert.match(html, /<h1 id="page-title">Registration<\/h1>/)
   assert.doesNotMatch(html, /<form|<input/)
-  assert.match(text(html), /Accounts are created when you register for an Academy event\. Event registration is not open yet, so an account cannot be created here\./)
+  assert.match(text(html), /Accounts are created when you register for an Academy event: choose an event and use Register on its page\./)
   assert.match(html, /href="\/academy"/)
   assert.match(html, /href="\/auth\/sign-in"/)
   // The route itself: neutral until the session and the intent are read.
@@ -168,12 +168,17 @@ test('check-email: usable directly, explicit resend, no delivery or account clai
   }
   const source = await (await import('node:fs/promises')).readFile(new URL('../src/pages/app/CheckEmail.jsx', import.meta.url), 'utf8')
   const copy = Object.fromEntries([...source.match(/const CHECK_EMAIL_COPY[\s\S]*?\}\)/)[0].matchAll(/(\w+): '([^']+)'/g)].map(([, key, value]) => [key, value]))
-  assert.deepEqual(Object.keys(copy), ['received', 'lead', 'resend', 'accepted'])
+  assert.deepEqual(Object.keys(copy), ['received', 'lead', 'resend', 'accepted', 'intent'])
   for (const [key, value] of Object.entries(copy)) assert.equal(promises(value), false, `${key}: ${value}`)
   // A resend 202 only acknowledges the request (PR #101 review): it says
   // nothing about whether a link was issued, let alone delivered.
   assert.match(copy.accepted, /^Request received\./)
   assert.match(copy.accepted, /cannot confirm whether a verification link was issued or delivered/)
+  // X-1, X-6 (Issue #106 Slice D-b): with an event-registration intent in this browser, the event in context and what verifying does not do.
+  assert.doesNotMatch(direct, /What you are doing|this event to confirm/, 'no context without an intent')
+  const withIntent = inRouter(createElement(CheckEmailForm, { registered: true, eventSlug: 'risk-fundamentals' }))
+  assert.match(withIntent, /<aside class="ws-intent" aria-label="What you are doing">/)
+  assert.match(text(withIntent), /sign in in this browser and you will be brought back to this event to confirm your registration\. If you verify on another device, sign in there and open the event again\. Verifying alone does not sign you in or register you\./)
 })
 
 // An affirmative promise that a link or email was or will be issued, sent or

@@ -7,6 +7,16 @@ export function ButtonLink({ to, className = '', children, ...rest }) {
   return <Link to={to} className={`ws-button ${className}`.trim()} {...rest}>{children}</Link>
 }
 
+// The C3 button into the application host: a router link on the same
+// origin, a plain link when the application is on its own host (appUrl).
+// `to` is a fixed internal path, never a value from the address bar.
+export function AppButtonLink({ to, className = '', children, ...rest }) {
+  const classes = `ws-button ${className}`.trim()
+  return isCrossOrigin()
+    ? <a href={appUrl(to)} className={classes} {...rest}>{children}</a>
+    : <Link to={to} className={classes} {...rest}>{children}</Link>
+}
+
 // The C3 text link: condensed caps over a 2px ultramarine rule.
 export function TextLink({ to, arrow = true, className = '', children, ...rest }) {
   return (

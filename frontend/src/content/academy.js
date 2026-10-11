@@ -69,9 +69,9 @@ export const EVENT_PAGE = {
   sessionsTitle: 'Sessions',
   aboutTitle: 'About this event',
   registrationTitle: 'Registration',
-  // Event registration is not yet built (Issue #98 keeps this action until
-  // its destination exists); the action leads to Access, which states that,
-  // instead of to a speculative form.
-  accountNote: 'Registering uses your WOLVSTREET account, through Access. Event registration is not yet open.',
+  // The action is an intent-bearing entry to the registration destination on
+  // the application host (Issue #106 Slice D-b, I-2). It is offered only
+  // while the backend says registration is open.
+  accountNote: 'Registering uses your WOLVSTREET account. You can sign in or create one on the next step, then confirm your registration.',
   otherEvents: 'See other Academy events',
 }

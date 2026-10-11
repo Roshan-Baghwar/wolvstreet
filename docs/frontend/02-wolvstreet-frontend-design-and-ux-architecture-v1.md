@@ -640,7 +640,7 @@ With no global `Sign Up | Log In`, returning users must still reach their enviro
 `[decision, DD-21]`
 
 - It does **not** offer a standalone "Create account" as a peer of "Sign in". A person without an account who reaches Access is offered **intent routes**: "New to WOLVSTREET? Accounts are created when you register for an Academy event or apply to Lab" with links to Academy events and Lab. This keeps identity acquisition attached to intent (DP-02; v2 §48.1: "not a signup website").
-- `[open, FQ-20]` Whether a standalone account creation path should ever exist (e.g. for users who want to "set up first"). Revisit once there is evidence of demand. The identity capability supports it; this is a UX choice.
+- `[decided for the initial product, FQ-20; Issue #106]` No standalone account creation path. Account creation is contextual: the registration form appears only inside an `academy.event.register` intent. This is a presentation gate, **not a backend boundary**: the Layer 1 registration API stays public and is not coupled to Academy, and account creation never registers anyone for an event. A general signup path can be revisited as a separate product decision once the event-registration journey is proven.
 
 ---
 
@@ -1170,7 +1170,7 @@ No statistics section until real, material operating facts exist (§7.6 finding 
 | FQ-17 | Does a "Ways to participate" page add value over the navigation? | Avoiding redundant pages | Usability test |
 | FQ-18 | Signed-in account layer label ("Account", "My WOLVSTREET", name only) | Clarity for multi-environment users | Usability test |
 | FQ-19 | "Access" vs. "Sign in" as the header label | Returning-user speed | Usability test (5–8 returning-user tasks) |
-| FQ-20 | Should standalone account creation (no intent) ever exist? | DP-02 vs. user demand | Revisit with evidence |
+| FQ-20 | Should standalone account creation (no intent) ever exist? | DP-02 vs. user demand | **Decided for the initial product (Issue #106):** no; contextual account creation, a presentation gate, not a backend boundary. Revisit with evidence |
 | ~~FQ-21~~ | *(Resolved: neither; the link carries only its token and verification never signs in, D-18, Issue #94; §13.3.)* | — | — |
 | FQ-22 | Multi-environment default destination: account layer vs. last-used environment | Speed vs. orientation | Usability test |
 | FQ-23 | Mind relationship visibility in the account layer and switcher | Discretion / sensitivity | Product + Mind operating model (v2 §37) |
