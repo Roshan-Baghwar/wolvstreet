@@ -37,6 +37,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 from email import policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -240,6 +241,86 @@ def seed_admin() -> None:
 
 
 seed_admin()
+
+
+def seed_roster() -> None:
+    """The registration roster's fixture (Milestone B-3): one ADMIN for the
+    roster spec, four role-less participants and the three events of
+    e2e/admin.json, published, online and covered, each with one session a
+    week ahead. Every registration goes through the real registration
+    services in the draft policy mode, so each has its acknowledgement.
+
+    The roster event has capacity 1 and a waitlist. In this order: the
+    cancelled participant registers and cancels with their own reason; the
+    requeued participant registers and cancels; the confirmed participant
+    takes the place; the waitlisted participant is waitlisted; the requeued
+    participant registers again, re-activating their row as waitlisted. So the
+    registration order is cancelled, requeued, confirmed, waitlisted, while the
+    waitlist order is waitlisted, requeued; and the requeued row keeps a stale
+    confirmed_at. The cancelled event holds one confirmed registration of the
+    confirmed participant and is then cancelled; the empty event has none."""
+    from datetime import timedelta
+
+    from app.core.time import utc_now_naive
+    from app.models import (AcademyDeliveryMode, AcademyEvent, AcademyEventSession, AcademyEventStatus,
+                            AcademyEventType, AcademyParticipationPolicy, IdentityRole)
+    from app.services import academy_events, academy_registrations
+
+    now = utc_now_naive()
+    with Session(engine) as session:
+        admin = create_user(session, email=ADMIN["roster_admin_email"], password=IDENTITY["password"],
+                            full_name="E2E Roster Admin", roles=[IdentityRole.ADMIN])
+        people = {
+            role: create_user(session, email=ADMIN[f"roster_{role}_email"], password=IDENTITY["password"],
+                              full_name=f"E2E Roster {role.capitalize()}")
+            for role in ("confirmed", "waitlisted", "requeued", "cancelled")
+        }
+        session.commit()
+
+        def event(spec: dict, **fields) -> uuid.UUID:
+            row = AcademyEvent(
+                slug=spec["slug"], title=spec["title"], event_type=AcademyEventType.WORKSHOP,
+                status=AcademyEventStatus.PUBLISHED, published_at=now - timedelta(days=1),
+                delivery_mode=AcademyDeliveryMode.ONLINE, timezone="Asia/Kolkata",
+                participation_policy=AcademyParticipationPolicy.ACADEMY_PARTICIPATION,
+                created_by_id=admin.id, updated_by_id=admin.id, **fields,
+            )
+            session.add(row)
+            session.flush()
+            starts_at = now + timedelta(days=7)
+            session.add(AcademyEventSession(event_id=row.id, starts_at=starts_at, ends_at=starts_at + timedelta(hours=2),
+                                            delivery_mode=AcademyDeliveryMode.ONLINE, created_by_id=admin.id,
+                                            updated_by_id=admin.id))
+            session.commit()
+            return row.id
+
+        def register(event_id: uuid.UUID, role: str):
+            time.sleep(0.02)  # distinct registration times, even with a coarse clock
+            registration = academy_registrations.register(session, event_id, user_id=people[role].id,
+                                                          participation_policy_version=ACADEMY["policy_version"])
+            session.commit()
+            return registration
+
+        def cancel_own(registration, role: str, reason: str | None = None) -> None:
+            academy_registrations.cancel_own_registration(session, registration.id, user_id=people[role].id, reason=reason)
+            session.commit()
+
+        roster = event(ADMIN["roster_event"], capacity=1, waitlist_enabled=True)
+        cancel_own(register(roster, "cancelled"), "cancelled", ADMIN["roster_private_reason"])
+        cancel_own(register(roster, "requeued"), "requeued")
+        register(roster, "confirmed")
+        register(roster, "waitlisted")
+        register(roster, "requeued")
+
+        event(ADMIN["roster_empty_event"])
+
+        cancelled = event(ADMIN["roster_cancelled_event"])
+        register(cancelled, "confirmed")
+        academy_events.cancel_event(session, cancelled, actor_id=admin.id, reason="E2E roster event called off")
+        session.commit()
+
+
+seed_roster()
 
 stop_worker = threading.Event()
 threading.Thread(target=run_worker, args=(engine, LocalSmtpProvider(get_settings()), stop_worker), daemon=True).start()

@@ -64,6 +64,16 @@
 .ws-time-choice input[type='radio'] { width: 20px; height: 20px; min-height: 0; margin: 2px 0 0; padding: 0; accent-color: var(--ws-ink); }
 .ws-admin-stored { font-size: 16px; line-height: 1.5; font-variant-numeric: tabular-nums; }
 
+/* The read-only registration roster (Milestone B-3). */
+.ws-admin-roster { display: flex; flex-direction: column; gap: 16px; padding-top: 24px; border-top: 2px solid var(--ws-ink); }
+.ws-admin-roster h2 { font-size: 24px; font-weight: 800; font-stretch: var(--ws-width-heading); letter-spacing: -.01em; }
+.ws-admin-roster-group { display: flex; flex-direction: column; gap: 4px; }
+.ws-admin-roster-group h3 { font-size: 18px; font-weight: 800; font-stretch: var(--ws-width-heading); }
+.ws-admin-roster-list { border-bottom: 1px solid var(--ws-rule); }
+.ws-admin-registration { display: flex; flex-direction: column; gap: 4px; padding: 14px 0; font-size: 15px; line-height: 1.45; }
+.ws-admin-registration h4 { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.ws-admin-registration p { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
 /* Event lifecycle actions (Milestone B-2b). */
 .ws-admin-lifecycle { display: flex; flex-direction: column; gap: 14px; padding-top: 24px; border-top: 2px solid var(--ws-ink); }
 .ws-admin-lifecycle h2 { font-size: 24px; font-weight: 800; font-stretch: var(--ws-width-heading); letter-spacing: -.01em; }
