@@ -251,7 +251,7 @@ test('session confirmations: a reason to cancel, the event untouched, and a warn
   const confirm = (kind, session = SESSION) => text(inRouter(createElement(SessionConfirm, { kind, session, event: EVENT, name: 'Session 1', onClose: () => {}, onDone: () => {}, onReload: () => {} })))
   const cancel = confirm('cancel')
   assert.match(cancel, /^Cancel Session 1\? The session is cancelled with your reason, and this can’t be undone\. The event itself is not cancelled and keeps its other sessions\. Participants are not notified automatically\./)
-  assert.match(cancel, /Reason Required\. Up to 500 characters\./)
+  assert.match(cancel, /Reason Required, 1–500 characters\. It is shown publicly with the cancelled session on the event page\./, 'the reason is public text')
   assert.match(cancel, /Cancel session Keep as it is$/)
   const future = { ...SESSION, ends_at: '2099-01-01T00:00:00' }
   assert.match(confirm('complete', future), /This session is scheduled to end at Thu 1 Jan 2099, 05:30 GMT\+5:30 \(Asia\/Kolkata\)\. Confirming marks it completed now\./)

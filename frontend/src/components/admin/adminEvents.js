@@ -194,7 +194,8 @@ export const fixedFields = event => (event?.status === 'published' ? PUBLISHED_F
 // What an admin API failure means, by HTTP status and the stable detail.code
 // only (never the message text). Kinds: session-ended, forbidden,
 // origin-rejected, not-found, duplicate-slug, not-editable, invalid-settings,
-// session-not-editable, session-transition, session-settings,
+// event-not-publishable, event-transition, session-not-editable,
+// session-transition, session-settings,
 // invalid-cancellation, fields, unreachable, failed.
 export function adminFailure(error) {
   const { status, code } = error ?? {}
@@ -204,6 +205,8 @@ export function adminFailure(error) {
   if (status === 404 && (code === 'academy_event_not_found' || code === 'academy_session_not_found')) return 'not-found'
   if (status === 409 && code === 'academy_duplicate_slug') return 'duplicate-slug'
   if (status === 409 && code === 'academy_event_not_editable') return 'not-editable'
+  if (status === 409 && code === 'academy_event_not_publishable') return 'event-not-publishable'
+  if (status === 409 && code === 'academy_invalid_event_transition') return 'event-transition'
   if (status === 409 && code === 'academy_session_not_editable') return 'session-not-editable'
   if (status === 409 && code === 'academy_invalid_session_transition') return 'session-transition'
   if (status === 422 && code === 'academy_invalid_event_settings') return 'invalid-settings'

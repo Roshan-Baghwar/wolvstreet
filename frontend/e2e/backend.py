@@ -199,9 +199,10 @@ seed_academy()
 
 
 def seed_admin() -> None:
-    """The admin console's identities (Milestone B-1, B-2a): two ADMIN
-    accounts (one per admin spec, for the login throttle) and one STAFF-only
-    account, all through the real create_user, and the event of
+    """The admin console's identities (Milestone B-1, B-2a, B-2b): three ADMIN
+    accounts (one per admin spec, for the login throttle), one STAFF-only
+    account and one role-less participant for the lifecycle spec, all through
+    the real create_user, and the event of
     e2e/admin.json, published, online and covered, with one session."""
     from datetime import timedelta
 
@@ -215,6 +216,10 @@ def seed_admin() -> None:
                             roles=[IdentityRole.ADMIN])
         create_user(session, email=ADMIN["sessions_admin_email"], password=IDENTITY["password"], full_name="E2E Sessions Admin",
                     roles=[IdentityRole.ADMIN])
+        create_user(session, email=ADMIN["lifecycle_admin_email"], password=IDENTITY["password"], full_name="E2E Lifecycle Admin",
+                    roles=[IdentityRole.ADMIN])
+        create_user(session, email=ADMIN["lifecycle_participant_email"], password=IDENTITY["password"],
+                    full_name="E2E Lifecycle Participant")
         create_user(session, email=ADMIN["staff_email"], password=IDENTITY["password"], full_name="E2E Staff",
                     roles=[IdentityRole.STAFF])
         session.commit()
