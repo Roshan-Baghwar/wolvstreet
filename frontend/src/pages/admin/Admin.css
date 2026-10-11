@@ -1,0 +1,38 @@
+/* The Academy admin console (Milestone B-1): the application host's C3
+   language, set wider and denser for operational lists. Ink-ruled table rows,
+   no fills or cards; state is in words, the current filter in blue. */
+.ws-admin-nav {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; min-height: 52px; padding-inline: var(--ws-pad);
+  border-bottom: 1px solid var(--ws-rule);
+}
+.ws-admin-nav a, .ws-admin-filter a {
+  display: inline-flex; align-items: center; min-height: 44px;
+  font-size: 14px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-stretch: var(--ws-width-action); text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.ws-admin-nav a:hover, .ws-admin-nav a[aria-current='page'], .ws-admin-filter a:hover, .ws-admin-filter a[aria-current='page'] { color: var(--ws-blue); }
+.ws-admin-nav a[aria-current='page'], .ws-admin-filter a[aria-current='page'] { border-bottom-color: var(--ws-blue); }
+
+.ws-admin { display: flex; flex-direction: column; gap: 24px; width: 100%; max-width: calc(1120px + 2 * var(--ws-pad)); padding-block: clamp(32px, 5vw, 64px); }
+.ws-admin-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; }
+.ws-admin-head h1 { overflow-wrap: anywhere; }
+.ws-admin-filter { display: flex; flex-wrap: wrap; gap: 0 20px; }
+
+.ws-admin-table-wrap { overflow-x: auto; }
+.ws-admin-table-wrap:focus-visible { outline: 2px solid var(--ws-focus); outline-offset: 3px; }
+.ws-admin-table { width: 100%; min-width: 720px; border-collapse: collapse; border-top: 1px solid var(--ws-ink); font-size: 15px; line-height: 1.4; }
+.ws-admin-table th, .ws-admin-table td { padding: 12px 16px 12px 0; border-bottom: 1px solid var(--ws-rule); text-align: left; vertical-align: top; }
+.ws-admin-table thead th {
+  font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-stretch: var(--ws-width-information); color: var(--ws-muted);
+}
+.ws-admin-table tbody th { font-weight: 700; }
+.ws-admin-table tbody th a { text-decoration: underline; text-decoration-color: var(--ws-blue); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.ws-admin-table tbody th a:hover { color: var(--ws-blue); }
+.ws-admin-slug { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; color: var(--ws-muted); overflow-wrap: anywhere; }
+
+.ws-admin .ws-facts { max-width: 820px; margin-top: 0; }
+.ws-admin-text { display: flex; flex-direction: column; gap: 10px; max-width: 70ch; font-size: 16px; line-height: 1.55; }
+.ws-admin-text h2 { font-size: 20px; font-weight: 800; font-stretch: var(--ws-width-heading); letter-spacing: -.01em; }
+
+.ws-admin-form { max-width: 720px; }
+.ws-admin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }

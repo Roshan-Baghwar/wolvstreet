@@ -11,12 +11,12 @@
 .ws-form { display: flex; flex-direction: column; align-items: flex-start; gap: 20px; }
 .ws-field { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .ws-field label { font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-stretch: var(--ws-width-action); }
-.ws-field input {
+.ws-field input, .ws-field select, .ws-field textarea {
   width: 100%; min-height: 52px; padding: 0 14px; border: 1px solid var(--ws-ink); background: var(--ws-bone); color: var(--ws-ink);
   font: inherit; font-size: 16px;
 }
-.ws-field input:focus-visible { outline: 2px solid var(--ws-focus); outline-offset: 0; }
-.ws-field input[aria-invalid='true'] { border-width: 2px; border-color: var(--ws-blue); }
+.ws-field :is(input, select, textarea):focus-visible { outline: 2px solid var(--ws-focus); outline-offset: 0; }
+.ws-field :is(input, select, textarea)[aria-invalid='true'] { border-width: 2px; border-color: var(--ws-blue); }
 .ws-field-error { font-size: 14px; line-height: 1.4; }
 .ws-form .ws-button:disabled { background: var(--ws-ink-2); cursor: not-allowed; }
 
@@ -26,7 +26,8 @@
 
 /* Registration and verification (Issue #98 slice B). */
 .ws-field-hint { font-size: 14px; line-height: 1.4; color: var(--ws-ink-2); }
-.ws-field input:disabled { border-color: var(--ws-rule); color: var(--ws-muted); cursor: not-allowed; }
+.ws-field textarea { padding-block: 12px; line-height: 1.5; resize: vertical; }
+.ws-field :is(input, select, textarea):disabled { border-color: var(--ws-rule); color: var(--ws-muted); cursor: not-allowed; }
 .ws-consents { display: flex; flex-direction: column; gap: 14px; width: 100%; margin: 0; padding: 16px 0 0; border: 0; border-top: 1px solid var(--ws-rule); }
 .ws-consents legend { padding: 0; margin-bottom: 4px; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-stretch: var(--ws-width-action); }
 .ws-consent { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; align-items: start; font-size: 16px; line-height: 1.45; }

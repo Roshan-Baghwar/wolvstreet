@@ -46,6 +46,7 @@ E2E = Path(__file__).resolve().parent
 BACKEND = E2E.parent.parent / "backend"
 IDENTITY = json.loads((E2E / "identity.json").read_text(encoding="utf-8"))
 ACADEMY = json.loads((E2E / "academy.json").read_text(encoding="utf-8"))
+ADMIN = json.loads((E2E / "admin.json").read_text(encoding="utf-8"))
 SMTP_PORT = 2525
 MAILBOX_PORT = 8025  # GET / → every caught message, as JSON
 
@@ -195,6 +196,42 @@ def seed_academy() -> None:
 
 
 seed_academy()
+
+
+def seed_admin() -> None:
+    """The admin console's identities (Milestone B-1): one ADMIN and one
+    STAFF-only account, both through the real create_user, and the event of
+    e2e/admin.json, published, online and covered, with one session."""
+    from datetime import timedelta
+
+    from app.core.time import utc_now_naive
+    from app.models import (AcademyDeliveryMode, AcademyEvent, AcademyEventSession, AcademyEventStatus,
+                            AcademyEventType, AcademyParticipationPolicy, IdentityRole)
+
+    now = utc_now_naive()
+    with Session(engine) as session:
+        admin = create_user(session, email=ADMIN["admin_email"], password=IDENTITY["password"], full_name="E2E Admin",
+                            roles=[IdentityRole.ADMIN])
+        create_user(session, email=ADMIN["staff_email"], password=IDENTITY["password"], full_name="E2E Staff",
+                    roles=[IdentityRole.STAFF])
+        session.commit()
+        event = AcademyEvent(
+            slug=ADMIN["event"]["slug"], title=ADMIN["event"]["title"], event_type=AcademyEventType.WORKSHOP,
+            status=AcademyEventStatus.PUBLISHED, published_at=now - timedelta(days=1),
+            delivery_mode=AcademyDeliveryMode.ONLINE, timezone="Asia/Kolkata",
+            participation_policy=AcademyParticipationPolicy.ACADEMY_PARTICIPATION,
+            created_by_id=admin.id, updated_by_id=admin.id,
+        )
+        session.add(event)
+        session.flush()
+        starts_at = now + timedelta(days=10)
+        session.add(AcademyEventSession(event_id=event.id, starts_at=starts_at, ends_at=starts_at + timedelta(hours=2),
+                                        delivery_mode=AcademyDeliveryMode.ONLINE, created_by_id=admin.id,
+                                        updated_by_id=admin.id))
+        session.commit()
+
+
+seed_admin()
 
 stop_worker = threading.Event()
 threading.Thread(target=run_worker, args=(engine, LocalSmtpProvider(get_settings()), stop_worker), daemon=True).start()

@@ -15,6 +15,36 @@ export function Field({ id, label, hint, error, inputRef, ...input }) {
   )
 }
 
+// The same field around a <select>; `options` are [value, label] pairs, and
+// `placeholder` adds a first, empty choice.
+export function SelectField({ id, label, hint, error, options, placeholder, ...select }) {
+  const described = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
+  return (
+    <div className="ws-field">
+      <label htmlFor={id}>{label}</label>
+      {hint && <p className="ws-field-hint" id={`${id}-hint`}>{hint}</p>}
+      <select id={id} aria-invalid={error ? true : undefined} aria-describedby={described} {...select}>
+        {placeholder && <option value="">{placeholder}</option>}
+        {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+      </select>
+      {error && <p className="ws-field-error" id={`${id}-error`}>{error}</p>}
+    </div>
+  )
+}
+
+// The same field around a <textarea>.
+export function TextAreaField({ id, label, hint, error, ...textarea }) {
+  const described = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
+  return (
+    <div className="ws-field">
+      <label htmlFor={id}>{label}</label>
+      {hint && <p className="ws-field-hint" id={`${id}-hint`}>{hint}</p>}
+      <textarea id={id} aria-invalid={error ? true : undefined} aria-describedby={described} {...textarea} />
+      {error && <p className="ws-field-error" id={`${id}-error`}>{error}</p>}
+    </div>
+  )
+}
+
 // A consent control: an explicit, unticked checkbox with its own label.
 export function Consent({ id, children, error, ...input }) {
   return (
