@@ -3,8 +3,8 @@ import { apiRequest } from './client.js'
 // The admin Academy API (backend app/api/routes/academy_admin.py), ADMIN only:
 // every call is authorized again by the server (get_current_admin), whatever
 // the page shows. Milestone B-1 uses the event list, create, read and edit;
-// B-2a adds sessions; B-2b the event lifecycle. The roster, attendance and
-// resources are later slices. Writes are same-origin, so the browser's Origin and
+// B-2a adds sessions; B-2b the event lifecycle; B-3 reads the registration
+// roster. Attendance and resources are later slices. Writes are same-origin, so the browser's Origin and
 // Sec-Fetch-Site headers are the CSRF defence (D-44): no token.
 const BASE = '/academy/admin/events'
 
@@ -79,4 +79,13 @@ export function cancelEventSession(sessionId, reason) {
 // SCHEDULED → COMPLETED. The backend does not check the time (a known gap).
 export function completeEventSession(sessionId) {
   return apiRequest(`${SESSIONS}/${encodeURIComponent(sessionId)}/complete`, { method: 'POST' })
+}
+
+// --- Registrations (Milestone B-3, read-only) ----------------------------------------------------
+
+// Every registration of the event, every status, in registration order
+// (registered_at, then id). Not paginated. Read-only: the admin register,
+// cancel and promote endpoints are not used by the console.
+export function listEventRegistrations(eventId, { signal } = {}) {
+  return apiRequest(`${BASE}/${encodeURIComponent(eventId)}/registrations`, { signal })
 }

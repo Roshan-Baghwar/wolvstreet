@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
-import { getAdminEvent, listEventSessions } from '../../api/academyAdmin'
+import { getAdminEvent, listEventRegistrations, listEventSessions } from '../../api/academyAdmin'
 import { ButtonLink, TextLink } from '../../components/actions/Actions'
 import { instantLabel, paragraphs } from '../../components/academy/eventDetail'
 import {
@@ -13,6 +13,7 @@ import { useAdminRead } from '../../hooks/useAdminRead'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AdminHead, AdminLoadFailed, AdminLoading, AdminNotFound } from './AdminParts'
 import EventLifecycle from './AdminLifecycle'
+import EventRoster from './AdminRoster'
 import EventSessions from './AdminSessions'
 
 const SAVED = { created: 'Event created as a draft.', updated: 'Changes saved.' }
@@ -26,9 +27,9 @@ function arrivalNotice(state) {
 
 // /admin/academy/events/:eventId: every field of the admin event, read-only;
 // Edit while it is a draft or published; its lifecycle actions (B-2b) and its
-// sessions (B-2a). The event and its sessions are read once each, shared by
-// the actions and the list, and both are read again after every action. The
-// roster (B-3) comes later.
+// sessions (B-2a); its read-only registration roster (B-3). The event, its
+// sessions and its registrations are read once each (the sessions shared by
+// the actions and the list), and all are read again after every action.
 export default function AdminEventDetail() {
   const { eventId } = useParams()
   if (!isEventId(eventId)) return <AdminNotFound line="This event does not exist." />
@@ -46,6 +47,7 @@ function EventDetail({ eventId }) {
 function EventPage({ eventId, notice, refresh }) {
   const event = useAdminRead(signal => getAdminEvent(eventId, { signal }))
   const sessions = useAdminRead(signal => listEventSessions(eventId, { signal }))
+  const registrations = useAdminRead(signal => listEventRegistrations(eventId, { signal }))
   useDocumentTitle(event.data ? event.data.title : 'Academy event')
   if (event.status === 'loading') return <AdminLoading what="the event" />
   if (event.status === 'not-found') return <AdminNotFound line="This event does not exist." />
@@ -58,6 +60,7 @@ function EventPage({ eventId, notice, refresh }) {
       actions={<EventLifecycle event={live} sessions={sessions} onDone={kind => refresh({ text: LIFECYCLE_DONE[kind], focus: 'event' })} onReload={() => refresh()} />}
     >
       <EventSessions event={live} sessions={sessions} notice={notice} onDone={kind => refresh({ text: SESSION_DONE[kind], focus: 'sessions' })} onReload={() => refresh()} />
+      <EventRoster event={live} registrations={registrations} />
     </EventFacts>
   )
 }

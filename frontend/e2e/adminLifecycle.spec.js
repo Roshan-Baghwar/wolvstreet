@@ -227,6 +227,9 @@ test('cancelling keeps a real confirmed registration, cancels only scheduled ses
   await expect(actions(page)).toContainText('This event is cancelled and read-only.')
   await expect(page.getByRole('link', { name: 'Edit event' })).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Add session' })).toHaveCount(0)
+  // The roster (B-3) shows the preserved registration as confirmed.
+  const confirmed = page.locator('.ws-admin-roster-group').filter({ has: page.getByRole('heading', { level: 3, name: 'Confirmed', exact: true }) })
+  await expect(confirmed).toContainText(admin.lifecycle_participant_email)
 
   const [after] = await adminRead(page, `/events/${id}/registrations`)
   expect([after.id, after.status, after.acknowledgement]).toEqual([registration.id, 'confirmed', before.acknowledgement])

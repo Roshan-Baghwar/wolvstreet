@@ -1,12 +1,30 @@
 {
-  "comment": "Test-only operator identities and one event for the admin console journeys (Issue #106 Milestone B-1), seeded by e2e/backend.py into a throwaway database. The event is published, online and covered, with no registrations, so the admin journeys can change it without touching the participant journeys' events. Each admin spec signs in as its own ADMIN account (admin_email for admin.spec.js, sessions_admin_email for adminSessions.spec.js, lifecycle_admin_email for adminLifecycle.spec.js), so the real login throttle (10 attempts per account and client IP in 15 minutes) is never reached by accident. lifecycle_participant_email is a role-less account that registers only in adminLifecycle.spec.js, through the real participant API in the draft policy mode.",
+  "comment": "Test-only operator identities and one event for the admin console journeys (Issue #106 Milestone B-1), seeded by e2e/backend.py into a throwaway database. The event is published, online and covered, with no registrations, so the admin journeys can change it without touching the participant journeys' events. Each admin spec signs in as its own ADMIN account (admin_email for admin.spec.js, sessions_admin_email for adminSessions.spec.js, lifecycle_admin_email for adminLifecycle.spec.js), so the real login throttle (10 attempts per account and client IP in 15 minutes) is never reached by accident. lifecycle_participant_email is a role-less account that registers only in adminLifecycle.spec.js, through the real participant API in the draft policy mode. The roster spec (adminRoster.spec.js, Milestone B-3) signs in as roster_admin_email and reads three seeded events whose registrations come from four role-less participants through the real registration services, in the draft policy mode: roster_event (capacity 1, waitlist on) holds one confirmed, two waitlisted (the re-registered participant was first registered earlier but waitlisted later, so the waitlist order differs from the registration order) and one cancelled registration whose own reason is never shown; roster_empty_event has none; roster_cancelled_event is cancelled with one confirmed registration.",
   "admin_email": "e2e.admin@example.com",
   "sessions_admin_email": "e2e.admin.sessions@example.com",
   "lifecycle_admin_email": "e2e.admin.lifecycle@example.com",
   "lifecycle_participant_email": "e2e.lifecycle.participant@example.com",
+  "roster_admin_email": "e2e.admin.roster@example.com",
+  "roster_confirmed_email": "e2e.roster.confirmed@example.com",
+  "roster_waitlisted_email": "e2e.roster.waitlisted@example.com",
+  "roster_requeued_email": "e2e.roster.requeued@example.com",
+  "roster_cancelled_email": "e2e.roster.cancelled@example.com",
   "staff_email": "e2e.staff@example.com",
   "event": {
     "slug": "e2e-admin-published",
     "title": "E2E Admin Published Session"
-  }
+  },
+  "roster_event": {
+    "slug": "e2e-admin-roster",
+    "title": "E2E Roster Event"
+  },
+  "roster_empty_event": {
+    "slug": "e2e-admin-roster-empty",
+    "title": "E2E Roster Empty Event"
+  },
+  "roster_cancelled_event": {
+    "slug": "e2e-admin-roster-cancelled",
+    "title": "E2E Roster Cancelled Event"
+  },
+  "roster_private_reason": "E2E private reason"
 }

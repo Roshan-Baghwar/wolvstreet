@@ -48,7 +48,7 @@ export const ACTION_STATES = {
 
 // How an instant of this event reads: in its zone, or labelled UTC when this
 // browser does not know the zone (never the unknown zone's name).
-function eventTime(value, event) {
+export function eventTime(value, event) {
   return instantLabel(value, isZone(event.timezone) ? event.timezone : 'UTC')
 }
 
