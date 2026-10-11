@@ -7,8 +7,10 @@ import { adminFailure } from '../components/admin/adminEvents.js'
 // reload). A refusal of the session or the role goes to the layout, which
 // replaces the page. Never retried by itself. The caller keys its component
 // on what it reads, so a new subject starts from 'loading'.
+const OUTSIDE_CONSOLE = { onAccessLost: () => false }
+
 export function useAdminRead(read) {
-  const { onAccessLost } = useOutletContext()
+  const { onAccessLost } = useOutletContext() ?? OUTSIDE_CONSOLE
   const reader = useRef(read)
   const [state, setState] = useState({ status: 'loading', data: null })
   const [attempt, setAttempt] = useState(0)

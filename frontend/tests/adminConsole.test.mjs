@@ -98,7 +98,8 @@ test('admin paths stay in the application shell: an unknown one is not the publi
   for (const path of ['/admin', '/admin/academy/events', '/admin/nothing-here']) {
     const html = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [path] }, createElement(App)))
     assert.match(html, /<div class="ws-site ws-app">/, path)
-    assert.match(html, /Checking your session\./, `${path}: guarded before anything else`)
+    assert.match(html, /<section class="ws-section ws-auth" aria-busy="true"><p class="ws-info">Loading\.<\/p><\/section>/, `${path}: the console's own chunk is loading`)
+    assert.doesNotMatch(html, /aria-label="Admin"|ADMIN/, `${path}: nothing of the console before its guard`)
     assert.doesNotMatch(html, /This page does not exist|ws-footer/, path)
   }
   const unknown = await renderAdmin({ status: 'authenticated', user: person(['admin']) }, '/admin/nothing-here')
@@ -228,7 +229,12 @@ test('the event form: labelled controls, Asia/Kolkata by default, coverage only 
   assert.match(text(create), /Coverage is available for online events only\. Coverage alone does not open registration/)
   assert.match(text(create), /Each participant acknowledges the policy themselves/)
   assert.doesNotMatch(text(create), /on (their|the participant’s) behalf|register (them|participants)|acknowledge for/i)
-  assert.doesNotMatch(create, /registration_opens_at|registration_closes_at|datetime-local/, 'no window inputs in B-1')
+  for (const name of ['registration_opens_at', 'registration_closes_at']) {
+    const input = create.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`))[0]
+    assert.match(input, /type="datetime-local"/, name)
+    assert.doesNotMatch(input, /disabled/, name)
+  }
+  assert.match(text(create), /Registration opens Time in Asia\/Kolkata/, 'the zone is named beside the field')
   assert.match(create, /<button type="submit" class="ws-button" aria-busy="false">Create draft event<\/button>/)
   assert.doesNotMatch(create, /aria-invalid|ws-form-error/, 'no error before an attempt')
 

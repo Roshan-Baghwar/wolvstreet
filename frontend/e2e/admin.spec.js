@@ -185,7 +185,7 @@ test('admin: refusals are stated, never retried, and a revoked role replaces the
     : route.fallback()))
   const postsBefore = calls.posts
   await createDraft(page, uniqueSlug('unanswered'))
-  await expect(page.locator('.ws-form-error')).toContainText('The change may not have been saved')
+  await expect(page.locator('.ws-form-error')).toContainText('the outcome is unknown')
   await page.waitForTimeout(1000)
   expect(calls.posts - postsBefore).toBe(1)
   await page.unrouteAll({ behavior: 'wait' })

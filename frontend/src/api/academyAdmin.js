@@ -2,9 +2,9 @@ import { apiRequest } from './client.js'
 
 // The admin Academy API (backend app/api/routes/academy_admin.py), ADMIN only:
 // every call is authorized again by the server (get_current_admin), whatever
-// the page shows. Milestone B-1 uses only the event list, create, read and
-// edit; lifecycle actions, sessions, the roster, attendance and resources
-// are later slices. Writes are same-origin, so the browser's Origin and
+// the page shows. Milestone B-1 uses the event list, create, read and edit;
+// B-2a adds sessions. Event lifecycle actions, the roster, attendance and
+// resources are later slices. Writes are same-origin, so the browser's Origin and
 // Sec-Fetch-Site headers are the CSRF defence (D-44): no token.
 const BASE = '/academy/admin/events'
 
@@ -28,4 +28,37 @@ export function createAdminEvent(fields) {
 // A partial edit (EventUpdate): only the fields sent change.
 export function updateAdminEvent(eventId, changes) {
   return apiRequest(`${BASE}/${encodeURIComponent(eventId)}`, { method: 'PATCH', json: changes })
+}
+
+// --- Sessions (Milestone B-2a) -------------------------------------------------------------------
+
+// The event's sessions in display order (start, then sequence), every status.
+export function listEventSessions(eventId, { signal } = {}) {
+  return apiRequest(`${BASE}/${encodeURIComponent(eventId)}/sessions`, { signal })
+}
+
+// A SCHEDULED session on a draft or published event (SessionCreate). 201.
+export function createEventSession(eventId, fields) {
+  return apiRequest(`${BASE}/${encodeURIComponent(eventId)}/sessions`, { method: 'POST', json: fields })
+}
+
+const SESSIONS = '/academy/admin/sessions'
+
+export function getEventSession(sessionId, { signal } = {}) {
+  return apiRequest(`${SESSIONS}/${encodeURIComponent(sessionId)}`, { signal })
+}
+
+// A partial edit (SessionUpdate); changing a time is a reschedule.
+export function updateEventSession(sessionId, changes) {
+  return apiRequest(`${SESSIONS}/${encodeURIComponent(sessionId)}`, { method: 'PATCH', json: changes })
+}
+
+// SCHEDULED → CANCELLED with a reason; never cancels the event.
+export function cancelEventSession(sessionId, reason) {
+  return apiRequest(`${SESSIONS}/${encodeURIComponent(sessionId)}/cancel`, { method: 'POST', json: { reason } })
+}
+
+// SCHEDULED → COMPLETED. The backend does not check the time (a known gap).
+export function completeEventSession(sessionId) {
+  return apiRequest(`${SESSIONS}/${encodeURIComponent(sessionId)}/complete`, { method: 'POST' })
 }

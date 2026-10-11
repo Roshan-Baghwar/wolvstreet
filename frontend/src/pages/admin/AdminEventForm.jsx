@@ -4,8 +4,10 @@ import { createAdminEvent, getAdminEvent, updateAdminEvent } from '../../api/aca
 import { TextLink } from '../../components/actions/Actions'
 import {
   adminFailure, coverageAllowed, createBody, DELIVERY_MODES, emptyForm, EVENT_TYPES, fixedFields, formFromEvent, isEditable, isEventId,
-  SAVE_MESSAGES, timezoneOptions, updateBody, validateForm,
+  SAVE_MESSAGES, timezoneOptions, updateBody, validateForm, windowLocked,
 } from '../../components/admin/adminEvents'
+import TimeField from '../../components/admin/TimeField'
+import { isZone } from '../../components/admin/eventTime'
 import { Consent, Field, FormMessage, SelectField, TextAreaField } from '../../components/forms/Form'
 import { useAdminRead } from '../../hooks/useAdminRead'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
@@ -13,8 +15,9 @@ import { AdminHead, AdminLoadFailed, AdminLoading, AdminNotFound } from './Admin
 
 // /admin/academy/events/new and /admin/academy/events/:eventId/edit: the B-1
 // event form. Create makes a draft; edit sends only the changed fields. The
-// registration window is not entered here (B-2), so it is never sent and
-// stays as it is. Every save is one explicit request: never retried.
+// registration window (B-2a) is wall-clock time in the event's zone, sent
+// only when its field changed. Every save is one explicit request: never
+// retried.
 
 export function AdminEventCreate() {
   useDocumentTitle('New Academy event')
@@ -84,11 +87,16 @@ export function EventForm({ event = null, onSaved, onReload, supportedZones }) {
 
   useEffect(() => { if (failure) summary.current?.focus() }, [failure, attempt])
 
+  const update = values => {
+    setUnchanged(false)
+    setForm(current => ({ ...current, ...values }))
+  }
   const set = name => change => {
     const { type, checked, value } = change.target
-    setUnchanged(false)
-    setForm(current => ({ ...current, [name]: type === 'checkbox' ? checked : value }))
+    update({ [name]: type === 'checkbox' ? checked : value })
   }
+  const lockWindow = windowLocked(event, form)
+  const storedZoneUnknown = Boolean(event) && !isZone(event.timezone)
 
   const fail = (kind, fieldErrors = {}) => {
     setErrors(fieldErrors)
@@ -100,7 +108,7 @@ export function EventForm({ event = null, onSaved, onReload, supportedZones }) {
     submitted.preventDefault()
     if (pending) return
     setUnchanged(false)
-    const found = validateForm(form, { fixed })
+    const found = validateForm(form, { fixed, lockWindow })
     if (Object.keys(found).length) return fail('fields', found)
     const changes = creating ? createBody(form) : updateBody(event, form)
     if (!creating && Object.keys(changes).length === 0) {
@@ -131,7 +139,7 @@ export function EventForm({ event = null, onSaved, onReload, supportedZones }) {
   return (
     <form className="ws-form ws-admin-form" onSubmit={onSubmit} noValidate>
       <FormMessage failure={failure} messageRef={summary} />
-      {failure?.kind === 'not-editable' && onReload && (
+      {['not-editable', 'unreachable'].includes(failure?.kind) && onReload && (
         <button type="button" className="ws-text-link" onClick={onReload}><span>Reload event</span></button>
       )}
       {unchanged && <p className="ws-auth-status" role="status">Nothing has changed, so nothing was saved.</p>}
@@ -150,10 +158,35 @@ export function EventForm({ event = null, onSaved, onReload, supportedZones }) {
         disabled={fixed.includes('timezone')} required
         hint={fixed.includes('timezone') ? 'A published event keeps its timezone.' : 'The event’s dates and times are stated in this timezone.'}
       />
+      {event && form.timezone !== event.timezone && (
+        <p className="ws-auth-status" role="status">
+          Stored times, the sessions’ and the registration window’s, are fixed moments: changing the timezone changes how they read, not when they happen.
+        </p>
+      )}
       <Field {...field('capacity')} label="Capacity" value={form.capacity} onChange={set('capacity')} inputMode="numeric" hint="The number of confirmed places. Leave empty for unlimited." />
       <Consent id={`${id}-waitlist`} name="waitlist_enabled" checked={form.waitlist_enabled} onChange={set('waitlist_enabled')}>
         Offer a waitlist when the event is full
       </Consent>
+      <fieldset className="ws-consents" aria-describedby={`${id}-window-note`}>
+        <legend>Registration window</legend>
+        <p className="ws-field-hint" id={`${id}-window-note`}>
+          Optional. Left empty, registration opens when the event is published and closes when its first session starts.
+          {storedZoneUnknown && ` This event’s timezone, ${event.timezone}, isn’t one this browser knows, so the window can’t be shown or changed here: it is kept exactly as stored.`}
+          {lockWindow && !storedZoneUnknown && ' Save the timezone change first: the window is then entered in the new timezone.'}
+        </p>
+        <TimeField
+          id={`${id}-opens`} name="registration_opens_at" label="Registration opens" zone={lockWindow ? event.timezone : form.timezone}
+          value={form.opens} choice={form.opensChoice} disabled={lockWindow} error={errors.registration_opens_at}
+          unavailable={storedZoneUnknown} stored={event?.registration_opens_at}
+          onChange={value => update({ opens: value, opensChoice: '' })} onChoice={iso => update({ opensChoice: iso })}
+        />
+        <TimeField
+          id={`${id}-closes`} name="registration_closes_at" label="Registration closes" zone={lockWindow ? event.timezone : form.timezone}
+          value={form.closes} choice={form.closesChoice} disabled={lockWindow} error={errors.registration_closes_at}
+          unavailable={storedZoneUnknown} stored={event?.registration_closes_at}
+          onChange={value => update({ closes: value, closesChoice: '' })} onChoice={iso => update({ closesChoice: iso })}
+        />
+      </fieldset>
       <fieldset className="ws-consents" aria-describedby={`${id}-coverage-note`}>
         <legend>Participation policy</legend>
         <Consent id={`${id}-covered`} name="participation_policy" checked={form.covered && allowed} disabled={!allowed} onChange={set('covered')} error={errors.participation_policy}>
