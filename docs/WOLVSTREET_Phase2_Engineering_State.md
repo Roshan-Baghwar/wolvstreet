@@ -47,7 +47,7 @@
 > application host is implemented (Issue #106 Milestones B-1 to B-3, frontend
 > only, over the existing admin API): the event list, create and edit, sessions
 > and event-zone time entry, the publish/cancel/complete lifecycle, and a
-> read-only registration roster (§4). It does not cover attendance,
+> read-only registration roster (§4). It does not cover attendance, hosts,
 > resources, registration actions or reports. Release readiness, not
 > operator visibility, is now the constraint (§10).
 
