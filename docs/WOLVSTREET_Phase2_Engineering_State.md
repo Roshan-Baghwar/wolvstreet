@@ -1,7 +1,7 @@
 # WOLVSTREET — Phase 2 Engineering State
 
 **Status:** Engineering checkpoint (not a product specification)
-**Checkpoint baseline:** `dev` at `118513d` (merge of PR #93, local SMTP catcher), 2026-10-08, plus the Issue #94 browser contract surface and the Issue #98 frontend lifecycle (through PR #102, `3dd00f9`) recorded below, plus the Academy OQ-4 acknowledgement contract agreed in Issue #106 and its backend (Slices A–C, through PR #112, `8c48d4d`), and the frontend registration journey (Slice D-a, PR #115, `800b20f`; Slice D-b, PR #116, `aed3dd3`; Slice D complete). Earlier checkpoints: `e23dc0f` (PR #82, D-53 recorded), `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
+**Checkpoint baseline:** `dev` at `118513d` (merge of PR #93, local SMTP catcher), 2026-10-08, plus the Issue #94 browser contract surface and the Issue #98 frontend lifecycle (through PR #102, `3dd00f9`) recorded below, plus the Academy OQ-4 acknowledgement contract agreed in Issue #106 and its backend (Slices A–C, through PR #112, `8c48d4d`), and the frontend registration journey (Slice D-a, PR #115, `800b20f`; Slice D-b, PR #116, `aed3dd3`; Slice D complete; close-out PR #117, `d914694`), plus the Academy admin console, Milestones B-1 to B-3 (PR #118, `73fa25f`; PR #119, `5b85b76`; PR #120, `9f4905b`; PR #121, `8aea2cb`), frontend only. **Current `dev`: `8aea2cb`, 2026-10-11.** Earlier checkpoints: `e23dc0f` (PR #82, D-53 recorded), `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
 **Alembic head:** `91f916993193` (Academy registration acknowledgement evidence, OQ-4 Slice C). Active lineage: `67d220efa493` (V2 foundation baseline) → `36509b07b02c` → `15cfe65f434a` → `3ae223a8368d` → `38eeed05f0b0` → `643cc0a017ba` → `d27a193d68ca` → `fbf22b5d1b4c` → `5c8e2a7d4f19` → `1a3c9ef407e6` → `91f916993193` (§6.1, §7.2)
 
 > **Where WOLVSTREET v2 stands (2026-10-06).** v2 is a clean architectural
@@ -42,6 +42,14 @@
 > selection is deliberately deferred. Password recovery is separate and comes later. No D-54
 > exists; a new decision is recorded only if a genuine architectural ambiguity
 > appears (§9 rule 13).
+>
+> **Academy admin console (2026-10-11).** An ADMIN-only console on the
+> application host is implemented (Issue #106 Milestones B-1 to B-3, frontend
+> only, over the existing admin API): the event list, create and edit, sessions
+> and event-zone time entry, the publish/cancel/complete lifecycle, and a
+> read-only registration roster (§4). It does not cover attendance, hosts,
+> resources, registration actions or reports. Release readiness, not
+> operator visibility, is now the constraint (§10).
 
 > **Clean-slate amendment (Task 09).** WOLVSTREET is **pre-production** and **V2
 > is authoritative**. Obsolete legacy business architecture may be removed
@@ -91,7 +99,9 @@ complete. Since then:
 - the **Layer 1 authentication architecture** was recorded (D-01 to D-53) and
   its identity, credential, session, browser-authentication and
   password-change substrate implemented (§7.2);
-- the public frontend was reset to the C3 foundation (§6.4).
+- the public frontend was reset to the C3 foundation (§6.4);
+- the **Academy admin console** was built on it (Issue #106 Milestones B-1
+  to B-3, frontend only; §4).
 
 **No V2 Lab domain has been implemented.** Existing identities can sign in
 on the application host. Academy event registration is implemented end to
@@ -167,7 +177,7 @@ Layer 1 authentication tasks (canonical record:
 | — | Milestone B-2b, Academy event lifecycle (Issue #106): Publish (draft, at least one scheduled session), Cancel with a public reason (published; cascades to scheduled sessions only; registrations unchanged; no notification) and Mark completed (published, no scheduled session), each confirmed inline with its consequences and sent once; a lost answer is stated as an unknown outcome with a reload. Actions follow the page's one sessions read and are withheld while it loads or after it fails. The publish panel states registration's prerequisites from the event and a live, informational snapshot of `GET /academy/participation-policy`, never claiming registration opens; an unknown stored zone is warned about, not blocked. Cancelled and completed events are read-only. No backend change | **IMPLEMENTED V2** (frontend) | Issue #106 B-2b contract |
 | — | Milestone B-3, Academy registration roster (Issue #106): a read-only Registrations section on the admin event page, in every event status, from the existing `GET /academy/admin/events/{id}/registrations` (its own read; loading, failure, empty and populated are distinct, and a failed read never looks empty; Refresh re-reads only the roster). Grouped Confirmed, Waitlisted, Cancelled: confirmed and cancelled in the response's order, the waitlist sorted by `waitlisted_at` then id (the service's FIFO order), with no positions. Each row: name, email, the current status with that status's time only, first registration, a suspension marker and the current policy acknowledgement (or that none is recorded). Never an ID or `cancellation_reason`; no row controls. **V1 trade-off:** the endpoint is unpaginated and every row is rendered, with no client-side paging; larger rosters need server pagination, a separate backend task. The e2e harness seeds a roster ADMIN, four participants and three events through the real services. No backend change | **IMPLEMENTED V2** (frontend) | Issue #106 B-3 contract |
 | — | **Known backend gap** (recorded in B-2a, not fixed): `POST /academy/admin/sessions/{id}/complete` (`complete_session`, `backend/app/services/academy_events.py`) does not check the time, so a scheduled session can be marked completed before its scheduled end. The admin UI warns and requires an explicit confirmation; that is not a server guarantee. Whether the backend should refuse it awaits a separate decision | **OPEN** (decision pending) | Issue #106 B-2 contract §4 |
-| **Next** | Production publication of the participation policy (legal review of the wording, then a non-draft version; Roshan's approval). Separately scoped: password recovery (D-10); the rest of the Academy admin UI (attendance and resources, assessed separately; server pagination of the roster if rosters outgrow one response); the safe identity suspension/deactivation operator path. Release dependencies: the transactional email vendor adapter; the Terms/Privacy pages (D-20); deployment acceptance (hosts, `__Host-` cookie over HTTPS, deep links, delivery); the browser suite as a release-checklist gate | **NOT STARTED** | §7.2 |
+| **Next** | The agreed release sequence (Issue #106, 2026-10-11): (1) this checkpoint correction, documentation only; (2) a full browser smoke test of merged `dev` with isolated test data; (3) defects fixed in small scoped PRs; (4) a `dev` → `main` release-readiness review, which plans the release and doesn't authorise the merge. **Release blockers that remain:** legal review and publication of a production participation-policy version (§9.9.9 is a draft); the transactional email vendor adapter (vendor not selected, D-22); the Terms/Privacy pages (D-20); deployment acceptance (hosts, `__Host-` cookie over HTTPS, deep links, delivery); the browser suite as a release-checklist gate. **Separately scoped:** password recovery (D-10); the safe identity suspension/deactivation operator path; the `complete_session` decision above; roster pagination, if rosters outgrow one response | **IN PROGRESS** (step 1) | §7.2, §10 |
 | — | Transactional email vendor adapter | **DEFERRED** (vendor selection) | §7.2 |
 
 ---
@@ -182,7 +192,7 @@ lives in the documents referenced.
 | Layer 1 authentication and identity: decisions **D-01 to D-53** are authoritative (sessions, credentials, lifecycle, verification, security email, pending-registration credential binding). Decision numbers are not a progress counter; there is no D-54. | [Layer 1 architecture](WOLVSTREET_Layer1_Authentication_Identity_Architecture.md) §14 |
 | `UserAccount` is the single canonical WOLVSTREET identity: one person → one identity → many environment relationships. There are no Academy, Lab, Floor or Mind accounts. | Layer 1 D-01; [identity-and-authentication.md](identity-and-authentication.md) |
 | Identity lifecycle states are `PENDING_VERIFICATION`, `ACTIVE`, `SUSPENDED`, `DEACTIVATED`; only `ACTIVE` may authenticate. | Layer 1 D-11, D-17, D-19 |
-| Platform roles (`UserRole`: `STAFF`, `MENTOR`, `ADMIN`) are global operator roles, non-hierarchical, separate from product participation, and imply no product membership. An ordinary identity holds **no** role. The generic `MEMBER` role is retired. `ADMIN` authorises administrative operations (today the ADMIN-only API, `get_current_admin`; no admin frontend exists, §6.2). | Layer 1 D-15, D-19; [authorization-boundaries.md](authorization-boundaries.md) |
+| Platform roles (`UserRole`: `STAFF`, `MENTOR`, `ADMIN`) are global operator roles, non-hierarchical, separate from product participation, and imply no product membership. An ordinary identity holds **no** role. The generic `MEMBER` role is retired. `ADMIN` authorises administrative operations (the ADMIN-only API, `get_current_admin`, checked by the server on every call; the Academy admin console, §4, is shown only to the exact `admin` role and is never an authorisation boundary). | Layer 1 D-15, D-19; [authorization-boundaries.md](authorization-boundaries.md) |
 | Identity ≠ product membership ≠ authorisation. | [authorization-boundaries.md](authorization-boundaries.md), [identity-product-participant-boundary.md](identity-product-participant-boundary.md) |
 | Academy participation is owned by the Academy domain. | [WOLVS_Academy_Product_Specification.md](WOLVS_Academy_Product_Specification.md) §12, §21 |
 | Lab membership is owned by the Lab domain, keyed to `user_id`, and independent of Academy. | [WOLVS_Lab_Product_Specification.md](WOLVS_Lab_Product_Specification.md) §4, §9, §24 |
@@ -220,14 +230,23 @@ This section is a summary; the specification governs Academy product behaviour.
 - **Attendance:** recorded per session per registration.
 - **Resources:** scoped to an event or session, `PUBLIC` or `REGISTRANTS`.
 - **Operations:** ADMIN-only in V1. Hosts are display metadata only.
-  **No admin console exists** (correction, 2026-10-10). The legacy console
-  was removed in the September 2026 frontend reset and no V2 admin screens
-  exist, so Academy operations are available only through the ADMIN-only API
-  under `/academy/admin`. For a staff-controlled pilot, a documented,
-  access-controlled, auditable operator procedure is acceptable, preferably
-  a small tested script. Before public launch, a supported operator path is
-  required: a minimal admin UI or a designed and tested operator tool.
-  Neither is built or authorized (Issue #106; Academy spec §18).
+  **An Academy admin console exists** (Issue #106 Milestones B-1 to B-3,
+  2026-10-11; this supersedes the 2026-10-10 "no admin console" correction).
+  It is frontend only, over the existing ADMIN-only API under
+  `/academy/admin`, at `/admin` on the application host:
+  - **B-1:** the event list with a status filter, create a draft, the
+    read-only event page, and edit of draft and published events;
+  - **B-2a:** sessions (add, edit, reschedule, cancel, complete) with
+    wall-clock time entry in the event's IANA zone, and the registration
+    window;
+  - **B-2b:** the event lifecycle (publish, cancel with a public reason,
+    complete);
+  - **B-3:** a read-only registration roster on the event page.
+
+  **Not in the console:** registration actions (cancel, promote),
+  attendance, resources, hosts, reports and STAFF operations. Those remain
+  API only, and none is scheduled. The roster endpoint is unpaginated, an
+  accepted V1 trade-off.
 - **Important exclusions:** payments or fees of any kind; LMS or course
   engine; certificates or exams; gamification; notifications infrastructure;
   anything that creates, gates or feeds Lab membership.
@@ -238,9 +257,9 @@ This section is a summary; the specification governs Academy product behaviour.
   admin-assisted registration is unavailable in V1), append-only evidence,
   and immutable version-keyed wording with frontend-first rollout. The
   wording, drafted by Roshan as product owner, and its review are pending.
-  The **backend is implemented** (Slices A–C, Issue #106), and no
-  production policy version is configured. The frontend form and CTA are
-  not built. Also open: notifications
+  It is **implemented end to end**: backend Slices A–C and frontend Slices
+  D-a and D-b (Issue #106). No production policy version is configured,
+  so production registration stays closed. Also open: notifications
   (OQ-5) and STAFF operations (OQ-16).
   Account acquisition (OQ-1) is resolved at the architectural/identity level
   (§4.4), but self-service launch still needs the V2 Pending Identity
@@ -456,7 +475,7 @@ record. The component-level map remains the
 | Document security | `consent_storage`, `document_security`, `pdf_security`, `malware_scanner`, `consent_security_reconciliation`, the `pypdf` package, `CONSENT_*`/`CLAMAV_*` settings, and the staging/production consent-storage startup requirement (Clean-Slate D9; used only by the retired consent workflow) |
 | CRM | `Lead` (typed by the retiring `ProductType` enum, with Student-conversion semantics) and `AdmissionAppointment` with their routes, services, schemas and tests (Clean-Slate D7/D8). **Legacy Lead: retired.** A future neutral enquiry/Lead capability is **open** (not designed, no schema) |
 | Other | in-memory `/waitlist`, legacy admin dashboard/operations endpoints, 12 legacy reconciliation/verification/seed scripts, `verify_payment_locks`, `backend/pytest_results.txt` |
-| Admin frontend | every legacy admin page, component and API module; the admin console was left as a neutral shell (Dashboard placeholder, single sidebar entry). *(Superseded: the September 2026 frontend reset removed that shell too. No admin frontend exists on `dev`; see §4.)* |
+| Admin frontend | every legacy admin page, component and API module; the admin console was left as a neutral shell (Dashboard placeholder, single sidebar entry). *(Superseded: the September 2026 frontend reset removed that shell too. A new V2 Academy admin console was built in Issue #106 Milestones B-1 to B-3; see §4.)* |
 | Public frontend | the enquiry form's submission to `POST /leads`; the enquiry sections now point to the WOLVSTREET mailbox as a **temporary contact fallback, not a V2 Lead implementation**. Public positioning copy is otherwise unchanged (see §6.4) |
 
 ### 6.3 Retained foundation
@@ -487,7 +506,7 @@ Count-based route assertions were replaced by structural guards (D11).
 - **Not implemented at Task 10 (by design):** Academy V2 (participants, events, sessions,
   registrations, attendance, resources — since implemented in Phase 3, §4.1–§4.3), Lab V2 (members, billing, curriculum,
   practice, …), any payment provider, any enquiry/lead capture, any document
-  upload pipeline, any admin screen for V2 domains.
+  upload pipeline, any admin screen for V2 domains (Academy admin screens since built, Issue #106 B-1 to B-3, §4).
 - **Public content:** *(resolved by the September 2026 frontend reset.)* The
   legacy public pages, login and admin console were removed and replaced by the
   C3 frontend foundation, whose working copy follows v2 (free Academy, Lab by
@@ -680,7 +699,7 @@ hard-code them as if they were decided (Lab spec §31; Academy spec §26.2).
 | Payment provider selection (after the V2 billing model; the legacy Razorpay integration was retired in Task 10) | Clean-Slate D10; Lab LOQ-1 |
 | Relationship of future Floor, Mind and Intelligence to Lab | Lab LOQ-24, LOQ-25, LOQ-26 |
 | STAFF (non-admin) operations for Academy and Lab | Academy OQ-16; Lab LOQ-20 |
-| Academy operator path. Pilot: a documented, access-controlled, auditable procedure, preferably a tested script. Public launch: a minimal admin UI or a designed and tested operator tool. Neither is built or authorized | Issue #106; Academy spec §18 |
+| Academy operator path beyond the console: the console covers events, sessions, the lifecycle and a read-only roster (§4). Whether attendance, resources, registration actions or reports need a UI before launch is undecided | Issue #106; Academy spec §18 |
 | Notifications capability (security email is **not** this: it is part of the Layer 1 identity security subsystem, D-47) | Academy OQ-5; Lab §33 D8 |
 
 This document does not answer these questions.
@@ -777,11 +796,22 @@ change after product/architecture review, especially as the open decisions in
    - the email vendor adapter;
    - the Terms/Privacy pages;
    - deployment acceptance.
+   **Agreed release sequence (Issue #106, 2026-10-11):**
+   1. this documentation checkpoint;
+   2. a full browser smoke test of merged `dev`, with isolated test data,
+      publishing no real policy and sending no participant communication;
+   3. defects recorded and fixed in small scoped PRs;
+   4. a `dev` → `main` release-readiness review (the candidate commits,
+      CI, migrations, deployment assumptions, auth/session behaviour and the
+      blockers above). That review plans the release; it doesn't authorise
+      the merge. Roshan merges.
 5. Password recovery (D-10), on the same security-email substrate.
 6. Lab domain model & persistence design (from the Lab spec, including the V2
    billing design; no legacy migration), then Lab implementation slices.
 7. Experience / frontend integration (participant and member workspaces,
-   admin screens).
+   admin screens). ~~Academy admin console: events, sessions, the
+   lifecycle and the read-only roster~~ — **done** (Issue #106 Milestones
+   B-1 to B-3, §4).
 8. Applied practice capabilities.
 9. Later: simulation / trading infrastructure.
 
