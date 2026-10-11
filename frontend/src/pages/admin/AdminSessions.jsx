@@ -4,7 +4,7 @@ import { cancelEventSession, completeEventSession, listEventSessions } from '../
 import { ButtonLink } from '../../components/actions/Actions'
 import { instantLabel } from '../../components/academy/eventDetail'
 import { adminFailure, deliveryName, isEditable, SAVE_MESSAGES } from '../../components/admin/adminEvents'
-import { endsInFuture, entryZone, SESSION_DONE, sessionEditable, sessionStatusName, sessionWhen } from '../../components/admin/adminSessions'
+import { endsInFuture, entryZone, entryZoneKnown, SESSION_DONE, sessionEditable, sessionStatusName, sessionWhen } from '../../components/admin/adminSessions'
 import { FormMessage, TextAreaField } from '../../components/forms/Form'
 import { useAdminRead } from '../../hooks/useAdminRead'
 
@@ -73,7 +73,9 @@ function SessionItem({ session, event, index, onDone, onReload }) {
     <li className="ws-admin-session">
       <h3>{name}</h3>
       <p className="ws-admin-when">{sessionWhen(session, event)}</p>
-      <p className="ws-info">Times in {zone}</p>
+      <p className="ws-info">
+        {entryZoneKnown(session, event) ? `Times in ${zone}` : `Times shown in UTC: ${zone} isn’t a timezone this browser knows`}
+      </p>
       <dl className="ws-admin-session-facts">
         {facts.map(([term, value]) => <div key={term}><dt className="ws-info">{term}</dt><dd>{value}</dd></div>)}
       </dl>
@@ -155,7 +157,7 @@ export function SessionConfirm({ kind, session, event, name, onClose, onDone, on
         <>
           {early && (
             <p className="ws-auth-status">
-              This session is scheduled to end at {instantLabel(session.ends_at, zone)} ({zone}). Confirming marks it completed now.
+              This session is scheduled to end at {entryZoneKnown(session, event) ? `${instantLabel(session.ends_at, zone)} (${zone})` : `${instantLabel(session.ends_at, 'UTC')}`}. Confirming marks it completed now.
             </p>
           )}
           <p>The session is marked completed, and this can’t be undone. Participants are not notified automatically.</p>

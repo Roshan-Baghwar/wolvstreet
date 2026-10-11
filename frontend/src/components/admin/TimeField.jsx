@@ -1,3 +1,4 @@
+import { instantLabel } from '../academy/eventDetail'
 import { resolveWallTime } from './eventTime'
 
 // A date and time entered as it reads in `zone` (an IANA name, always shown
@@ -5,7 +6,19 @@ import { resolveWallTime } from './eventTime'
 // a Date, so the browser's own timezone takes no part. A time the zone skips
 // is refused in words; a time it repeats asks which occurrence, with nothing
 // chosen until the admin chooses.
-export default function TimeField({ id, label, zone, value, choice, onChange, onChoice, error, hint, disabled = false, name }) {
+//
+// `unavailable`: the zone is one this browser does not know, so the time can
+// be neither read nor entered here. The stored instant (`stored`, naive UTC)
+// is stated in UTC and kept as it is: no blank input stands in for it.
+export default function TimeField({ id, label, zone, value, choice, onChange, onChoice, error, hint, disabled = false, name, unavailable = false, stored = null }) {
+  if (unavailable) {
+    return (
+      <div className="ws-field" role="group" aria-labelledby={`${id}-label`}>
+        <p className="ws-info" id={`${id}-label`}>{label}</p>
+        <p className="ws-admin-stored">{stored ? `Stored as ${instantLabel(stored, 'UTC')}` : 'Not set'}. Kept as it is.</p>
+      </div>
+    )
+  }
   const resolved = disabled ? { kind: 'empty' } : resolveWallTime(value, zone)
   const gap = resolved.kind === 'gap' ? resolved.message : null
   const shown = error ?? gap

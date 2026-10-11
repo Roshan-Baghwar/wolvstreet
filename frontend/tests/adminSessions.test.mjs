@@ -279,3 +279,48 @@ test('the session form: the zone beside each time, the event’s mode fixed, a f
   assert.match(text(own), /This session has its own timezone, Europe\/London: its times are entered in it\./)
   assert.match(own, /Time in <span class="ws-admin-zone">Europe\/London<\/span>/)
 })
+
+test('a stored zone this browser does not know: times stated in UTC, kept as stored, never blank inputs or guesses', async () => {
+  const rules = await load('/src/components/admin/adminSessions.js')
+  const { resolveWallTime } = await time()
+  const unknown = { ...SESSION, timezone: 'Mars/Base' }
+  assert.equal(rules.entryZoneKnown(unknown, EVENT), false)
+  assert.equal(rules.entryZoneKnown(SESSION, { ...EVENT, timezone: 'Mars/Base' }), false, 'an unknown event zone too')
+  assert.equal(rules.sessionWhen(unknown, EVENT), 'Wed 21 Oct 2026, 04:30 UTC – Wed 21 Oct 2026, 06:30 UTC', 'labelled UTC, not the unknown zone')
+  assert.equal(resolveWallTime('2026-10-21T10:00', 'Mars/Base').kind, 'invalid-zone')
+
+  // Metadata can still be edited; the times are never sent, whatever the fields hold.
+  const form = rules.sessionFormFromSession(unknown, EVENT)
+  assert.deepEqual([form.starts, form.ends], ['', ''])
+  assert.deepEqual(rules.validateSessionForm({ ...form, title: 'Renamed' }, { event: EVENT, zone: 'Mars/Base', timesFixed: true }), {})
+  assert.deepEqual(rules.sessionUpdateBody(unknown, EVENT, { ...form, title: 'Renamed' }), { title: 'Renamed' })
+  assert.deepEqual(rules.sessionUpdateBody(unknown, EVENT, { ...form, starts: '2026-10-21T10:00', ends: '2026-10-21T11:00' }), {})
+
+  const { SessionForm } = await load('/src/pages/admin/AdminSessionForm.jsx')
+  const html = inRouter(createElement(SessionForm, { event: EVENT, session: unknown, onSaved: () => {} }))
+  assert.doesNotMatch(html, /name="starts_at"|name="ends_at"|datetime-local/, 'no time inputs at all')
+  assert.match(text(html), /This session’s timezone, Mars\/Base, isn’t one this browser knows, so its times can’t be shown or changed here: they are kept exactly as stored, and nothing is guessed\. Its other details can still be edited\./)
+  assert.match(text(html), /Starts Stored as Wed 21 Oct 2026, 04:30 UTC\. Kept as it is\. Ends Stored as Wed 21 Oct 2026, 06:30 UTC\. Kept as it is\./)
+  assert.doesNotMatch(text(html), /This session has its own timezone/)
+  assert.match(html, /name="title"/, 'metadata stays editable')
+
+  const { SessionConfirm } = await load('/src/pages/admin/AdminSessions.jsx')
+  const early = text(inRouter(createElement(SessionConfirm, { kind: 'complete', session: { ...unknown, ends_at: '2099-01-01T00:00:00' }, event: EVENT, name: 'S', onClose: () => {}, onDone: () => {}, onReload: () => {} })))
+  assert.match(early, /scheduled to end at Thu 1 Jan 2099, 00:00 UTC\. Confirming/)
+  assert.doesNotMatch(early, /Mars\/Base\)/)
+})
+
+test('an event whose stored zone this browser does not know: the window is stated in UTC and never sent', async () => {
+  const { formFromEvent, updateBody, validateForm, windowLocked } = await load('/src/components/admin/adminEvents.js')
+  const unknown = { ...EVENT, timezone: 'Mars/Base' }
+  const form = formFromEvent(unknown)
+  assert.equal(windowLocked(unknown, form), true)
+  assert.deepEqual(validateForm(form, { lockWindow: true }), {})
+  assert.deepEqual(updateBody(unknown, { ...form, title: 'Renamed' }), { title: 'Renamed' })
+  assert.deepEqual(updateBody(unknown, { ...form, opens: '2026-10-21T10:00' }), {}, 'never a window guessed from an unknown zone')
+  const { EventForm } = await load('/src/pages/admin/AdminEventForm.jsx')
+  const html = inRouter(createElement(EventForm, { event: unknown, onSaved: () => {}, supportedZones: [] }))
+  assert.doesNotMatch(html, /name="registration_opens_at"|name="registration_closes_at"/)
+  assert.match(text(html), /This event’s timezone, Mars\/Base, isn’t one this browser knows, so the window can’t be shown or changed here: it is kept exactly as stored\./)
+  assert.match(text(html), /Registration opens Stored as Tue 20 Oct 2026, 04:30 UTC\. Kept as it is\. Registration closes Not set\. Kept as it is\./)
+})

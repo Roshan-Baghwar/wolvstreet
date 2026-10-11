@@ -1,6 +1,10 @@
 {
-  "comment": "Test-only operator identities and one event for the admin console journeys (Issue #106 Milestone B-1), seeded by e2e/backend.py into a throwaway database. The event is published, online and covered, with no registrations, so the admin journeys can change it without touching the participant journeys' events.",
+  "comment": "Test-only operator identities and one event for the admin console journeys (Issue #106 Milestone B-1), seeded by e2e/backend.py into a throwaway database. The event is published, online and covered, with no registrations, so the admin journeys can change it without touching the participant journeys' events. Each admin spec signs in as its own ADMIN account (admin_email for admin.spec.js, sessions_admin_email for adminSessions.spec.js), so the real login throttle (10 attempts per account and client IP in 15 minutes) is never reached by accident.",
   "admin_email": "e2e.admin@example.com",
+  "sessions_admin_email": "e2e.admin.sessions@example.com",
   "staff_email": "e2e.staff@example.com",
-  "event": { "slug": "e2e-admin-published", "title": "E2E Admin Published Session" }
+  "event": {
+    "slug": "e2e-admin-published",
+    "title": "E2E Admin Published Session"
+  }
 }

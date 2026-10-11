@@ -16,7 +16,7 @@ const uniqueSlug = tag => `e2e-b2a-${tag}-${Date.now().toString(36)}-${(sequence
 
 async function signIn(page) {
   await page.goto('/auth/sign-in')
-  await page.getByLabel('Email', { exact: true }).fill(admin.admin_email)
+  await page.getByLabel('Email', { exact: true }).fill(admin.sessions_admin_email)
   await page.getByLabel('Password', { exact: true }).fill(identity.password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page).toHaveURL('/account')
@@ -220,4 +220,61 @@ test('session refusals and lost answers: stated, sent once, never retried', asyn
   await page.unrouteAll({ behavior: 'wait' })
   await page.getByRole('button', { name: 'Reload the sessions' }).click()
   await expect(sessionItem(page, 'Refusals')).toContainText('StatusScheduled')
+})
+
+// Stored by a non-browser client: the backend accepts any 1–64 character
+// timezone, so a zone this browser does not know is reachable by contract.
+const ORIGIN = { Origin: 'http://localhost:5174' }
+
+test('a session stored with a timezone this browser does not know: stated in UTC, metadata editable, times never sent', async ({ page }) => {
+  await signIn(page)
+  const eventId = await createDraft(page)
+  const created = await page.request.post(`${API}/events/${eventId}/sessions`, {
+    headers: ORIGIN,
+    data: { title: 'Elsewhere', timezone: 'Mars/Base', starts_at: '2026-11-19T04:30:00Z', ends_at: '2026-11-19T06:30:00Z', delivery_mode: 'online' },
+  })
+  expect(created.status()).toBe(201)
+  const session = await created.json()
+
+  await page.goto(`/admin/academy/events/${eventId}`)
+  const item = sessionItem(page, 'Elsewhere')
+  await expect(item).toContainText('Thu 19 Nov 2026, 04:30 UTC – Thu 19 Nov 2026, 06:30 UTC')
+  await expect(item).toContainText('Times shown in UTC: Mars/Base isn’t a timezone this browser knows')
+
+  await item.getByRole('link', { name: 'Edit Elsewhere' }).click()
+  await expect(page.getByText('This session’s timezone, Mars/Base, isn’t one this browser knows, so its times can’t be shown or changed here')).toBeVisible()
+  await expect(page.locator('input[type="datetime-local"]')).toHaveCount(0)
+  await expect(page.getByText('Stored as Thu 19 Nov 2026, 04:30 UTC. Kept as it is.')).toBeVisible()
+  await page.getByLabel('Title').fill('Elsewhere, renamed')
+  const patch = page.waitForRequest(request => request.method() === 'PATCH')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  expect((await patch).postDataJSON()).toEqual({ title: 'Elsewhere, renamed' })
+  await expect(page.getByRole('status')).toHaveText('Session changes saved.')
+  const stored = await (await page.request.get(`${API}/sessions/${session.id}`)).json()
+  expect([stored.starts_at, stored.ends_at, stored.timezone]).toEqual(['2026-11-19T04:30:00', '2026-11-19T06:30:00', 'Mars/Base'])
+})
+
+test('an event stored with a timezone this browser does not know: no session times can be entered, the window is kept', async ({ page }) => {
+  await signIn(page)
+  const created = await page.request.post(`${API}/events`, {
+    headers: ORIGIN,
+    data: { slug: uniqueSlug('mars'), title: 'E2E Unknown Zone', event_type: 'workshop', delivery_mode: 'online', timezone: 'Mars/Base', registration_opens_at: '2026-11-10T03:30:00Z' },
+  })
+  expect(created.status()).toBe(201)
+  const event = await created.json()
+  const posts = countRequests(page, 'POST', '/sessions')
+  await page.goto(`/admin/academy/events/${event.id}/sessions/new`)
+  await expect(page.getByText('This event’s timezone, Mars/Base, isn’t one this browser knows, so session times can’t be entered here. Nothing has been changed.')).toBeVisible()
+  await expect(page.locator('form')).toHaveCount(0)
+
+  await page.goto(`/admin/academy/events/${event.id}/edit`)
+  await expect(page.locator('input[type="datetime-local"]')).toHaveCount(0)
+  await expect(page.getByText('Stored as Tue 10 Nov 2026, 03:30 UTC. Kept as it is.')).toBeVisible()
+  await page.getByLabel('Title').fill('E2E Unknown Zone, renamed')
+  const patch = page.waitForRequest(request => request.method() === 'PATCH')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  expect((await patch).postDataJSON()).toEqual({ title: 'E2E Unknown Zone, renamed' })
+  const stored = await (await page.request.get(`${API}/events/${event.id}`)).json()
+  expect([stored.timezone, stored.registration_opens_at]).toEqual(['Mars/Base', '2026-11-10T03:30:00'])
+  expect(posts.count).toBe(0)
 })

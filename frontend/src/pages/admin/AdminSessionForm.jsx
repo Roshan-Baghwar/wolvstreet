@@ -3,8 +3,9 @@ import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import { createEventSession, getAdminEvent, getEventSession, updateEventSession } from '../../api/academyAdmin'
 import { TextLink } from '../../components/actions/Actions'
 import { adminFailure, isEditable, isEventId, SAVE_MESSAGES } from '../../components/admin/adminEvents'
+import { isZone } from '../../components/admin/eventTime'
 import {
-  emptySessionForm, entryZone, needsVenue, sessionCreateBody, sessionEditable, sessionFormFromSession, sessionModes, sessionUpdateBody,
+  emptySessionForm, entryZone, entryZoneKnown, needsVenue, sessionCreateBody, sessionEditable, sessionFormFromSession, sessionModes, sessionUpdateBody,
   timesEditable, validateSessionForm,
 } from '../../components/admin/adminSessions'
 import TimeField from '../../components/admin/TimeField'
@@ -38,6 +39,9 @@ function CreateSession({ eventId }) {
   const live = event.data
   const back = `/admin/academy/events/${live.id}`
   if (!isEditable(live)) return <ReadOnly title={live.title} back={back} line="Sessions can be added only to a draft or published event." />
+  if (!isZone(live.timezone)) {
+    return <ReadOnly title={live.title} back={back} line={`This event’s timezone, ${live.timezone}, isn’t one this browser knows, so session times can’t be entered here. Nothing has been changed.`} />
+  }
   return (
     <section className="ws-section ws-admin" aria-labelledby="page-title">
       <AdminHead label={live.title}>Add a session</AdminHead>
@@ -94,7 +98,8 @@ export function SessionForm({ event, session = null, onSaved, onReload }) {
   const id = useId()
   const creating = !session
   const zone = entryZone(session, event)
-  const timesFixed = !timesEditable(session)
+  const zoneKnown = entryZoneKnown(session, event)
+  const timesFixed = !timesEditable(session) || !zoneKnown
   const { onAccessLost } = useOutletContext() ?? { onAccessLost: () => false }
   const [form, setForm] = useState(() => (creating ? emptySessionForm(event) : sessionFormFromSession(session, event)))
   const [errors, setErrors] = useState({})
@@ -154,19 +159,24 @@ export function SessionForm({ event, session = null, onSaved, onReload }) {
         <button type="button" className="ws-text-link" onClick={onReload}><span>Reload the session</span></button>
       )}
       {unchanged && <p className="ws-auth-status" role="status">Nothing has changed, so nothing was saved.</p>}
-      {session?.timezone && (
+      {!zoneKnown && (
+        <p className="ws-auth-status" role="status">
+          This session’s timezone, {zone}, isn’t one this browser knows, so its times can’t be shown or changed here: they are kept exactly as stored, and nothing is guessed. Its other details can still be edited.
+        </p>
+      )}
+      {zoneKnown && session?.timezone && (
         <p className="ws-auth-status">This session has its own timezone, {session.timezone}: its times are entered in it.</p>
       )}
       <Field {...field('title')} label="Title" value={form.title} onChange={set('title')} maxLength={200} hint="Optional. Without one, the session is numbered." />
       <TimeField
         id={`${id}-starts`} name="starts_at" label="Starts" zone={zone} value={form.starts} choice={form.startsChoice}
-        disabled={timesFixed} error={errors.starts_at}
-        hint={timesFixed ? `A ${session.status} session can’t be rescheduled.` : undefined}
+        disabled={timesFixed} error={errors.starts_at} unavailable={!zoneKnown} stored={session?.starts_at}
+        hint={timesFixed && zoneKnown ? `A ${session.status} session can’t be rescheduled.` : undefined}
         onChange={value => update({ starts: value, startsChoice: '' })} onChoice={iso => update({ startsChoice: iso })}
       />
       <TimeField
         id={`${id}-ends`} name="ends_at" label="Ends" zone={zone} value={form.ends} choice={form.endsChoice}
-        disabled={timesFixed} error={errors.ends_at}
+        disabled={timesFixed} error={errors.ends_at} unavailable={!zoneKnown} stored={session?.ends_at}
         onChange={value => update({ ends: value, endsChoice: '' })} onChoice={iso => update({ endsChoice: iso })}
       />
       <SelectField

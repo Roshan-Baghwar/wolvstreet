@@ -62,3 +62,4 @@
   .ws-admin-session-facts div { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 .ws-time-choice input[type='radio'] { width: 20px; height: 20px; min-height: 0; margin: 2px 0 0; padding: 0; accent-color: var(--ws-ink); }
+.ws-admin-stored { font-size: 16px; line-height: 1.5; font-variant-numeric: tabular-nums; }

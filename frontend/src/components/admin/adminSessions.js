@@ -1,6 +1,6 @@
 import { instantLabel } from '../academy/eventDetail.js'
 import { DELIVERY_MODES } from './adminEvents.js'
-import { epochOf, fieldInstant, wallTimeOf } from './eventTime.js'
+import { epochOf, fieldInstant, isZone, wallTimeOf } from './eventTime.js'
 
 // The Academy admin console's session rules (Milestone B-2a, Issue #106):
 // form values, request bodies and client checks mirroring SessionCreate /
@@ -17,6 +17,11 @@ const VENUE_MODES = ['physical', 'hybrid']
 export const needsVenue = mode => VENUE_MODES.includes(mode)
 
 export const entryZone = (session, event) => session?.timezone || event.timezone
+
+// Whether this browser knows the entry zone. A stored zone it does not know
+// (the backend accepts any 1–64 character string) cannot be read or entered
+// here: its times are shown in UTC, said so, and kept exactly as stored.
+export const entryZoneKnown = (session, event) => isZone(entryZone(session, event))
 
 // Modes a session of this event may have: its own, or any for a hybrid event.
 export const sessionModes = event => (event.delivery_mode === 'hybrid' ? DELIVERY_MODES : DELIVERY_MODES.filter(([mode]) => mode === event.delivery_mode))
@@ -122,7 +127,7 @@ export function sessionUpdateBody(session, event, form) {
   const current = textFields(original)
   const changes = {}
   for (const [name, value] of Object.entries(textFields(form))) if (current[name] !== value) changes[name] = value
-  if (timesEditable(session)) {
+  if (timesEditable(session) && isZone(zone)) {
     const instants = sessionInstants(form, zone)
     for (const [field, name] of [['starts', 'starts_at'], ['ends', 'ends_at']]) {
       if (form[field] === original[field] && !form[`${field}Choice`]) continue
@@ -132,9 +137,10 @@ export function sessionUpdateBody(session, event, form) {
   return changes
 }
 
-// "Mon 5 Oct 2026, 09:30 GMT+5:30 – 11:30 GMT+5:30", in the entry zone.
+// "Mon 5 Oct 2026, 09:30 GMT+5:30 – 11:30 GMT+5:30", in the entry zone, or
+// in UTC (labelled UTC) when this browser does not know that zone.
 export function sessionWhen(session, event) {
-  const zone = entryZone(session, event)
+  const zone = entryZoneKnown(session, event) ? entryZone(session, event) : 'UTC'
   return `${instantLabel(session.starts_at, zone)} – ${instantLabel(session.ends_at, zone)}`
 }
 

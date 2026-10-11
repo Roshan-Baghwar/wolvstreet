@@ -1,5 +1,5 @@
 import { instantLabel } from '../academy/eventDetail.js'
-import { fieldInstant, wallTimeOf } from './eventTime.js'
+import { fieldInstant, isZone, wallTimeOf } from './eventTime.js'
 
 // The Academy admin console's event rules (Milestone B-1, Issue #106): the
 // form's values, the request bodies, client checks that mirror the backend's
@@ -93,8 +93,9 @@ export function windowInstants(form) {
 }
 
 // On an edit, the window is read in the event's stored zone: while the form
-// changes the timezone, the window cannot be edited in the same save.
-export const windowLocked = (event, form) => Boolean(event) && form.timezone !== event.timezone
+// changes the timezone, the window cannot be edited in the same save, and
+// it cannot be edited at all in a stored zone this browser does not know.
+export const windowLocked = (event, form) => Boolean(event) && (form.timezone !== event.timezone || !isZone(event.timezone))
 
 // Coverage exists only on an online event (§9.9.2), so it is off whenever
 // the mode is not online.

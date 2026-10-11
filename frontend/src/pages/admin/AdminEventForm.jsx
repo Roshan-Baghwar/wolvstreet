@@ -7,6 +7,7 @@ import {
   SAVE_MESSAGES, timezoneOptions, updateBody, validateForm, windowLocked,
 } from '../../components/admin/adminEvents'
 import TimeField from '../../components/admin/TimeField'
+import { isZone } from '../../components/admin/eventTime'
 import { Consent, Field, FormMessage, SelectField, TextAreaField } from '../../components/forms/Form'
 import { useAdminRead } from '../../hooks/useAdminRead'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
@@ -95,6 +96,7 @@ export function EventForm({ event = null, onSaved, onReload, supportedZones }) {
     update({ [name]: type === 'checkbox' ? checked : value })
   }
   const lockWindow = windowLocked(event, form)
+  const storedZoneUnknown = Boolean(event) && !isZone(event.timezone)
 
   const fail = (kind, fieldErrors = {}) => {
     setErrors(fieldErrors)
@@ -169,16 +171,19 @@ export function EventForm({ event = null, onSaved, onReload, supportedZones }) {
         <legend>Registration window</legend>
         <p className="ws-field-hint" id={`${id}-window-note`}>
           Optional. Left empty, registration opens when the event is published and closes when its first session starts.
-          {lockWindow && ' Save the timezone change first: the window is then entered in the new timezone.'}
+          {storedZoneUnknown && ` This event’s timezone, ${event.timezone}, isn’t one this browser knows, so the window can’t be shown or changed here: it is kept exactly as stored.`}
+          {lockWindow && !storedZoneUnknown && ' Save the timezone change first: the window is then entered in the new timezone.'}
         </p>
         <TimeField
           id={`${id}-opens`} name="registration_opens_at" label="Registration opens" zone={lockWindow ? event.timezone : form.timezone}
           value={form.opens} choice={form.opensChoice} disabled={lockWindow} error={errors.registration_opens_at}
+          unavailable={storedZoneUnknown} stored={event?.registration_opens_at}
           onChange={value => update({ opens: value, opensChoice: '' })} onChoice={iso => update({ opensChoice: iso })}
         />
         <TimeField
           id={`${id}-closes`} name="registration_closes_at" label="Registration closes" zone={lockWindow ? event.timezone : form.timezone}
           value={form.closes} choice={form.closesChoice} disabled={lockWindow} error={errors.registration_closes_at}
+          unavailable={storedZoneUnknown} stored={event?.registration_closes_at}
           onChange={value => update({ closes: value, closesChoice: '' })} onChoice={iso => update({ closesChoice: iso })}
         />
       </fieldset>
