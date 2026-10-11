@@ -34,12 +34,16 @@
 > "preserved", the amended wording below applies. The v2 Academy product
 > behaviour in §2–§21 and §24–§25 is unchanged.
 
-> **OQ-4 contract agreed (Issue #106, 2026-10-10); backend implemented
-> (Slices A–C).** The registration participation acknowledgement is specified
-> in §9.9. The backend enforces it: policy discovery, event coverage,
-> acknowledgement evidence recorded with each registration, and admin
-> refusal. The frontend acknowledgement form and the Register CTA are not
-> built yet. The current development draft of the wording is in §9.9.9:
+> **OQ-4 contract agreed (Issue #106, 2026-10-10); implemented end to end
+> (backend Slices A–C, frontend Slices D-a and D-b).** The registration
+> participation acknowledgement is specified in §9.9.
+> - **The backend** enforces it: policy discovery, event coverage,
+>   acknowledgement evidence recorded with each registration, and admin
+>   refusal.
+> - **The frontend** has the Register action (shown only while registration
+>   is open) and the acknowledgement form at `/my-academy/register/:slug`.
+>
+> The current development draft of the wording is in §9.9.9:
 > unversioned, not legally reviewed and not published. No production policy
 > version is configured.
 > - **Development and test** implementation may proceed against that draft,
@@ -49,12 +53,18 @@
 > - **A production policy version, publication and live registration**
 >   remain blocked on legal review and Roshan's final approval.
 
-> **No admin console exists (correction, 2026-10-10).** Statements below that
-> Academy operations run "inside the existing admin console" describe the
-> original target. The legacy admin console was removed in the September 2026
-> C3 frontend reset, and V2 admin screens have not been built. On `dev`,
-> Academy operations exist only as the ADMIN-only API under `/academy/admin`
-> (`get_current_admin`). See §18.
+> **Admin console status (updated 2026-10-11; supersedes the 2026-10-10
+> correction).** The legacy admin console was removed in the September 2026
+> C3 frontend reset. A V2 Academy admin console has since been built, frontend
+> only, over the ADMIN-only API under `/academy/admin` (`get_current_admin`)
+> (Issue #106 Milestones B-1 to B-3).
+> - **Built:** events (list, create, edit), sessions, the publish, cancel and
+>   complete lifecycle, and a read-only registration roster.
+> - **API only:** registration actions, attendance, resources, hosts and
+>   reports.
+>
+> Where the statements below describe screens beyond this, they describe the
+> target. See §6.3 and §18.
 
 ### How to read decision labels
 
@@ -273,10 +283,17 @@ can also be an Academy participant if they register for an event.
 /academy/me/profile              Academy profile (Academy-owned fields only, §12.3); identity data read from UserAccount
 ```
 
-### 6.3 Admin (target admin screens, `/admin/...`; not built)
+### 6.3 Admin (target admin screens, `/admin/...`; partly built)
 
-No admin frontend exists on `dev` (see the correction at the top of this
-document). The routes below are the intended information architecture.
+The routes below are the intended information architecture. Built so far
+(Issue #106 B-1 to B-3):
+- `/admin/academy/events`, with `/new` and `/{id}/edit`;
+- `/admin/academy/events/{id}`, with the event's details, publication and
+  lifecycle, its sessions, and a read-only registration roster;
+- session create and edit.
+
+Hosts, resources, attendance and the summary are not built (see the status
+note at the top of this document).
 
 ```
 /admin/academy/events            Event list (all states), create
@@ -1389,14 +1406,19 @@ lists, registrant counts beyond a capacity state, internal notes, or
 
 Target: delivered as admin screens on the C3 frontend over the existing
 authentication (`get_current_admin`), with no separate admin system.
-**Current state (correction, 2026-10-10):** the legacy admin console was
-removed in the September 2026 frontend reset, and no V2 admin screens exist.
-The operations below exist only as the ADMIN-only API under `/academy/admin`.
-A staff-controlled pilot may use a documented, access-controlled, auditable
-operator procedure, preferably a small tested script (§9.9.6). Before public
-launch, a supported way to create and publish events and operate
-registrations is needed: a minimal admin UI or a deliberately designed and
-tested operator tool. Neither is built or authorized.
+**Current state (updated 2026-10-11):** the legacy admin console was
+removed in the September 2026 frontend reset. A V2 Academy admin console is
+built (Issue #106 Milestones B-1 to B-3, frontend only).
+- **What it does:** creates, edits and publishes events, operates their
+  sessions, cancels and completes events, and shows each event's
+  registrations read-only.
+- **What it leaves to the ADMIN-only API under `/academy/admin`:**
+  registration actions (cancel, promote), attendance, resources and
+  reports. For a staff-controlled pilot, those may use a documented,
+  access-controlled, auditable operator procedure, preferably a small tested
+  script (§9.9.6).
+
+Whether any of them needs a UI before public launch is not yet decided.
 
 ### 18.1 Events
 
@@ -1844,7 +1866,7 @@ Academy V1 includes exactly:
 | **OQ-1** | **How does a public visitor obtain an account to register?** Accounts are invite-only today (no public signup). Options: (a) public self-signup in the identity domain; (b) guest registration by email with later account claim; (c) staff-created accounts only. | Blocks self-service registration. (b) creates duplicate-identity risk; (a) is an identity-domain feature (email verification, abuse controls). | (a) public self-signup delivered as a separate **identity** task before Academy self-service launch; Academy requires an account. **RESOLVED at the architectural/identity level:** public Academy registration requires a WOLVSTREET identity. Option (a) exists as a system-wide identity capability (`POST /auth/register` + email verification, [identity-and-authentication.md](identity-and-authentication.md)), used contextually from the registration flow rather than as a global site signup (Product Architecture v2 §48.1). Academy owns only the participant/registration created afterwards. Self-service launch is **not** production-ready until email delivery, resend verification and abuse/rate protection land. *(Status, Issue #98: resend verification and abuse/rate protection exist, and so does the frontend identity journey. Production email delivery (no vendor adapter) and the event-registration destination do not.)* |
 | **OQ-2** | Will any Academy programme ever be paid (e.g. physical intensive bootcamps)? | v2 says "fundamentally free" but does not rule out cost recovery. | V1: all free. Any paid programme is a new explicit decision and a new billing design, not the legacy course-fee path. |
 | **OQ-3** | Do some events (e.g. intensives) need application/selection instead of first-come registration? | Would add a PENDING state and review workflow. | V1: no; first-come with capacity + waitlist. |
-| **OQ-4** | Must registrants acknowledge terms / risk disclosure / code of conduct at registration? If so, a click-through versioned acknowledgement, or nothing? | Legal/compliance; affects registration schema. The legacy signed-PDF consent flow is not proposed. | Click-through acknowledgement of a versioned public terms/risk page, recorded on the registration. Needs legal confirmation. **Direction (Issue #98, 2026-10-09; not a resolution):** an explicit, unticked, versioned acknowledgement of the event's participation requirements and relevant risk disclosure, recorded by the backend against the registration with its version and timestamp. It is separate from the account-level Terms and Privacy consent. Roshan, as product owner, drafts the wording, which is then reviewed. Approved wording is versioned, never silently replaced. **Contract AGREED (Issue #106, 2026-10-10), §9.9:** explicit event coverage (`participation_policy`, `NULL` = not registrable); participant-only acknowledgement with no admin bypass (admin-assisted registration unavailable in V1); append-only evidence per registration, new evidence on re-activation; no forced re-acknowledgement in V1; immutable version-keyed wording with frontend-first rollout. **Wording:** an unversioned development draft is in §9.9.9. It isn't legally reviewed; legal review and Roshan's final approval are required before live deployment. **Backend implemented (Slices A–C):** registration requires and records the acknowledgement. **Not implemented:** the frontend form and the Register CTA. |
+| **OQ-4** | Must registrants acknowledge terms / risk disclosure / code of conduct at registration? If so, a click-through versioned acknowledgement, or nothing? | Legal/compliance; affects registration schema. The legacy signed-PDF consent flow is not proposed. | Click-through acknowledgement of a versioned public terms/risk page, recorded on the registration. Needs legal confirmation. **Direction (Issue #98, 2026-10-09; not a resolution):** an explicit, unticked, versioned acknowledgement of the event's participation requirements and relevant risk disclosure, recorded by the backend against the registration with its version and timestamp. It is separate from the account-level Terms and Privacy consent. Roshan, as product owner, drafts the wording, which is then reviewed. Approved wording is versioned, never silently replaced. **Contract AGREED (Issue #106, 2026-10-10), §9.9:** explicit event coverage (`participation_policy`, `NULL` = not registrable); participant-only acknowledgement with no admin bypass (admin-assisted registration unavailable in V1); append-only evidence per registration, new evidence on re-activation; no forced re-acknowledgement in V1; immutable version-keyed wording with frontend-first rollout. **Wording:** an unversioned development draft is in §9.9.9. It isn't legally reviewed; legal review and Roshan's final approval are required before live deployment. **Implemented end to end:** backend Slices A–C (registration requires and records the acknowledgement) and frontend Slices D-a and D-b (the Register action and the acknowledgement form). Production stays closed until a version is published. |
 | **OQ-5** | Notifications: are confirmation emails, reminders, reschedule/cancellation notices required for V1 launch? Which channel and provider? Marketing consent? | No notification infrastructure exists; affects waitlist promotion and operations. | Required for a real launch but delivered as a separate platform notification task; Academy V1 core does not block on it. |
 | **OQ-6** | Event "completion" threshold per event type (for history display)? | Display only; no credential. | All non-cancelled sessions attended (ATTENDED/PARTIAL); intensives configurable later. |
 | **OQ-7** | Is `EXCUSED` (or `LATE`) attendance needed operationally? | Minor schema choice. | No. |
