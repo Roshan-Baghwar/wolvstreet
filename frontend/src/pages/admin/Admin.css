@@ -73,6 +73,10 @@
 .ws-admin-registration { display: flex; flex-direction: column; gap: 4px; padding: 14px 0; font-size: 15px; line-height: 1.45; }
 .ws-admin-registration h4 { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
 .ws-admin-registration p { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+/* First registration and the policy acknowledgement: secondary body text,
+   never the uppercase label style, so the case-sensitive policy identifier
+   reads and copies exactly as stored (smoke-test F-2, Issue #106). */
+.ws-admin-registration-meta { font-size: 14px; color: var(--ws-ink-2); }
 
 /* Event lifecycle actions (Milestone B-2b). */
 .ws-admin-lifecycle { display: flex; flex-direction: column; gap: 14px; padding-top: 24px; border-top: 2px solid var(--ws-ink); }

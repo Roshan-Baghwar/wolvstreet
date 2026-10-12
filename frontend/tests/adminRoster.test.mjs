@@ -138,6 +138,21 @@ test('the acknowledgement: the current version and time when present, a fixed li
   assert.ok(!rosterRow(registration(), EVENT).acknowledgement.toLowerCase().includes('history'))
 })
 
+// F-2 (Issue #106): the policy identifier is case-sensitive, so the secondary
+// lines are body text, never the uppercase label style (.ws-info).
+test('the first-registration and acknowledgement lines keep their case: body text, not the uppercase label style', async () => {
+  const { RosterList } = await page()
+  const html = renderToStaticMarkup(createElement(RosterList, { event: EVENT, registrations: [registration()] }))
+  const row = html.match(/<li class="ws-admin-registration">([\s\S]*?)<\/li>/)[1]
+  assert.match(row, /<p class="ws-admin-registration-meta">First registered [^<]+<\/p>/)
+  assert.match(row, /<p class="ws-admin-registration-meta">Policy acknowledged: draft-academy-participation · [^<]+<\/p>/)
+  assert.doesNotMatch(row, /class="ws-info"/, 'no roster row text uses the uppercase label style')
+  const css = await (await import('node:fs/promises')).readFile(new URL('../src/pages/admin/Admin.css', import.meta.url), 'utf8')
+  const rule = css.match(/\.ws-admin-registration-meta \{([^}]*)\}/)?.[1]
+  assert.ok(rule, 'the line has its own rule')
+  assert.doesNotMatch(rule, /text-transform|font-stretch/, 'no case or width transform')
+})
+
 test('an unknown status keeps its raw value in its own group after Cancelled; nothing is dropped', async () => {
   const { rosterCount, rosterGroups } = await rules()
   const list = [registration({ status: 'pending_review' }), registration({ status: 'cancelled', cancelled_by: 'participant', cancelled_at: '2026-10-02T00:00:00' })]
