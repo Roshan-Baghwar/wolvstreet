@@ -6,6 +6,7 @@ import { instantLabel } from '../../components/academy/eventDetail'
 import { adminFailure, deliveryName, isEditable, SAVE_MESSAGES } from '../../components/admin/adminEvents'
 import { endsInFuture, entryZone, entryZoneKnown, sessionEditable, sessionStatusName, sessionWhen } from '../../components/admin/adminSessions'
 import { FormMessage, TextAreaField } from '../../components/forms/Form'
+import { useFocusReturn } from '../../hooks/useFocusReturn'
 
 // The event's sessions on its admin page (Milestone B-2a): every session with
 // its times in its entry zone, and, while the event is a draft or published,
@@ -13,7 +14,8 @@ import { FormMessage, TextAreaField } from '../../components/forms/Form'
 // a session is confirmed in an inline panel and sent once; cancelling a
 // session never cancels the event. The sessions read is the event page's,
 // shared with the lifecycle actions (B-2b); after any action the page reads
-// the event and its sessions again.
+// the event and its sessions again. Dismissing a panel ("Keep as it is")
+// returns focus to the button that opened it (F-3).
 export default function EventSessions({ event, sessions, notice = null, onDone, onReload }) {
   const done = notice?.focus === 'sessions' ? notice.text : null
   const heading = useRef(null)
@@ -48,6 +50,9 @@ export default function EventSessions({ event, sessions, notice = null, onDone, 
 
 function SessionItem({ session, event, index, onDone, onReload }) {
   const [confirming, setConfirming] = useState(null) // 'cancel' | 'complete'
+  const title = useRef(null)
+  const { trigger, returnTo } = useFocusReturn(confirming !== null, title)
+  const dismiss = () => { returnTo(confirming); setConfirming(null) }
   const name = session.title || `Session ${index + 1}`
   const actions = sessionEditable(session, event)
   const zone = entryZone(session, event)
@@ -64,7 +69,7 @@ function SessionItem({ session, event, index, onDone, onReload }) {
   ].filter(Boolean)
   return (
     <li className="ws-admin-session">
-      <h3>{name}</h3>
+      <h3 ref={title} tabIndex={-1}>{name}</h3>
       <p className="ws-admin-when">{sessionWhen(session, event)}</p>
       <p className="ws-info">
         {entryZoneKnown(session, event) ? `Times in ${zone}` : `Times shown in UTC: ${zone} isn’t a timezone this browser knows`}
@@ -77,8 +82,8 @@ function SessionItem({ session, event, index, onDone, onReload }) {
           <ButtonLink to={`/admin/academy/sessions/${session.id}/edit`} className="ws-button-secondary" aria-label={`Edit ${name}`}>Edit</ButtonLink>
           {session.status === 'scheduled' && (
             <>
-              <button type="button" className="ws-text-link" onClick={() => setConfirming('complete')} aria-label={`Mark ${name} completed`}><span>Mark completed</span></button>
-              <button type="button" className="ws-text-link" onClick={() => setConfirming('cancel')} aria-label={`Cancel ${name}`}><span>Cancel session</span></button>
+              <button type="button" ref={trigger('complete')} className="ws-text-link" onClick={() => setConfirming('complete')} aria-label={`Mark ${name} completed`}><span>Mark completed</span></button>
+              <button type="button" ref={trigger('cancel')} className="ws-text-link" onClick={() => setConfirming('cancel')} aria-label={`Cancel ${name}`}><span>Cancel session</span></button>
             </>
           )}
         </div>
@@ -86,7 +91,7 @@ function SessionItem({ session, event, index, onDone, onReload }) {
       {confirming && (
         <SessionConfirm
           kind={confirming} session={session} event={event} name={name}
-          onClose={() => setConfirming(null)} onDone={onDone} onReload={onReload}
+          onClose={dismiss} onDone={onDone} onReload={onReload}
         />
       )}
     </li>

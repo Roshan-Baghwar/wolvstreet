@@ -7,6 +7,7 @@ import {
   unknownZoneWarning,
 } from '../../components/admin/adminLifecycle'
 import { FormMessage, TextAreaField } from '../../components/forms/Form'
+import { useFocusReturn } from '../../hooks/useFocusReturn'
 import { useParticipationPolicy } from '../../hooks/useParticipationPolicy'
 
 // The event's lifecycle actions on its admin page (Milestone B-2b, Issue
@@ -16,13 +17,17 @@ import { useParticipationPolicy } from '../../hooks/useParticipationPolicy'
 // loaded: a sessions read that is loading or failed offers nothing. Each
 // action is confirmed in an inline panel and sent once, never repeated by
 // itself; the server decides, and its refusals are stated with a way to
-// reload.
+// reload. Dismissing a panel ("Keep as it is") returns focus to the button
+// that opened it (F-3).
 export default function EventLifecycle({ event, sessions, onDone, onReload }) {
   const [confirming, setConfirming] = useState(null) // 'publish' | 'cancel' | 'complete'
+  const title = useRef(null)
+  const { trigger, returnTo } = useFocusReturn(confirming !== null, title)
   const actions = lifecycleActions(event, sessions)
+  const dismiss = () => { returnTo(confirming); setConfirming(null) }
   return (
     <section className="ws-admin-lifecycle" aria-labelledby="lifecycle-title" aria-busy={actions.kind === 'checking' ? true : undefined}>
-      <h2 id="lifecycle-title">Event actions</h2>
+      <h2 id="lifecycle-title" ref={title} tabIndex={-1}>Event actions</h2>
       {actions.kind === 'read-only' && <p className="ws-auth-line">{ACTION_STATES['read-only'][event.status]}</p>}
       {actions.kind === 'checking' && <p className="ws-info">{ACTION_STATES.checking}</p>}
       {actions.kind === 'sessions-error' && (
@@ -33,31 +38,31 @@ export default function EventLifecycle({ event, sessions, onDone, onReload }) {
       )}
       {actions.kind === 'draft' && !confirming && (
         <div className="ws-admin-actions">
-          <Action id="publish" label="Publish event" state={actions.publish} onClick={() => setConfirming('publish')} />
+          <Action id="publish" label="Publish event" state={actions.publish} onClick={() => setConfirming('publish')} buttonRef={trigger('publish')} />
         </div>
       )}
       {actions.kind === 'published' && !confirming && (
         <div className="ws-admin-actions">
-          <Action id="complete" label="Mark event completed" state={actions.complete} onClick={() => setConfirming('complete')} secondary />
-          <Action id="cancel" label="Cancel event" state={actions.cancel} onClick={() => setConfirming('cancel')} secondary />
+          <Action id="complete" label="Mark event completed" state={actions.complete} onClick={() => setConfirming('complete')} buttonRef={trigger('complete')} secondary />
+          <Action id="cancel" label="Cancel event" state={actions.cancel} onClick={() => setConfirming('cancel')} buttonRef={trigger('cancel')} secondary />
         </div>
       )}
       {confirming && (
         <LifecycleConfirm
           kind={confirming} event={event} scheduled={actions.scheduled ?? 0}
-          onClose={() => setConfirming(null)} onDone={onDone} onReload={onReload}
+          onClose={dismiss} onDone={onDone} onReload={onReload}
         />
       )}
     </section>
   )
 }
 
-function Action({ id, label, state, onClick, secondary = false }) {
+function Action({ id, label, state, onClick, buttonRef, secondary = false }) {
   const reasonId = `lifecycle-${id}-reason`
   return (
     <div className="ws-admin-action">
       <button
-        type="button" className={`ws-button${secondary ? ' ws-button-secondary' : ''}`} onClick={onClick}
+        type="button" ref={buttonRef} className={`ws-button${secondary ? ' ws-button-secondary' : ''}`} onClick={onClick}
         disabled={!state.enabled} aria-describedby={state.reason ? reasonId : undefined}
       >
         {label}
