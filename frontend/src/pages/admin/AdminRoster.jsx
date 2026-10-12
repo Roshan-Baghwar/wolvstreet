@@ -44,8 +44,8 @@ export function RosterList({ event, registrations }) {
                 <p className="ws-admin-registration-email">{row.email}</p>
                 <p>{row.status}</p>
                 {row.suspended && <p className="ws-auth-line">{row.suspended}</p>}
-                <p className="ws-info">{row.registered}</p>
-                <p className="ws-info">{row.acknowledgement}</p>
+                <p className="ws-admin-registration-meta">{row.registered}</p>
+                <p className="ws-admin-registration-meta">{row.acknowledgement}</p>
               </li>
             ))}
           </ul>

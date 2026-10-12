@@ -84,6 +84,9 @@ test('the roster lists exactly the event’s registrations, grouped, with the wa
     const row = rows.filter({ has: page.getByRole('heading', { level: 4, name: registration.user_full_name, exact: true }) })
     await expect(row).toContainText(registration.user_email)
     await expect(row).toContainText(`Policy acknowledged: ${academy.policy_version} ·`)
+    // F-2: rendered as stored, not in capitals (innerText follows text-transform).
+    await expect(row.locator('.ws-admin-registration-meta').last()).toHaveText(new RegExp(`^Policy acknowledged: ${academy.policy_version} ·`), { useInnerText: true })
+    await expect(row.locator('.ws-admin-registration-meta').first()).toHaveText(/^First registered /, { useInnerText: true })
     for (const value of [registration.id, registration.user_id, registration.participant_id]) await expect(roster(page)).not.toContainText(value)
   }
   const requeued = rows.filter({ hasText: PERSON.requeued })
