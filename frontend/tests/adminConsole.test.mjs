@@ -75,7 +75,7 @@ test('the admin guard: the four session states, then the role', async () => {
   assert.doesNotMatch(unavailable, /ADMIN PAGE/)
   for (const roles of [[], ['staff'], ['mentor'], ['staff', 'mentor']]) {
     const html = await renderAdmin({ status: 'authenticated', user: person(roles) })
-    assert.match(text(html), /Not available This area isn’t available to your account\. Your account/, JSON.stringify(roles))
+    assert.match(text(html), /Not available This area isn’t available to your account\. Your WOLVSTREET/, JSON.stringify(roles))
     assert.match(html, /href="\/account"/)
     assert.doesNotMatch(html, /ADMIN PAGE|Academy admin|aria-label="Admin"|\/api|academy\/admin|forbidden|403/, `${JSON.stringify(roles)}: names nothing`)
   }

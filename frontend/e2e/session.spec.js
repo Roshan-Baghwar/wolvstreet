@@ -41,7 +41,7 @@ test('sign-in sets the session cookie, /auth/me confirms it, and refresh restore
   await page.goto('/auth/sign-in')
   await signIn(page, { email: account(2) })
   await expect(page).toHaveURL('/account')
-  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Your WOLVSTREET' })).toBeVisible()
   await expect(page.getByText(account(2))).toBeVisible()
   await expect(page.getByText(`Signed in as ${identity.full_name}`)).toBeAttached()
 
@@ -51,7 +51,7 @@ test('sign-in sets the session cookie, /auth/me confirms it, and refresh restore
   expect(await page.evaluate(() => [document.cookie, localStorage.length, sessionStorage.length])).toEqual(['', 0, 0])
 
   await page.reload()
-  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Your WOLVSTREET' })).toBeVisible()
   await page.goto('/auth/sign-in')
   await expect(page).toHaveURL('/account', { timeout: 5_000 })
 })
@@ -110,14 +110,14 @@ test('sign-out is claimed only on its 204; a refusal keeps the session; an ambig
   await page.route(LOGOUT, route => route.fulfill({ status: 403, contentType: 'application/json', body: '{"detail":{"code":"request_origin_rejected","message":"x"}}' }))
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('status')).toHaveText('Sign-out did not complete. You are still signed in.')
-  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Your WOLVSTREET' })).toBeVisible()
 
   await page.unroute(LOGOUT)
   await page.route(LOGOUT, route => route.abort('connectionreset'))
   await page.getByRole('button', { name: 'Sign out' }).click()
   // /auth/me still answers 200 (the request never reached the server).
   await expect(page.getByRole('status')).toHaveText('Sign-out did not complete. You are still signed in.')
-  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Your WOLVSTREET' })).toBeVisible()
 
   await page.unroute(LOGOUT)
   await page.getByRole('button', { name: 'Sign out' }).click()

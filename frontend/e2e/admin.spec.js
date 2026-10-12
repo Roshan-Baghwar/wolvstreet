@@ -51,6 +51,12 @@ test('anonymous: /admin → sign in → /account → Academy admin → the event
   await page.getByLabel('Password', { exact: true }).fill(identity.password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page).toHaveURL('/account') // no return intent: the D-18 registry stays closed
+  // Your WOLVSTREET (Issue #130): the admin link follows the four environments.
+  await page.locator('#main').focus()
+  for (const name of ['Explore Academy', 'Explore Lab', 'Explore Floor', 'Explore Mind', 'Academy admin']) {
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('link', { name })).toBeFocused()
+  }
   await page.getByRole('link', { name: 'Academy admin' }).click()
   await expect(page).toHaveURL('/admin/academy/events')
   await expect(page.getByRole('heading', { level: 1, name: 'Events' })).toBeVisible()
@@ -77,7 +83,7 @@ for (const [who, email] of [['STAFF-only', admin.staff_email], ['role-less', aca
       await expect(page.getByText('This area isn’t available to your account.')).toBeVisible()
       await expect(page.getByRole('navigation', { name: 'Admin' })).toHaveCount(0)
     }
-    await page.getByRole('link', { name: 'Your account' }).click()
+    await page.getByRole('link', { name: 'Your WOLVSTREET' }).click()
     await expect(page).toHaveURL('/account')
     expect(calls.all).toBe(0)
     // The server is the boundary either way.

@@ -41,6 +41,16 @@
 .ws-auth-part { display: flex; flex-direction: column; gap: 8px; padding-top: 20px; border-top: 1px solid var(--ws-rule); }
 .ws-auth-head h1:focus { outline: none; }
 
+/* Your WOLVSTREET (Issue #130, D-1): the four environments as ruled peers. */
+.ws-auth-part > .ws-text-link { align-self: flex-start; margin-top: 12px; }
+.ws-auth-part .ws-facts { margin-top: 8px; }
+.ws-account-envs > li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding-block: 16px; border-top: 1px solid var(--ws-rule); }
+.ws-account-envs > li:first-child { border-top: 0; padding-top: 8px; }
+.ws-account-envs h3 { font-size: 18px; font-weight: 800; font-stretch: var(--ws-width-heading); }
+.ws-account-envs p:not(.ws-info) { max-width: 46ch; font-size: 16px; line-height: 1.5; color: var(--ws-ink-2); }
+.ws-account-envs .ws-text-link { margin-top: 6px; }
+.ws-account-note { padding-top: 16px; border-top: 1px solid var(--ws-rule); color: var(--ws-ink-2); }
+
 /* Academy event registration (Issue #106 Slice D-b). */
 .ws-intent-details { flex-basis: 100%; font-size: 15px; line-height: 1.45; color: var(--ws-ink-2); }
 .ws-bridge-choices { display: flex; flex-wrap: wrap; gap: 12px; }

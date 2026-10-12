@@ -325,7 +325,7 @@ test('verifying on another device: sign-in there lands home with a way back, and
   await signIn(phone, address, CANDIDATE)
   await expect(phone).toHaveURL('/account')
   await expect(phone.getByText(/If you were registering for an event, open it again: registration is complete only once you confirm it\./)).toBeVisible()
-  await expect(phone.getByRole('link', { name: 'Browse Academy events' })).toBeVisible()
+  await expect(phone.getByRole('link', { name: 'Explore Academy' })).toBeVisible() // one of four peers (Issue #130)
   expect(await mine(phone)).toEqual({ upcoming: [], past: [], cancelled: [] })
   await other.close()
 })

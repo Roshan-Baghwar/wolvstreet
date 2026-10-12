@@ -56,6 +56,40 @@ test('a WOLVSTREET ID with no event: public Access → create → verify → sig
   await expect(page.locator('.ws-site')).not.toHaveClass(/ws-on-ink/) // the home stays on bone
   const mine = await page.request.get('/api/v1/academy/me/registrations')
   expect(await mine.json()).toEqual({ upcoming: [], past: [], cancelled: [] })
+
+  // Your WOLVSTREET (Issue #130, D-1): the same page for a new ID as for any
+  // other, with the four environments as peers and no Academy-first default.
+  await expect(page).toHaveTitle(/^Your WOLVSTREET/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your WOLVSTREET')
+  const explore = page.getByRole('region', { name: 'Explore WOLVSTREET' })
+  await expect(explore.getByRole('heading', { level: 3 })).toHaveText(['Academy', 'Lab', 'Floor', 'Mind'])
+  const links = explore.getByRole('link')
+  await expect(links).toHaveText(['Explore Academy →', 'Explore Lab →', 'Explore Floor →', 'Explore Mind →'])
+  expect(await links.evaluateAll(all => all.map(a => a.getAttribute('href')))).toEqual(['/academy', '/lab', '/floor', '/mind'])
+  expect((await explore.getByRole('list').innerText()).replace('Open education', '')).not.toMatch(/\bOpen\b|In development|Planned|Internal|Coming soon|Status/)
+  await expect(page.getByText('Browse Academy events')).toHaveCount(0)
+  const account = page.getByRole('region', { name: 'Account' })
+  await expect(account).toContainText('Access Newcomer')
+  await expect(account).toContainText(address)
+  await expect(page.getByRole('link', { name: 'Academy admin' })).toHaveCount(0)
+
+  // The keyboard reaches the environments in order from the start of the page's content.
+  await page.locator('#main').focus()
+  for (const name of ['Explore Academy', 'Explore Lab', 'Explore Floor', 'Explore Mind']) {
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('link', { name })).toBeFocused()
+  }
+
+  // Narrow screens: one column, in DOM order, with no horizontal scroll.
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width}px`).toBe(true)
+    const tops = await Promise.all(['.ws-auth-head + .ws-auth-line', '#explore-title', '#account-title'].map(sel => page.locator(sel).evaluate(el => el.getBoundingClientRect().top)))
+    expect(tops, `${width}px: orientation → Explore → Account`).toEqual([...tops].sort((a, b) => a - b))
+  }
+
+  await explore.getByRole('link', { name: 'Explore Lab' }).click()
+  await expect(page).toHaveURL('/lab') // the public page (same origin here; VITE_SITE_ORIGIN in a two-host build)
 })
 
 test('the Access screen: one ink plane, a two-way switch, and the four environments with no rollout state', async ({ page }) => {
