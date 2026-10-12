@@ -21,8 +21,6 @@
 .ws-access-path > li:first-child { padding-left: 0; border-left: 0; }
 .ws-access-path h3 { margin-top: 18px; font-weight: 700; font-size: clamp(1.1rem, .9rem + .55vw, 1.4rem); line-height: 1.1; letter-spacing: -.03em; font-stretch: var(--ws-width-heading); }
 .ws-access-path p { max-width: 34ch; font-size: 14px; line-height: 1.5; color: var(--ws-ink-2); }
-.ws-access-path .ws-access-step-state { margin-top: auto; padding-top: 10px; color: var(--ws-ink); }
-.ws-access-path .ws-access-step-closed .ws-access-step-state { color: var(--ws-ink-2); }
 .ws-access-note { max-width: 64ch; margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--ws-rule); font-size: 15px; line-height: 1.55; color: var(--ws-ink-2); }
 
 /* Environments: the current access model, one row each, as a ledger
