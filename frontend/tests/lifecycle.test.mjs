@@ -98,13 +98,15 @@ test('the pending address is kept in memory only', () => {
   forgetPendingEmail()
 })
 
-test('registration without a valid intent: the fallback, never a form', async () => {
-  const { RegistrationFallback } = await load('/src/pages/app/Register.jsx')
-  const html = inRouter(createElement(RegistrationFallback))
-  assert.match(html, /<h1 id="page-title">Registration<\/h1>/)
-  assert.doesNotMatch(html, /<form|<input/)
-  assert.match(text(html), /Accounts are created when you register for an Academy event: choose an event and use Register on its page\./)
-  assert.match(html, /href="\/academy"/)
+test('without an intent the form creates a WOLVSTREET ID on its own, and claims no participation (FQ-20 reversed)', async () => {
+  const { RegistrationForm } = await load('/src/pages/app/Register.jsx')
+  const terms = { status: 'ready', terms: { termsOfService: 'tos-1', privacyPolicy: 'pp-1' }, reload: () => {} }
+  const html = inRouter(createElement(RegistrationForm, { intent: null, terms, onRegistered: () => {} }))
+  assert.match(html, /<h1 id="page-title">Create your WOLVSTREET ID<\/h1>/)
+  assert.doesNotMatch(html, /ws-intent|Cancel/, 'no event context and nothing to cancel')
+  assert.match(text(html), /Your WOLVSTREET ID establishes who you are across WOLVSTREET\. It does not register you for anything\./)
+  assert.match(html, /<form/)
+  assert.match(html, /<button type="submit" class="ws-button">Create WOLVSTREET ID<\/button>/)
   assert.match(html, /href="\/auth\/sign-in"/)
   // The route itself: neutral until the session and the intent are read.
   const { default: App } = await load('/src/app/App.jsx')
@@ -117,7 +119,8 @@ test('the registration form: discovered versions, explicit consent, fail closed 
   const render = terms => inRouter(createElement(RegistrationForm, { intent, terms: { reload: () => {}, ...terms }, onCancel: () => {}, onRegistered: () => {} }))
 
   const ready = render({ status: 'ready', terms: { termsOfService: 'tos-from-server-7', privacyPolicy: 'pp-from-server-3' } })
-  assert.match(ready, /<h1 id="page-title">Create your account<\/h1>/)
+  assert.match(ready, /<h1 id="page-title">Create your WOLVSTREET ID<\/h1>/)
+  assert.match(text(ready), /After creating it, you verify your email address, then sign in and confirm your event registration\./)
   assert.match(ready, /<aside class="ws-intent" aria-label="What you are doing">[\s\S]*risk-weekend[\s\S]*<span>Cancel<\/span>/)
   assert.match(text(ready), /I accept the WOLVSTREET Terms of Service, version tos-from-server-7 ?\./)
   assert.match(text(ready), /I accept the WOLVSTREET Privacy Policy, version pp-from-server-3 ?\./)
@@ -134,14 +137,14 @@ test('the registration form: discovered versions, explicit consent, fail closed 
   assert.match(field('password'), /maxLength="256"/)
   assert.doesNotMatch(field('password'), /value=/)
   assert.match(field('password'), /aria-describedby="[^"]*-hint"/, 'the password rule is linked to the field')
-  assert.match(ready, /<button type="submit" class="ws-button">Register<\/button>/)
+  assert.match(ready, /<button type="submit" class="ws-button">Create WOLVSTREET ID<\/button>/)
 
   const source = await (await import('node:fs/promises')).readFile(new URL('../src/pages/app/Register.jsx', import.meta.url), 'utf8')
   assert.doesNotMatch(source, /terms-e2e|tos-|privacy-\d|version: ?['"]/i, 'no consent version is built in')
 
   for (const status of ['loading', 'unavailable', 'error']) {
     const html = render({ status, terms: null })
-    assert.match(html, /<button type="submit" class="ws-button" disabled="">Register<\/button>/, status)
+    assert.match(html, /<button type="submit" class="ws-button" disabled="">Create WOLVSTREET ID<\/button>/, status)
     assert.doesNotMatch(html, /type="checkbox"/, status)
     for (const name of ['full_name', 'email', 'password']) {
       assert.match(html.match(new RegExp(`<input [^>]*name="${name}"[^>]*>`))[0], /disabled=""/, `${status} ${name}`)

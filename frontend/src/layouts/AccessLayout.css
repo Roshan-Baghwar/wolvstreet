@@ -1,0 +1,47 @@
+/* The Access screen on the C3 ink plane (Issue #106): the third ink surface
+   after Desk and the footer. No new colour, font, radius or shadow: depth is
+   type width and ruled structure. Desktop is a threshold column (statement
+   above the environments ledger) beside the panel; narrow screens put the
+   form first, after a one-line statement, and the ledger after it. */
+.ws-entry {
+  display: grid; flex: 1; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  grid-template-areas: 'statement panel' 'ledger panel'; grid-template-rows: auto 1fr;
+}
+.ws-entry-statement { grid-area: statement; padding: clamp(40px, 6vw, 72px) var(--ws-pad) 32px; }
+.ws-entry-word { font-weight: 900; font-stretch: var(--ws-width-institution); font-size: clamp(3rem, 1.6rem + 3.6vw, 5.4rem); line-height: .86; letter-spacing: -.04em; }
+.ws-entry-line { max-width: 22ch; margin-top: 24px; font-weight: 500; font-size: clamp(1.25rem, 1rem + .8vw, 1.75rem); line-height: 1.15; letter-spacing: -.015em; }
+
+.ws-entry-ledger { grid-area: ledger; align-self: end; display: flex; flex-direction: column; gap: 12px; padding: 32px var(--ws-pad) clamp(32px, 5vw, 56px); }
+.ws-entry-ledger ul { border-bottom: 1px solid var(--ws-ink-rule); }
+.ws-entry-ledger li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 4px 16px; align-items: baseline; padding-block: 12px; border-top: 1px solid var(--ws-ink-rule); }
+.ws-entry-env { font-weight: 800; font-size: 15px; font-stretch: var(--ws-width-heading); }
+.ws-entry-env-line { font-size: 14px; line-height: 1.45; color: var(--ws-ink-text); }
+.ws-entry-note { max-width: 44ch; font-size: 14px; line-height: 1.5; color: var(--ws-ink-quiet); }
+
+/* One unbroken rule divides the threshold from the panel. */
+.ws-entry-panel { grid-area: panel; border-left: 1px solid var(--ws-ink-rule); display: flex; flex-direction: column; gap: 28px; padding: clamp(40px, 6vw, 72px) var(--ws-pad) clamp(40px, 6vw, 72px) clamp(28px, 5vw, 72px); }
+.ws-entry-panel > * { max-width: 560px; }
+.ws-entry-switch { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--ws-ink-quiet); }
+.ws-entry-switch a {
+  display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 12px; text-align: center; text-decoration: none;
+  font-size: 13px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; font-stretch: var(--ws-width-action); color: var(--ws-ink-text);
+}
+.ws-entry-switch a:hover { color: var(--ws-bone); }
+.ws-entry-switch a[aria-current='page'] { background: var(--ws-bone); color: var(--ws-ink); }
+.ws-entry-switch a:focus-visible { outline-offset: 2px; }
+/* The page inside the panel keeps its own markup; the panel sets the measure. */
+.ws-entry-panel .ws-auth { max-width: 560px; padding: 0; }
+.ws-entry-panel .ws-auth-head h1 { font-size: clamp(2.2rem, 1.5rem + 2vw, 3.4rem); }
+
+@media (max-width: 860px) {
+  .ws-entry { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'statement' 'panel' 'ledger'; grid-template-rows: none; }
+  .ws-entry-statement { padding: 24px var(--ws-pad) 20px; border-bottom: 1px solid var(--ws-ink-rule); }
+  .ws-entry-word { display: none; }
+  .ws-entry-line { margin-top: 0; font-size: 1.1rem; max-width: none; }
+  .ws-entry-panel { padding: 28px var(--ws-pad) 40px; border-left: 0; }
+  .ws-entry-ledger { padding-top: 28px; border-top: 1px solid var(--ws-ink-rule); }
+}
+@media (max-width: 480px) {
+  .ws-entry-ledger li { grid-template-columns: 5rem minmax(0, 1fr); }
+  .ws-entry-panel .ws-form .ws-button { align-self: stretch; justify-content: center; }
+}

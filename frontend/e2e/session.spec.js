@@ -72,6 +72,9 @@ test('sign-in works with the keyboard alone', async ({ page }) => {
   await expect(page.getByLabel('Email')).toBeVisible()
   await page.keyboard.press('Tab') // skip link
   await page.keyboard.press('Tab') // mark
+  await page.keyboard.press('Tab') // Back to WOLVSTREET
+  await page.keyboard.press('Tab') // the Access switch: Sign in
+  await page.keyboard.press('Tab') // the Access switch: Create WOLVSTREET ID
   await page.keyboard.press('Tab')
   await expect(page.getByLabel('Email')).toBeFocused()
   await page.keyboard.type(account(4))

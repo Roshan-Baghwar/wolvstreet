@@ -59,7 +59,7 @@ async function createAccount(page, address) {
   await page.getByLabel('Password', { exact: true }).fill(CANDIDATE)
   await page.getByLabel(/Terms of Service, version/).check()
   await page.getByLabel(/Privacy Policy, version/).check()
-  await page.getByRole('button', { name: 'Register' }).click()
+  await page.getByRole('button', { name: 'Create WOLVSTREET ID' }).click()
   await expect(page).toHaveURL('/auth/check-email')
 }
 
@@ -74,7 +74,7 @@ async function verify(page, link) {
 async function atConfirmation(page, n, slug = 'e2e-open-session') {
   await page.goto(entry(slug))
   await expect(page).toHaveURL(destination(slug))
-  await page.getByRole('link', { name: 'Sign in' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'Sign in' }).click()
   await signIn(page, account(n))
   await expect(page).toHaveURL(destination(slug))
 }
@@ -101,7 +101,7 @@ test('newcomer: event → bridge → create account → verify → sign in → c
   await expect(page.getByRole('heading', { level: 1, name: 'Continue with WOLVSTREET' })).toBeVisible()
   await expect(page.getByRole('complementary', { name: 'What you are doing' })).toContainText('E2E Open Session')
 
-  await page.getByRole('link', { name: 'Create a WOLVSTREET account' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'Create WOLVSTREET ID' }).click()
   await expect(page).toHaveURL('/auth/register')
   await expect(page.getByRole('complementary', { name: 'What you are doing' })).toContainText('E2E Open Session')
   const address = newAddress('newcomer')
@@ -176,8 +176,10 @@ const INELIGIBLE = [
   ['e2e-full', 'Full'],
   [admin.roster_cancelled_event.slug, 'Cancelled'],
 ]
+// The page itself offers neither; the application header's general Sign in is
+// not this event's route.
 const noAccountRoute = async page => {
-  await expect(page.locator('a[href^="/auth/sign-in"], a[href^="/auth/register"]')).toHaveCount(0)
+  await expect(page.locator('main a[href^="/auth/sign-in"], main a[href^="/auth/register"]')).toHaveCount(0)
   await expect(page.locator('form')).toHaveCount(0)
 }
 
@@ -207,10 +209,10 @@ test('a direct /auth/register entry for an event that cannot be registered for s
     await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0)
     await expect.poll(() => stored(page)).toBeNull()
   }
-  // With the intent gone, the page is the ordinary fallback.
+  // With the intent gone, the page creates a WOLVSTREET ID on its own, for no event.
   await page.goto('/auth/register')
-  await expect(page.getByRole('heading', { level: 1, name: 'Registration' })).toBeVisible()
-  await expect(page.locator('form')).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1, name: 'Create your WOLVSTREET ID' })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'What you are doing' })).toHaveCount(0)
 })
 
 // The server reports an open event as not open while no policy version is
@@ -238,7 +240,7 @@ test('an event that stops taking registrations during sign-in is stated at the d
   const posts = countPosts(page)
   await page.goto(entry('e2e-open-session'))
   await expect(page.getByRole('heading', { level: 1, name: 'Continue with WOLVSTREET' })).toBeVisible()
-  await page.getByRole('link', { name: 'Sign in' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'Sign in' }).click()
   await reportNotOpen(page, 'e2e-open-session') // it closes while the person signs in
   await signIn(page, account(24))
   await expect(page).toHaveURL(destination('e2e-open-session'))
@@ -312,7 +314,7 @@ for (const [label, n, answer] of [
 
 test('verifying on another device: sign-in there lands home with a way back, and nothing is registered', async ({ page, browser, request }) => {
   await page.goto(entry('e2e-open-session'))
-  await page.getByRole('link', { name: 'Create a WOLVSTREET account' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'Create WOLVSTREET ID' }).click()
   const address = newAddress('crossdevice')
   await createAccount(page, address)
 
@@ -337,7 +339,7 @@ test('an ended session at confirmation: nothing registered, sign in again from t
   await page.getByRole('button', { name: 'Confirm registration' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Continue with WOLVSTREET' })).toBeVisible()
   await expect(page.getByRole('status')).toHaveText('Your session has ended. Nothing was registered. Sign in to continue.')
-  await expect(page.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/auth/sign-in?intent=academy.event.register&slug=e2e-open-session')
+  await expect(page.getByRole('main').getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/auth/sign-in?intent=academy.event.register&slug=e2e-open-session')
 })
 
 test('the confirmation works with the keyboard alone and fits a 320px screen', async ({ page }) => {

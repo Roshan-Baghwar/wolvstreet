@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { appUrl, isCrossOrigin } from '../src/app/appUrl.js'
+import { appUrl, isCrossOrigin, isSiteCrossOrigin, siteUrl } from '../src/app/appUrl.js'
 import { ApiError, apiRequest, parseRetryAfter } from '../src/api/client.js'
 import {
   AMBIGUOUS, ANONYMOUS, AUTHENTICATED, initialSession, REFUSED, RESOLVING, REVALIDATE_INTERVAL_MS, sessionFromError, sessionFromUser,
@@ -107,4 +107,14 @@ test('appUrl joins fixed internal paths to the configured application origin', (
   }
   assert.equal(isCrossOrigin(''), false)
   assert.equal(isCrossOrigin('https://app.wolvstreet.com'), true, 'outside a browser any configured origin is another origin')
+})
+
+test('siteUrl leads back to the public site by the same rules', () => {
+  assert.equal(siteUrl('/'), '/', 'no VITE_SITE_ORIGIN outside a Vite build: the current origin')
+  assert.equal(siteUrl('/', 'https://wolvstreet.com/'), 'https://wolvstreet.com/')
+  for (const path of ['//evil.example', '/\\evil.example', 'https://evil.example', '', null]) {
+    assert.throws(() => siteUrl(path, ''), /internal path/, String(path))
+  }
+  assert.equal(isSiteCrossOrigin(''), false)
+  assert.equal(isSiteCrossOrigin('https://wolvstreet.com'), true)
 })

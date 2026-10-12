@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { CURRENT, ENVIRONMENT_ACCESS, INTERNAL, PARTICIPANT, PUBLIC } from '../../content/access'
+import { ENVIRONMENT_ACCESS, INTERNAL, PARTICIPANT, PRINCIPLE, PUBLIC } from '../../content/access'
 import { AppTextLink, TextLink } from '../actions/Actions'
 import { ledgerRow } from '../ledger/ledger'
 import { Facts } from '../page/PageIntro'
@@ -27,8 +27,9 @@ export function PublicSection() {
   )
 }
 
-// The participant path is one sequence. Each step states how it is reached
-// today; registration happens from an event page (Issue #106 Slice D-b).
+// The participant journey is one sequence, explained without a status for
+// any step (Issue #106); registration happens from an event page, which
+// states its own registration state.
 export function ParticipantSection() {
   return (
     <section className="ws-section ws-home-section" aria-labelledby="access-participant-title">
@@ -43,18 +44,20 @@ export function ParticipantSection() {
         </div>
       </div>
       <ol className="ws-access-path" aria-label={PARTICIPANT.pathLabel}>
-        {PARTICIPANT.steps.map(([name, text, state], i) => (
-          <li key={name} className={state === 'Open' ? undefined : 'ws-access-step-closed'} data-reveal style={{ '--d': `${i * 50}ms` }}>
+        {PARTICIPANT.steps.map(([name, text], i) => (
+          <li key={name} data-reveal style={{ '--d': `${i * 50}ms` }}>
             <span className="ws-info" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
             <h3>{name}</h3>
             <p>{text}</p>
-            <p className="ws-info ws-access-step-state"><span className="ws-visually-hidden">Status: </span>{state}</p>
           </li>
         ))}
       </ol>
       <div className="ws-access-note" data-reveal>
         <p>{PARTICIPANT.note}</p>
-        <AppTextLink to={PARTICIPANT.signIn.to}>{PARTICIPANT.signIn.label}</AppTextLink>
+        <div className="ws-access-note-links">
+          <AppTextLink to={PARTICIPANT.signIn.to}>{PARTICIPANT.signIn.label}</AppTextLink>
+          <AppTextLink to={PARTICIPANT.create.to}>{PARTICIPANT.create.label}</AppTextLink>
+        </div>
       </div>
     </section>
   )
@@ -100,17 +103,17 @@ export function InternalSection() {
   )
 }
 
-export function CurrentSection() {
+export function PrincipleSection() {
   return (
-    <section className="ws-section ws-home-section ws-split" aria-labelledby="access-current-title">
+    <section className="ws-section ws-home-section ws-split" aria-labelledby="access-principle-title">
       <div className="ws-split-head" data-reveal>
-        <p className="ws-info">{CURRENT.label}</p>
-        <h2 id="access-current-title">{CURRENT.title}</h2>
-        <p className="ws-access-principle">{CURRENT.principle}</p>
+        <p className="ws-info">{PRINCIPLE.label}</p>
+        <h2 id="access-principle-title">{PRINCIPLE.title}</h2>
+        <p className="ws-access-principle">{PRINCIPLE.principle}</p>
       </div>
       <div className="ws-split-body" data-reveal style={{ '--d': '90ms' }}>
-        {CURRENT.body.map(text => <p key={text} className="ws-access-prose">{text}</p>)}
-        <TextLink to={CURRENT.link.to}>{CURRENT.link.label}</TextLink>
+        {PRINCIPLE.body.map(text => <p key={text} className="ws-access-prose">{text}</p>)}
+        <TextLink to={PRINCIPLE.link.to}>{PRINCIPLE.link.label}</TextLink>
       </div>
     </section>
   )

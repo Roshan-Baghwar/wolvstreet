@@ -1,4 +1,4 @@
-import { CurrentSection, EnvironmentAccessSection, InternalSection, ParticipantSection, PublicSection } from '../components/access/AccessSections'
+import { EnvironmentAccessSection, InternalSection, ParticipantSection, PrincipleSection, PublicSection } from '../components/access/AccessSections'
 import PageIntro from '../components/page/PageIntro'
 import { INTRO } from '../content/access'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
@@ -16,7 +16,7 @@ export default function Access() {
       <ParticipantSection />
       <EnvironmentAccessSection />
       <InternalSection />
-      <CurrentSection />
+      <PrincipleSection />
     </>
   )
 }

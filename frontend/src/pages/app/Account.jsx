@@ -16,7 +16,7 @@ export default function Account() {
   return (
     <section className="ws-section ws-auth" aria-labelledby="page-title">
       <div className="ws-auth-head">
-        <p className="ws-info">WOLVSTREET identity</p>
+        <p className="ws-info">WOLVSTREET ID</p>
         <h1 id="page-title">Your account</h1>
       </div>
       <Facts items={[['Name', user.full_name], ['Email', user.email]]} />

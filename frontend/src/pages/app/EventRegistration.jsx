@@ -22,7 +22,7 @@ import './Auth.css'
 // /my-academy/register/:slug (Issue #106 Slice D-b): the Academy
 // event-registration destination that an academy.event.register intent (D-18)
 // resumes to. Anonymous visitors get the bridge: the event in context and two
-// equal choices, Sign in and Create a WOLVSTREET account (UX §13.2), only
+// equal choices, Sign in and Create WOLVSTREET ID (UX §13.2), only
 // while the event can be registered for (F-1); otherwise its state. Signed in,
 // the page re-reads the event, the published participation policy and the
 // caller's registrations, and registers only on an explicit confirmation of
@@ -96,12 +96,12 @@ export function EventBridge({ slug, sessionEnded = false, loaded }) {
       <Heading>Continue with WOLVSTREET</Heading>
       <EventContext event={event} slug={slug} onCancel={onCancel} />
       {sessionEnded && <p className="ws-auth-status" role="status">Your session has ended. Nothing was registered. Sign in to continue.</p>}
-      <p className="ws-auth-line">Registering for an Academy event uses your WOLVSTREET account. One account works across WOLVSTREET.</p>
+      <p className="ws-auth-line">Registering for an Academy event uses your WOLVSTREET ID. One ID works across WOLVSTREET.</p>
       <div className="ws-bridge-choices">
         <ButtonLink to={registrationEntry(slug, '/auth/sign-in')}>Sign in</ButtonLink>
-        <ButtonLink to={registrationEntry(slug, '/auth/register')} className="ws-button-secondary">Create a WOLVSTREET account</ButtonLink>
+        <ButtonLink to={registrationEntry(slug, '/auth/register')} className="ws-button-secondary">Create WOLVSTREET ID</ButtonLink>
       </div>
-      <p className="ws-auth-line">You confirm your registration on this page after signing in. Creating an account or verifying your email address does not register you.</p>
+      <p className="ws-auth-line">You confirm your registration on this page after signing in. Creating a WOLVSTREET ID or verifying your email address does not register you.</p>
     </section>
   )
 }

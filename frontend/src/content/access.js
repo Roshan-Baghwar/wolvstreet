@@ -1,10 +1,13 @@
 // Public Access page copy derived from the product architecture (§30, §48.1)
 // and the current implementation. It describes access as it is today:
-// browsing is open; an existing WOLVSTREET identity can sign in on the
-// application host; accounts are created only through an event's
-// registration (no standalone signup, FQ-20, Issue #106). Whether an event
-// can be registered for is stated on the event itself, so this copy makes no
-// claim about it either way.
+// browsing is open; anyone can create one WOLVSTREET ID and sign in with it on
+// the application host (FQ-20 reversed, Issue #106); an ID establishes
+// identity only, and each environment decides who takes part. It introduces
+// WOLVSTREET and its environments and never narrates rollout or availability
+// (Roshan, Issue #106): whether an event can be registered for is stated on
+// the event itself, and personal availability belongs to the signed-in home.
+
+import { ENVIRONMENTS } from './site.js'
 
 export const INTRO = {
   label: 'WOLVSTREET',
@@ -27,29 +30,29 @@ export const PUBLIC = {
 export const PARTICIPANT = {
   label: 'Participant access',
   title: 'Participation is authenticated.',
-  lead: 'Taking part, rather than reading, requires authenticated access. The Academy is the first environment where this applies.',
-  identity: 'A person has one WOLVSTREET identity. Signing in establishes who you are; taking part in an environment is a separate relationship that each environment holds for itself, and what you can see follows from that relationship.',
+  lead: 'Taking part, rather than reading, is done with your WOLVSTREET ID. The Academy’s event journey shows how it works.',
+  identity: 'A person has one WOLVSTREET ID. Signing in establishes who you are; taking part in an environment is a separate relationship that each environment holds for itself, and what you can see follows from that relationship.',
   pathLabel: 'Academy participation',
+  // The journey, in order; a neutral explanation, not a status ledger.
   steps: [
-    ['Public Academy', 'Read about the Academy and its programme of open sessions, workshops and bootcamps.', 'Open'],
-    ['Choose an event', 'Browse published events and read the detail of each one.', 'Open'],
-    ['Register', 'Register for an event, or for its waitlist when it is full, using a WOLVSTREET identity. Each event page says whether registration is open.', 'From the event page'],
-    ['Participate', 'With authenticated participant access, see your registrations, your attendance and the event’s resources.', 'Not yet available'],
+    ['Discover', 'Read about the Academy and its programme of open sessions, workshops and bootcamps.'],
+    ['Choose an event', 'Browse published events and read the detail of each one.'],
+    ['Register', 'Register for an event, or for its waitlist when it is full, using your WOLVSTREET ID. Each event page says whether it is taking registrations.'],
+    ['Take part', 'Attend the event as a registered participant. What you can see follows from your registration.'],
   ],
-  note: 'Accounts are created only through an event’s registration: use Register on an event page while its registration is open. If you already have a WOLVSTREET identity, you can sign in.',
+  note: 'You can create a WOLVSTREET ID at any time, or while registering for an event. Creating an ID registers you for nothing: you choose what to take part in.',
   signIn: { to: '/auth/sign-in', label: 'Sign in' },
+  create: { to: '/auth/register', label: 'Create WOLVSTREET ID' },
 }
 
-// [id, name, current access model, contextual entry]
 export const ENVIRONMENT_ACCESS = {
   label: 'Environment access',
   title: 'Each environment decides its own access.',
-  lead: 'Access is reached through the environment you are taking part in, not through one general account. Only the Academy is open today.',
+  lead: 'One WOLVSTREET ID works across all four environments; each decides for itself who takes part and how.',
+  // [id, name, description, purpose]: the descriptions and verbs are the
+  // public site's own (site.js); no rollout or availability state (Issue #106).
   rows: [
-    ['academy', 'Academy', 'Public discovery; participant access when operational.', 'Register for an event'],
-    ['lab', 'Lab', 'In development.', 'Not yet open'],
-    ['floor', 'Floor', 'Planned.', 'Not yet open'],
-    ['mind', 'Mind', 'Planned.', 'Not yet open'],
+    ...ENVIRONMENTS.filter(item => !item.internal).map(item => [item.id, item.name, item.line, item.verb]),
     ['desk', 'Desk', 'Internal · restricted.', 'No public access'],
   ],
 }
@@ -65,13 +68,26 @@ export const INTERNAL = {
   link: { to: '/desk', label: 'About Desk' },
 }
 
-export const CURRENT = {
-  label: 'Current state',
-  title: 'Introduced in stages.',
-  principle: 'Access follows capability. We do not expose systems before they are ready.',
+export const PRINCIPLE = {
+  label: 'Principle',
+  title: 'One identity. Each environment, its own rules.',
+  principle: 'Identity is not participation.',
   body: [
-    'Access to WOLVSTREET is being introduced in stages. The public site exposes only what is operational today: open browsing, the Academy and its published events.',
-    'Participant access will open with Academy registration. Other environments will describe their own access when they are ready, and not before.',
+    'One WOLVSTREET ID spans the ecosystem. It establishes who you are, wherever you are in WOLVSTREET.',
+    'Each environment owns its participation rules: who can take part, how, and what taking part gives access to. Your ID never grants participation by itself.',
   ],
   link: { to: '/academy', label: 'Browse the Academy' },
+}
+
+// The application host's Access screen (/auth/sign-in, /auth/register; Issue
+// #106): its threshold statement. It introduces the four environments with
+// their descriptions from ENVIRONMENTS in site.js, the public site's own
+// source, and never their rollout or availability state (Roshan, Issue #106):
+// whether something can be joined is stated where it can be joined, such as
+// an event's page, and later on the signed-in dashboard.
+export const ACCESS_SCREEN = {
+  label: 'WOLVSTREET Access',
+  statement: 'One identity across the WOLVSTREET ecosystem.',
+  ledgerLabel: 'Where your ID works',
+  note: 'Your WOLVSTREET ID establishes who you are. Each environment has its own way to take part.',
 }
