@@ -6,6 +6,8 @@
 // event can be registered for is stated on the event itself, so this copy
 // makes no claim about it either way.
 
+import { ENVIRONMENTS } from './site.js'
+
 export const INTRO = {
   label: 'WOLVSTREET',
   title: 'Access',
@@ -41,16 +43,14 @@ export const PARTICIPANT = {
   create: { to: '/auth/register', label: 'Create WOLVSTREET ID' },
 }
 
-// [id, name, current access model, contextual entry]
 export const ENVIRONMENT_ACCESS = {
   label: 'Environment access',
   title: 'Each environment decides its own access.',
-  lead: 'One WOLVSTREET ID works everywhere, but taking part is decided by each environment for itself. Only the Academy can be explored today; each Academy event says whether it is taking registrations.',
+  lead: 'One WOLVSTREET ID works across all four environments; each decides for itself who takes part and how.',
+  // [id, name, description, purpose]: the descriptions and verbs are the
+  // public site's own (site.js); no rollout or availability state (Issue #106).
   rows: [
-    ['academy', 'Academy', 'Public discovery; participant access when operational.', 'Register for an event'],
-    ['lab', 'Lab', 'In development.', 'Not yet open'],
-    ['floor', 'Floor', 'Planned.', 'Not yet open'],
-    ['mind', 'Mind', 'Planned.', 'Not yet open'],
+    ...ENVIRONMENTS.filter(item => !item.internal).map(item => [item.id, item.name, item.line, item.verb]),
     ['desk', 'Desk', 'Internal · restricted.', 'No public access'],
   ],
 }
@@ -78,16 +78,14 @@ export const CURRENT = {
 }
 
 // The application host's Access screen (/auth/sign-in, /auth/register; Issue
-// #106): its threshold statement. The environments it lists, with their
-// descriptions, come from ENVIRONMENTS in site.js, the public site's own
-// source. Their status there says what is operational; here, beside sign-in,
-// "Open" would read as "registration is open", which is decided per event
-// (and stays closed while no participation policy is published). So the
-// Academy is stated as explorable, never as open.
+// #106): its threshold statement. It introduces the four environments with
+// their descriptions from ENVIRONMENTS in site.js, the public site's own
+// source, and never their rollout or availability state (Roshan, Issue #106):
+// whether something can be joined is stated where it can be joined, such as
+// an event's page, and later on the signed-in dashboard.
 export const ACCESS_SCREEN = {
   label: 'WOLVSTREET Access',
   statement: 'One identity across the WOLVSTREET ecosystem.',
   ledgerLabel: 'Where your ID works',
-  status: { academy: 'Publicly explorable' },
   note: 'Your WOLVSTREET ID establishes who you are. Each environment has its own way to take part.',
 }

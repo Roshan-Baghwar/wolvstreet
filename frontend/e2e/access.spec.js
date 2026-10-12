@@ -58,7 +58,7 @@ test('a WOLVSTREET ID with no event: public Access → create → verify → sig
   expect(await mine.json()).toEqual({ upcoming: [], past: [], cancelled: [] })
 })
 
-test('the Access screen: one ink plane, a two-way switch, and the environments with their public status', async ({ page }) => {
+test('the Access screen: one ink plane, a two-way switch, and the four environments with no rollout state', async ({ page }) => {
   for (const [path, current, other] of [['/auth/sign-in', 'Sign in', 'Create WOLVSTREET ID'], ['/auth/register', 'Create WOLVSTREET ID', 'Sign in']]) {
     await page.goto(path)
     expect(await page.locator('.ws-site').evaluate(el => getComputedStyle(el).backgroundColor)).toBe(INK)
@@ -66,7 +66,14 @@ test('the Access screen: one ink plane, a two-way switch, and the environments w
     await expect(access.getByRole('link', { name: current })).toHaveAttribute('aria-current', 'page')
     await expect(access.getByRole('link', { name: other })).not.toHaveAttribute('aria-current', 'page')
     const ledger = page.getByRole('region', { name: 'Where your ID works' })
-    await expect(ledger.getByRole('listitem')).toHaveText([/^Academy.*Status: Publicly explorable$/, /^Lab.*Status: In development$/, /^Floor.*Status: Planned$/, /^Mind.*Status: Planned$/])
+    await expect(ledger.getByRole('listitem')).toHaveText([
+      'AcademyOpen education in how markets, risk and decisions actually work.',
+      'LabStructured, measured development of professional capability.',
+      'FloorA professional environment for serious, sustained practice.',
+      'MindHuman performance and well-being, across every stage.',
+    ])
+    // Introduced, never ranked by rollout: no status or availability label.
+    expect((await ledger.innerText()).replace('Open education', '')).not.toMatch(/\bOpen\b|explorable|In development|Planned|Coming soon|Unavailable|Not yet|Status/i)
     await expect(page.locator('header .ws-app-signin')).toHaveCount(0) // the screen is sign-in
   }
   // The way back to the public site (same origin here; VITE_SITE_ORIGIN in a two-host build).

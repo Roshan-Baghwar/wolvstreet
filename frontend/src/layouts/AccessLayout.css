@@ -13,11 +13,9 @@
 
 .ws-entry-ledger { grid-area: ledger; align-self: end; display: flex; flex-direction: column; gap: 12px; padding: 32px var(--ws-pad) clamp(32px, 5vw, 56px); }
 .ws-entry-ledger ul { border-bottom: 1px solid var(--ws-ink-rule); }
-.ws-entry-ledger li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; gap: 4px 16px; align-items: baseline; padding-block: 12px; border-top: 1px solid var(--ws-ink-rule); }
+.ws-entry-ledger li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 4px 16px; align-items: baseline; padding-block: 12px; border-top: 1px solid var(--ws-ink-rule); }
 .ws-entry-env { font-weight: 800; font-size: 15px; font-stretch: var(--ws-width-heading); }
 .ws-entry-env-line { font-size: 14px; line-height: 1.45; color: var(--ws-ink-text); }
-.ws-on-ink .ws-entry-env-status { color: var(--ws-ink-quiet); }
-.ws-on-ink .ws-entry-env-status.ws-entry-env-open { color: var(--ws-bone); }
 .ws-entry-note { max-width: 44ch; font-size: 14px; line-height: 1.5; color: var(--ws-ink-quiet); }
 
 /* One unbroken rule divides the threshold from the panel. */
@@ -45,6 +43,5 @@
 }
 @media (max-width: 480px) {
   .ws-entry-ledger li { grid-template-columns: 5rem minmax(0, 1fr); }
-  .ws-entry-env-status { grid-column: 2; }
   .ws-entry-panel .ws-form .ws-button { align-self: stretch; justify-content: center; }
 }

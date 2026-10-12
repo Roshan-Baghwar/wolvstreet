@@ -214,20 +214,22 @@ test('access makes the Academy the participant example and sends registration to
   assert.match(html, /<a class="ws-text-link" href="\/auth\/sign-in"[^>]*><span>Sign in/, 'an existing identity can sign in')
   assert.match(html, /<a class="ws-text-link" href="\/auth\/register"[^>]*><span>Create WOLVSTREET ID/, 'an ID can be created without an event')
   assert.match(page, /one WOLVSTREET ID/, 'identity is distinct from participation')
-  assert.match(page, /Only the Academy can be explored today; each Academy event says whether it is taking registrations\./)
-  assert.doesNotMatch(page, /Academy is open today/, 'exploring the Academy is not registration being open')
+  assert.doesNotMatch(page, /Academy is open today|can be explored today/, 'no rollout state for the environments')
 })
 
-test('access states each environment as the architecture does and keeps Desk internal', () => {
+test('access introduces each environment without its rollout state, and keeps Desk internal', () => {
   const html = render('/access')
   const ledger = html.match(/<ul class="ws-access-envs ws-ledger"[^>]*>([\s\S]*?)<\/ul>/)[1]
   assert.deepEqual([...ledger.matchAll(/<li[^>]*><h3><a href="([^"]+)"[^>]*>(\w+)<\/a><\/h3><p class="ws-access-env-model">([^<]+)<\/p><p class="ws-access-env-entry ws-info">([^<]+)<\/p><\/li>/g)].map(([, href, name, model, entry]) => [href, name, model, entry]), [
-    ['/academy', 'Academy', 'Public discovery; participant access when operational.', 'Register for an event'],
-    ['/lab', 'Lab', 'In development.', 'Not yet open'],
-    ['/floor', 'Floor', 'Planned.', 'Not yet open'],
-    ['/mind', 'Mind', 'Planned.', 'Not yet open'],
+    ['/academy', 'Academy', 'Open education in how markets, risk and decisions actually work.', 'Learn'],
+    ['/lab', 'Lab', 'Structured, measured development of professional capability.', 'Develop'],
+    ['/floor', 'Floor', 'A professional environment for serious, sustained practice.', 'Practice'],
+    ['/mind', 'Mind', 'Human performance and well-being, across every stage.', 'Sustain'],
     ['/desk', 'Desk', 'Internal · restricted.', 'No public access'],
   ])
+  const overview = text(html.match(/<section[^>]*aria-labelledby="access-environments-title"[\s\S]*?<\/section>/)[0])
+  assert.doesNotMatch(overview.replace('Open education', ''), /\bOpen\b|explorable|In development|Planned|Coming soon|Unavailable|Not yet|Status/, 'no rollout or availability state')
+  assert.match(overview, /One WOLVSTREET ID works across all four environments; each decides for itself who takes part and how\./)
   assert.match(ledger, /<li class="ws-ledger-group-start"><h3><a href="\/desk"/, 'Desk starts its group in the ledger')
   assert.match(html, /<section class="ws-section ws-home-section ws-split ws-on-ink" aria-labelledby="access-internal-title">/, 'Desk is the ink plane')
   assert.match(text(html), /It is not a product and not a place to take part: it has no participants, no clients and no public sign-in\./)

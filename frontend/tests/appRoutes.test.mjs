@@ -69,9 +69,13 @@ test('the Access screen: sign-in and ID creation on the ink plane, with a switch
     assert.deepEqual([...nav.matchAll(/<a ([^>]*)href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map(([, attrs, href, label]) => [href, label, /aria-current="page"/.test(attrs)]),
       [['/auth/sign-in', 'Sign in', current === 'Sign in'], ['/auth/register', 'Create WOLVSTREET ID', current === 'Create WOLVSTREET ID']], path)
     const ledger = html.match(/<section class="ws-entry-ledger"[\s\S]*?<\/section>/)[0]
-    assert.deepEqual([...ledger.matchAll(/<span class="ws-entry-env">(\w+)<\/span>[\s\S]*?Status: <\/span>([^<]+)<\/span>/g)].map(([, name, state]) => [name, state]),
-      [['Academy', 'Publicly explorable'], ['Lab', 'In development'], ['Floor', 'Planned'], ['Mind', 'Planned']], `${path}: the public statuses, no Desk`)
-    assert.doesNotMatch(ledger, /Status: <\/span>Open</, `${path}: never "Open", which would read as registration being open`)
+    assert.deepEqual([...ledger.matchAll(/<li><span class="ws-entry-env">(\w+)<\/span><span class="ws-entry-env-line">([^<]+)<\/span><\/li>/g)].map(([, name, line]) => [name, line]), [
+      ['Academy', 'Open education in how markets, risk and decisions actually work.'],
+      ['Lab', 'Structured, measured development of professional capability.'],
+      ['Floor', 'A professional environment for serious, sustained practice.'],
+      ['Mind', 'Human performance and well-being, across every stage.'],
+    ], `${path}: the four environments, each the same way, no Desk`)
+    assert.doesNotMatch(text(ledger).replace('Open education', ''), /\bOpen\b|explorable|In development|Planned|Coming soon|Unavailable|Not yet|Status/, `${path}: no rollout or availability state`)
     assert.doesNotMatch(ledger, /<a /, `${path}: the ledger offers no participation action`)
   }
   for (const path of ['/account', '/auth/check-email', '/auth/verify', '/my-academy/register/risk-fundamentals']) {
