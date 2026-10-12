@@ -2,18 +2,23 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { register } from '../../api/auth'
 import { TextLink } from '../../components/actions/Actions'
-import { EventContextBySlug } from '../../components/academy/EventContext'
+import { EventContext } from '../../components/academy/EventContext'
+import { registrationState } from '../../components/academy/eventDetail'
+import { canConfirm } from '../../components/academy/registration'
 import { Consent, Field, FormMessage } from '../../components/forms/Form'
 import { useCountdown } from '../../hooks/useCountdown'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { usePublicEvent } from '../../hooks/usePublicEvent'
 import { useRegistrationTerms } from '../../hooks/useRegistrationTerms'
 import { parseIntentEntry, returnIntent } from '../../intent/returnIntent'
+import { useDropEventIntent } from '../../intent/useDropEventIntent'
 import { signedInDestination } from '../../session/destinations'
 import { describeRegistrationError } from '../../session/lifecycleErrors'
 import { rememberPendingEmail } from '../../session/pendingRegistration'
 import { SessionPending } from '../../session/RequireSession'
 import { AUTHENTICATED, RESOLVING } from '../../session/sessionModel'
 import { useSession } from '../../session/useSession'
+import { EventState, EventUnavailable, LoadFailed, Loading } from './EventRegistration'
 import './Auth.css'
 
 // /auth/register (Issue #98 slice B). There is no standalone signup (FQ-20,
@@ -22,7 +27,10 @@ import './Auth.css'
 // action creates. That is a presentation gate, not authorization or a
 // backend boundary: the API is public by design and decides everything.
 // Without an intent the page explains where accounts come from and shows no
-// form. Creating an account never registers anyone for an event.
+// form. Creating an account never registers anyone for an event. F-1 (Issue
+// #106): the intent's event must also be registrable now, by the same rule as
+// the bridge; otherwise its state is shown, with no form, and the intent is
+// dropped.
 export default function Register() {
   useDocumentTitle('Register')
   const { status } = useSession()
@@ -62,20 +70,43 @@ export function RegistrationFallback() {
 }
 
 function RegistrationPage({ intent, onCancel }) {
+  const slug = intent.params.slug
+  return (
+    <RegistrationGate slug={slug} loaded={usePublicEvent(slug)}>
+      {event => <RegistrationTerms intent={intent} event={event} onCancel={onCancel} />}
+    </RegistrationGate>
+  )
+}
+
+// The form only for an event that can be registered for now (F-1); `loaded`
+// is usePublicEvent()'s state, and `children` renders the form for the event.
+export function RegistrationGate({ slug, loaded, children }) {
+  const { status, event, retry } = loaded
+  const eligible = status === 'ready' && canConfirm(event)
+  useDropEventIntent(slug, status === 'not-found' || (status === 'ready' && !eligible))
+  if (status === 'loading') return <Loading />
+  if (status === 'not-found') return <EventUnavailable />
+  if (status === 'error') return <LoadFailed onRetry={retry} line="The event could not be loaded, so account creation for it cannot continue. Nothing has been changed." />
+  if (!eligible) return <EventState event={event} state={registrationState(event)} />
+  return children(event)
+}
+
+function RegistrationTerms({ intent, event, onCancel }) {
   const terms = useRegistrationTerms()
   const navigate = useNavigate()
   const onRegistered = email => {
     rememberPendingEmail(email)
     navigate('/auth/check-email', { state: { registered: true } })
   }
-  return <RegistrationForm intent={intent} terms={terms} onCancel={onCancel} onRegistered={onRegistered} />
+  return <RegistrationForm intent={intent} event={event} terms={terms} onCancel={onCancel} onRegistered={onRegistered} />
 }
 
 
-// The form itself; `terms` is useRegistrationTerms()'s state. It can be
+// The form itself; `terms` is useRegistrationTerms()'s state and `event` the
+// intent's live event (its slug stands in without it). It can be
 // submitted only with discovered versions, sent back exactly as received.
 // The password is never React state; it is cleared after every refusal.
-export function RegistrationForm({ intent, terms, onCancel, onRegistered, submit = register }) {
+export function RegistrationForm({ intent, event = null, terms, onCancel, onRegistered, submit = register }) {
   const id = useId()
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
@@ -125,7 +156,7 @@ export function RegistrationForm({ intent, terms, onCancel, onRegistered, submit
         <p className="ws-info">WOLVSTREET identity</p>
         <h1 id="page-title">Create your account</h1>
       </div>
-      <EventContextBySlug slug={intent.params.slug} onCancel={onCancel} />
+      <EventContext event={event} slug={intent.params.slug} onCancel={onCancel} />
       <p className="ws-auth-line">One WOLVSTREET identity is used across every environment. After registering, you verify your email address, then sign in and confirm your event registration.</p>
       <FormMessage failure={failure} wait={wait} messageRef={message} />
       {terms.status === 'loading' && <p className="ws-info" aria-live="polite">Loading the current Terms of Service and Privacy Policy.</p>}

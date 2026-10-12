@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import academy from './academy.json' with { type: 'json' }
+import admin from './admin.json' with { type: 'json' }
 import identity from './identity.json' with { type: 'json' }
 
 // Issue #106 Slice D-b: Academy event registration end to end, in a real
@@ -151,8 +152,11 @@ test('an existing user joins a full event’s waitlist, and is then shown as alr
   await expect(page.getByRole('checkbox')).toHaveCount(0) // R-5: no form, no re-acknowledgement
 })
 
-test('a full event without a waitlist, an uncovered event and a closed one offer nothing to submit', async ({ page }) => {
-  await atConfirmation(page, 18, 'e2e-full')
+test('signed in, a full event without a waitlist, an uncovered event and a closed one offer nothing to submit', async ({ page }) => {
+  // Their bridge offers no sign-in (F-1), so the person is already signed in.
+  await page.goto('/auth/sign-in?intent=academy.event.register&slug=e2e-full')
+  await signIn(page, account(18))
+  await expect(page).toHaveURL(destination('e2e-full'))
   await expect(page.getByRole('heading', { level: 1, name: 'Full' })).toBeVisible()
   await expect(page.getByRole('checkbox')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Confirm|Join/ })).toHaveCount(0)
@@ -161,6 +165,102 @@ test('a full event without a waitlist, an uncovered event and a closed one offer
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
     await expect(page.getByRole('checkbox')).toHaveCount(0)
   }
+})
+
+// F-1 (Issue #106): an event that cannot be registered for offers neither
+// sign-in nor account creation for it, by its bridge or by a direct
+// /auth/register entry, and its intent is dropped.
+const INELIGIBLE = [
+  ['e2e-closed', 'Registration closed'],
+  ['e2e-uncovered', 'Registration not available'],
+  ['e2e-full', 'Full'],
+  [admin.roster_cancelled_event.slug, 'Cancelled'],
+]
+const noAccountRoute = async page => {
+  await expect(page.locator('a[href^="/auth/sign-in"], a[href^="/auth/register"]')).toHaveCount(0)
+  await expect(page.locator('form')).toHaveCount(0)
+}
+
+test('the bridge for a closed, uncovered, full or cancelled event states it, offers no account route and drops the intent (F-1)', async ({ page }) => {
+  for (const [slug, heading] of INELIGIBLE) {
+    await page.goto(entry(slug))
+    await expect(page).toHaveURL(destination(slug))
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Continue with WOLVSTREET' })).toHaveCount(0)
+    await noAccountRoute(page)
+    await expect(page.getByRole('link', { name: 'View the event' })).toHaveAttribute('href', `/academy/events/${slug}`)
+    await expect(page.getByRole('link', { name: 'See other Academy events' })).toBeVisible()
+    await expect.poll(() => stored(page)).toBeNull()
+  }
+  await page.goto(entry('e2e-no-such-event'))
+  await expect(page.getByRole('heading', { level: 1, name: 'This event isn’t available' })).toBeVisible()
+  await noAccountRoute(page)
+  await expect.poll(() => stored(page)).toBeNull()
+})
+
+test('a direct /auth/register entry for an event that cannot be registered for shows no form (F-1)', async ({ page }) => {
+  for (const [slug, heading] of [...INELIGIBLE, ['e2e-no-such-event', 'This event isn’t available']]) {
+    await page.goto(`/auth/register?intent=academy.event.register&slug=${slug}`)
+    await expect(page).toHaveURL('/auth/register')
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
+    await expect(page.locator('form')).toHaveCount(0)
+    await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0)
+    await expect.poll(() => stored(page)).toBeNull()
+  }
+  // With the intent gone, the page is the ordinary fallback.
+  await page.goto('/auth/register')
+  await expect(page.getByRole('heading', { level: 1, name: 'Registration' })).toBeVisible()
+  await expect(page.locator('form')).toHaveCount(0)
+})
+
+// The server reports an open event as not open while no policy version is
+// published (§9.9.2); the harness always publishes the draft, so that answer
+// is stood in for here.
+async function reportNotOpen(page, slug) {
+  await page.route(`**/api/v1/academy/events/${slug}`, async route => {
+    const answer = await route.fetch()
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), registration_open: false } })
+  })
+}
+
+test('with no published policy the event is not open: no bridge choices and no account form (F-1)', async ({ page }) => {
+  await reportNotOpen(page, 'e2e-open-session')
+  await page.goto(entry('e2e-open-session'))
+  await expect(page.getByRole('heading', { level: 1, name: 'Registration not yet open' })).toBeVisible()
+  await noAccountRoute(page)
+  await page.goto('/auth/register?intent=academy.event.register&slug=e2e-open-session')
+  await expect(page.getByRole('heading', { level: 1, name: 'Registration not yet open' })).toBeVisible()
+  await expect(page.locator('form')).toHaveCount(0)
+  await expect.poll(() => stored(page)).toBeNull()
+})
+
+test('an event that stops taking registrations during sign-in is stated at the destination, and nothing is sent (F-1)', async ({ page }) => {
+  const posts = countPosts(page)
+  await page.goto(entry('e2e-open-session'))
+  await expect(page.getByRole('heading', { level: 1, name: 'Continue with WOLVSTREET' })).toBeVisible()
+  await page.getByRole('link', { name: 'Sign in' }).click()
+  await reportNotOpen(page, 'e2e-open-session') // it closes while the person signs in
+  await signIn(page, account(24))
+  await expect(page).toHaveURL(destination('e2e-open-session'))
+  await expect(page.getByRole('heading', { level: 1, name: 'Registration not yet open' })).toBeVisible()
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  await page.waitForTimeout(500)
+  expect(posts.posts).toBe(0)
+  expect((await mine(page)).upcoming).toEqual([])
+})
+
+test('an event that closes after the confirmation was shown is refused at registration and then stated (F-1)', async ({ page }) => {
+  await atConfirmation(page, 25)
+  await page.route(`**${REGISTRATIONS}`, route => route.request().method() === 'POST'
+    ? route.fulfill({ status: 409, contentType: 'application/json', body: '{"detail":{"code":"academy_registration_closed","message":"x"}}' })
+    : route.continue())
+  await reportNotOpen(page, 'e2e-open-session')
+  await page.getByLabel(/I have read and acknowledge/).check()
+  await page.getByRole('button', { name: 'Confirm registration' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Registration not yet open' })).toBeVisible()
+  await expect(page.getByRole('status')).toBeVisible()
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  expect((await mine(page)).upcoming).toEqual([])
 })
 
 test('a version change between showing and submitting: the wording again, unticked, never resubmitted (O-3)', async ({ page }) => {
