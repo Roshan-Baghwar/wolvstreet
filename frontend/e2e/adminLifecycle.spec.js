@@ -243,6 +243,52 @@ test('cancelling keeps a real confirmed registration, cancels only scheduled ses
   await expect(page.getByText('Cancelled').first()).toBeVisible()
 })
 
+// F-3 (Issue #106): "Keep as it is" closes a confirmation without acting and
+// returns keyboard focus to the button that opened it, for every event and
+// session panel. Confirming is not a dismissal: focus still goes where the
+// completed action sends it. Driven with the keyboard only.
+test('dismissing a confirmation returns focus to its trigger; confirming keeps its own focus (F-3)', async ({ page }) => {
+  await signIn(page)
+  const { id } = await createDraft(page, { title: 'E2E Focus Return' })
+  await addSession(page, id, { title: 'Focus session', starts: kolkata(9, '10:00'), ends: kolkata(9, '11:00') })
+  await page.goto(`/admin/academy/events/${id}`)
+  const session = () => sessionItem(page, 'Focus session')
+
+  async function openAndKeep(trigger, panel, title) {
+    await trigger().focus()
+    await page.keyboard.press('Enter')
+    await expect(panel().getByRole('heading', { name: title })).toBeFocused()
+    await panel().getByRole('button', { name: 'Keep as it is' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.ws-admin-confirm')).toHaveCount(0)
+    await expect(trigger()).toBeFocused()
+  }
+
+  const lifecycleButton = name => () => actions(page).getByRole('button', { name, exact: true })
+  await openAndKeep(lifecycleButton('Publish event'), () => actions(page), 'Publish this event?')
+
+  // Confirming publishes: focus goes to the event heading with its notice, as before.
+  await lifecycleButton('Publish event')().focus()
+  await page.keyboard.press('Enter')
+  await actions(page).getByRole('button', { name: 'Publish event' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('status').first()).toHaveText('Event published.')
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+
+  await openAndKeep(lifecycleButton('Cancel event'), () => actions(page), 'Cancel this event?')
+  await openAndKeep(() => session().getByRole('button', { name: 'Mark Focus session completed' }), session, 'Mark Focus session completed?')
+  await openAndKeep(() => session().getByRole('button', { name: 'Cancel Focus session' }), session, 'Cancel Focus session?')
+
+  // Confirming a session action: focus goes to the Sessions heading, as before.
+  await session().getByRole('button', { name: 'Mark Focus session completed' }).focus()
+  await page.keyboard.press('Enter')
+  await session().getByRole('button', { name: 'Mark completed', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { level: 2, name: 'Sessions' })).toBeFocused()
+
+  await openAndKeep(lifecycleButton('Mark event completed'), () => actions(page), 'Mark this event completed?')
+})
+
 test('complete: unavailable while a session is scheduled, then the event is completed and read-only', async ({ page }) => {
   await signIn(page)
   const { id, slug } = await createDraft(page, { title: 'E2E Complete' })
