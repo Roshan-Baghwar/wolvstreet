@@ -61,11 +61,12 @@ These are either C3R-adjacent effects the brief excluded or lab scaffolding, not
 
 The application host (`app.wolvstreet.com`) uses the same foundation with its own shell.
 
-- **Two layouts, one build.** Public pages render in `SiteLayout`: the public header, navigation and footer. The authentication and application pages render in `AppLayout`: an operational header with the mark and, once signed in, the identity and Sign out (UX DD-18), with no public navigation or footer. Only `AppLayout` holds the session view; public pages never read authentication state. Application pages are `noindex`.
-- **Links into the application** use `appUrl()` or `AppTextLink`. They follow the build-time `VITE_APP_ORIGIN` and take fixed internal paths only. The app never detects its host. Which host serves which paths is a hosting rule. The API is always the relative `/api/v1`.
+- **Two layouts, one build.** Public pages render in `SiteLayout`: the public header, navigation and footer. The authentication and application pages render in `AppLayout`: an operational header with the mark and, once signed in, the identity and Sign out (UX DD-18), with no public navigation or footer. Signed out, the header offers a Sign in link, except on the Access screen. Only `AppLayout` holds the session view; public pages never read authentication state. Application pages are `noindex`.
+- **The Access screen** (Issue #106). `AccessLayout` wraps `/auth/sign-in` and `/auth/register`: a threshold statement, the four environments with their descriptions and no rollout or availability state, and a two-link switch (Sign in | Create WOLVSTREET ID, `aria-current="page"`). It is the **one application surface on the ink plane**: `AppLayout` adds `.ws-on-ink` on these routes only, header included, and every other application page stays on bone. No new colour, font, radius or shadow. Its header shows "Back to WOLVSTREET ↗" ("Back ↗" on a phone, with the full accessible name).
+- **Links between the hosts** take fixed internal paths only and follow build-time origins; the app never detects its host. Into the application: `appUrl()` or `AppTextLink`, with `VITE_APP_ORIGIN`. Back to the public site: `siteUrl()`, with `VITE_SITE_ORIGIN`. Unset, both stay on the current origin. Which host serves which paths is a hosting rule. The API is always the relative `/api/v1`.
 - **Forms.**
   - Fields are ink-ruled rectangles with a visible label and a 52px height.
-  - A field in error gets the 2px ultramarine rule and its message in words, linked by `aria-describedby`.
+  - A field in error gets the 2px ultramarine rule and its message in words, linked by `aria-describedby`. On the ink plane the rule is bone: there the lighter blue is the focus ring only (`tokens.css`), and control borders use `--ws-ink-quiet`.
   - After a failed submission, focus moves to the form's message (a 2px ink frame).
   - A wait shows its remaining seconds. Nothing retries by itself.
   - There is no red: errors are never shown by colour alone.

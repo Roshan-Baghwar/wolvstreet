@@ -1039,6 +1039,38 @@ check; no conclusion is asserted):
 7. Any reference to the Terms of Service and Privacy Policy, once they are
    published (Layer 1 C-21).
 
+**Product-owner review items (Architecture Council, Issue #106,
+2026-10-12).** Recorded for Roshan's drafting. None is approved wording, and
+none changes the draft above, its status or any configured version.
+- **Boundaries for the final text** (Council recommendation):
+  - the shared `academy_participation` policy stays narrow: online-only
+    events whose requirements and risks genuinely fit it (§9.9.2); a
+    materially different event stays uncovered rather than stretching the
+    shared wording;
+  - it is a participation and risk acknowledgement for one registration:
+    distinct from the account-level Terms/Privacy consent, not a signature,
+    and implying no fee or subscription;
+  - no statement that sessions are or aren't recorded, and no blanket
+    permission to record (already "deliberately absent" above);
+  - no age threshold, no age collection or gating under OQ-4, and no
+    statement that minors are eligible; age and eligibility stay a separate
+    legal question before launch (legal item 3 above).
+- **Candidate statements, for Roshan to decide whether and how to include**
+  (both documented product facts; legal review applies):
+  1. WOLVSTREET is not a broker, prop firm or custodian of participant funds
+     (S3 is the nearest current sentence).
+  2. Registration is not attendance, and waitlist promotion is not
+     guaranteed (§10.1, §9.5, BR-24).
+- **S8–S9 (conduct and removal) need explicit product review.** Their
+  appearance in the drafting brief does not approve them. Before they are
+  published, each expectation and each consequence must rest on an existing
+  authoritative WOLVSTREET policy or an explicitly approved operational rule,
+  with established grounds and decision authority, and WOLVSTREET must be able
+  to administer it consistently. Otherwise it is left out of OQ-4 and decided
+  separately.
+- **Order:** legal review and Roshan's approval, then a frontend that knows
+  the exact version, then the backend version is published (§9.9.3).
+
 ---
 
 ## 10. Attendance Model

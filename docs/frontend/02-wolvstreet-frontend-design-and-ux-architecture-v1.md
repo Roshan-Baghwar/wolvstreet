@@ -161,7 +161,7 @@ The v0.1 draft is **retired** and archived. It is not a technical reference and 
 |---|---|---|
 | **DP-01** | **The institution, the environments, and the bridge.** The public website presents WOLVSTREET the organisation; authenticated product environments are where people do work; authentication is a short, context-preserving bridge between them. | Separate chrome, density and navigation for public vs. environment; auth never becomes a destination of its own (§16). |
 | **DP-02** | **Intent before identity.** Nobody is asked for an account until they try to do something that requires one. | No global signup; every account-creation moment is inside a product flow and names the intent (§13). |
-| **DP-03** | **One identity, visibly.** Wherever the interface talks about the account, it says *WOLVSTREET account* — never "Academy account" or "Lab login". | "Continue with WOLVSTREET" (v2 §48.1) as the bridge language (§13.2). |
+| **DP-03** | **One identity, visibly.** Wherever the interface talks about the identity, it says *WOLVSTREET ID* — never "Academy account" or "Lab login". *(Term revised from "WOLVSTREET account" in Issue #106, PR #125, 2026-10-12.)* | "Continue with WOLVSTREET" (v2 §48.1) as the bridge language (§13.2). |
 | **DP-04** | **Relationships are shown as what they are.** A registration is a registration; a Lab membership is a membership with a status. No generic "subscriptions", "products" or "plans" list. | The account layer lists environments with domain-specific status language (§15). |
 | **DP-05** | **Demonstrate, don't claim.** Credibility comes from structure, method, real information and craft — never from assertions of seriousness (v2 §53). | No vanity metrics, testimonials or superlatives; show methodology, schedules, conduct (§6). |
 | **DP-06** | **Capital sensitivity.** Design as if every visitor's money, attention and trust were at risk — because in markets they are. | Risk language is part of the experience; no urgency devices; honest status everywhere. |
@@ -629,22 +629,24 @@ With no global `Sign Up | Log In`, returning users must still reach their enviro
 `[decision, DD-20]` **A layered model: the header names the purpose, the screen names the action.**
 
 - **Header (signed out):** a quiet utility link **"Access"** with an arrow. Accessible name: "Access your WOLVSTREET account" (the visible word begins the accessible name, WCAG 2.5.3).
-- **Access screen:** titled **"Access WOLVSTREET"**; the action button is **"Sign in"**. The screen explains, in one line, that one WOLVSTREET account works across Academy, Lab and future environments.
+- **Access screen:** ~~titled "Access WOLVSTREET"; the action button is "Sign in"; one line says one WOLVSTREET account works across Academy, Lab and future environments.~~ **As implemented (Issue #106, PR #125, 2026-10-12):** the eyebrow reads **"WOLVSTREET Access"** and the h1 names the action (**"Sign in"** / **"Create your WOLVSTREET ID"**); browser tab titles name the action too. A two-link switch, **Sign in | Create WOLVSTREET ID**, pairs the two routes (`/auth/sign-in`, `/auth/register`). A threshold states "One identity across the WOLVSTREET ecosystem" and introduces Academy, Lab, Floor and Mind with their descriptions. The screen, header included, is the one application surface on the C3 ink plane; its header carries "Back to WOLVSTREET" (to the public site).
 - **Header (signed in):** the account control (§10.3), not a "Sign out" link or a repeated "Access".
 - **Terminology rule:** the verb for the credential action is **"Sign in"** everywhere (Access screen, bridge step, errors, emails). "Log in" is not used. "Continue with WOLVSTREET" is the bridge heading inside product flows (§13.2) `[confirmed, v2 §48.1]`.
 
 `[assumption, validate FQ-19]` "Access" is understood by returning users. Test with 5–8 returning-user tasks against a "Sign in" variant; if "Access" measurably slows returning users, fall back to "Sign in" as the header label — still quiet, still unpaired.
 
-### 12.4 What the Access screen does not do
+### 12.4 What the Access screen does and does not do
 
-`[decision, DD-21; revised 2026-10-12, Issue #106: FQ-20 reversed]`
+`[decision, DD-21; revised 2026-10-12, Issue #106: FQ-20 reversed; implemented in PR #125]`
 
 - **Superseded (2026-10-12):** ~~It does not offer a standalone "Create account" as a peer of "Sign in"; a person without an account is offered intent routes only.~~ ~~`[decided for the initial product, FQ-20]` No standalone account creation path; the registration form appears only inside an `academy.event.register` intent.~~
 - `[decision, FQ-20 reversed; Roshan, Issue #106, 2026-10-12]` **A person may create a WOLVSTREET identity without first registering for an Academy event or choosing any environment.** The Access screen offers **Sign in** and **create an identity** as two clear paths. There is one global WOLVSTREET identity, never an Academy, Lab, Floor or Mind account.
 - Identity is not participation. Creating and verifying an identity registers no one for an event, enrols no one in an environment, grants no participation or permission, and does not imply that any environment's participation workflow exists. Each environment owns its own eligibility and participation rules (Academy today; Lab, Floor and Mind when their models are designed).
 - Contextual entry stays: a deliberate D-18 intent (today only `academy.event.register`) is still carried through account creation, verification and sign-in, and the destination re-checks it. The intent stays typed and allow-listed; there is no `?next=` redirect parameter.
 - After a general (intent-less) identity is verified and signed in, the person lands on the signed-in WOLVSTREET home (`/account` today; its dashboard design is a separate, reviewed proposal).
-- The Layer 1 registration API was always public and uncoupled from Academy, so this needs **no backend change**. **Not yet implemented:** until the Access slice lands, `/auth/register` still shows its form only inside an intent, and the copy that says accounts come from an event's Register action is unchanged. The Access screen's visual direction and wording ("WOLVSTREET ID" or "WOLVSTREET identity") are decided with that slice.
+- The Layer 1 registration API was always public and uncoupled from Academy, so this needed **no backend change**. **Implemented (PR #125):** `/auth/register` creates a WOLVSTREET ID with or without an intent; an event intent adds the event context and keeps the F-1 rule that account routes are offered only for an event that can be registered for now (PR #123). The user-facing term is **"WOLVSTREET ID"** (DP-03).
+- **Production gate.** Account creation stays closed in production until the Terms/Privacy pages exist and verification email works: with no Terms/Privacy version configured, discovery answers 503 and the form is disabled with that reason. This is a release-readiness gate, not a return to contextual-only identity. No separate hide/show mechanism is added unless the public site launches before account creation.
+- `[decision, Roshan, Issue #106, 2026-10-12]` **The Access experience never narrates vertical rollout or availability.** The Access screen and the public `/access` page introduce Academy, Lab, Floor and Mind consistently, with factual descriptions, and show no status such as "Open", "Publicly explorable", "In development", "Planned" or "Coming soon", and no ranking by implementation progress. Availability is stated where it can be acted on: an opportunity's own page (an Academy event states whether it is taking registrations, is full, closed or cancelled). Personal availability, participation and next actions belong to the signed-in dashboard.
 
 ---
 
@@ -655,8 +657,8 @@ With no global `Sign Up | Log In`, returning users must still reach their enviro
 `[decision, DD-22]`
 
 1. **Authentication happens inside the intent.** The user sees the thing they were doing (event title, date; "Lab application") throughout, as a persistent context strip.
-2. **The account is WOLVSTREET's.** Copy says "your WOLVSTREET account", never "your Academy account" `[confirmed, identity-and-authentication.md]`.
-3. **No account enumeration by design.** The backend deliberately returns identical responses for existing and new addresses and a single `401 invalid_credentials` for every failed sign-in `[confirmed]`; the one distinct answer, `403 email_verification_required`, needs the correct password (D-45). The UX must **not** use an "enter email first, then we'll tell you whether you have an account" pattern. The bridge offers two explicit, equal choices: **Sign in** / **Create a WOLVSTREET account**.
+2. **The identity is WOLVSTREET's.** Copy says "your WOLVSTREET ID" (DP-03; "your WOLVSTREET account" until Issue #106, PR #125), never "your Academy account" `[confirmed, identity-and-authentication.md]`.
+3. **No account enumeration by design.** The backend deliberately returns identical responses for existing and new addresses and a single `401 invalid_credentials` for every failed sign-in `[confirmed]`; the one distinct answer, `403 email_verification_required`, needs the correct password (D-45). The UX must **not** use an "enter email first, then we'll tell you whether you have an account" pattern. The bridge offers two explicit, equal choices: **Sign in** / **Create WOLVSTREET ID**.
 4. **Return to the intent, then confirm.** After authentication (and verification), the user returns to the originating context with the action ready to confirm — the system does not silently complete an action the user has not seen the final state of (capacity may have changed; an acknowledgement may be required, Academy OQ-4).
 5. **Every dead end has a way back.** Every error state names what happened and offers the next step.
 6. **Password managers and paste always work**; no cognitive tests (WCAG 2.2 SC 3.3.8) `[decision]`.
@@ -671,9 +673,9 @@ Product context (e.g. Event detail)
 │ Context strip: "Registering for: Risk Management Weekend │
 │                 Sat 12 – Sun 13 Oct · Online · IST"      │
 │                                                          │
-│  [ Sign in ]            [ Create a WOLVSTREET account ]  │
+│  [ Sign in ]                 [ Create WOLVSTREET ID ]    │
 │                                                          │
-│  One account works across WOLVSTREET.                    │
+│  One ID works across WOLVSTREET.                         │
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -702,7 +704,7 @@ Each flow lists: entry point · CTA · auth requirement · account creation · v
 | Entry | Any public page |
 | CTA | None requiring identity. Content first; the Academy "open door" on Home |
 | Auth requirement | None |
-| Account creation | Offered as a peer of Sign in on the Access screen (DD-21 as revised, FQ-20 reversed 2026-10-12; not yet implemented) |
+| Account creation | Offered as a peer of Sign in on the Access screen (DD-21 as revised, FQ-20 reversed 2026-10-12; implemented in PR #125; closed in production until the Terms/Privacy pages and verification email exist, §12.4) |
 | Verification | — |
 | Relationship | — |
 | Destination | Wherever they browse; Academy events are the natural next step |
@@ -718,7 +720,7 @@ Each flow lists: entry point · CTA · auth requirement · account creation · v
 | Entry | Event detail (`/academy/events/{slug}`), reached from Academy, Home, a share link or search |
 | CTA | **Register** (primary). State-aware: "Join waitlist" when full with waitlist; disabled with reason when closed/cancelled/completed `[confirmed states, Academy §7.3, §9.4]` |
 | Auth requirement | Yes — registration requires a verified WOLVSTREET identity; no guest registration `[confirmed, Academy OQ-1]` |
-| Account creation | Bridge → **Create a WOLVSTREET account**: full name, email, password (policy shown up front: 12+ characters; show/hide toggle; password-manager friendly) |
+| Account creation | Bridge → **Create WOLVSTREET ID**: full name, email, password (policy shown up front: 12+ characters; show/hide toggle; password-manager friendly) |
 | Verification | "Check your email" screen *with the context strip*: "After verifying, sign in and we'll bring you back to *Risk Management Weekend*." Includes: which address was used, what to do if it doesn't arrive (resend — available, rate-limited), and a way to correct a mistyped address (start again) |
 | Relationship creation | Only when the user confirms registration: the first registration creates the Academy participant `[confirmed, BR-4]` — the UI never says "Academy account created" |
 | Destination | Back to the event → **Confirm registration** step (event summary, sessions in the user's timezone with the event timezone shown, delivery mode, what happens next, acknowledgement if OQ-4 requires one) → Result |
@@ -1174,7 +1176,7 @@ No statistics section until real, material operating facts exist (§7.6 finding 
 | FQ-17 | Does a "Ways to participate" page add value over the navigation? | Avoiding redundant pages | Usability test |
 | FQ-18 | Signed-in account layer label ("Account", "My WOLVSTREET", name only) | Clarity for multi-environment users | Usability test |
 | FQ-19 | "Access" vs. "Sign in" as the header label | Returning-user speed | Usability test (5–8 returning-user tasks) |
-| FQ-20 | Should standalone account creation (no intent) ever exist? | DP-02 vs. user demand | **Reversed (Roshan, Issue #106, 2026-10-12): yes.** One global WOLVSTREET identity may be created without an event or environment; it confers no participation (§12.4). Earlier position (Issue #106, 2026-10-11): no, contextual only. Not yet implemented |
+| FQ-20 | Should standalone account creation (no intent) ever exist? | DP-02 vs. user demand | **Reversed (Roshan, Issue #106, 2026-10-12): yes.** One global WOLVSTREET identity may be created without an event or environment; it confers no participation (§12.4). Earlier position (Issue #106, 2026-10-11): no, contextual only. Implemented in PR #125 |
 | ~~FQ-21~~ | *(Resolved: neither; the link carries only its token and verification never signs in, D-18, Issue #94; §13.3.)* | — | — |
 | FQ-22 | Multi-environment default destination: account layer vs. last-used environment | Speed vs. orientation | Usability test |
 | FQ-23 | Mind relationship visibility in the account layer and switcher | Discretion / sensitivity | Product + Mind operating model (v2 §37) |
@@ -1207,7 +1209,7 @@ Inherited and still open (not answered here): Academy OQ-4 (registration acknowl
 | FX-14 | Any Layer 3/4 presence (Intelligence as current offer, Network, WINR, tokenisation, DeFi imagery) | Rejected for now | Vision §6.2; DP-11 |
 | FX-15 | Messaging-app CTAs (Telegram/WhatsApp) | Rejected | Signal-group association; impersonation risk |
 | FX-16 | Light theme / light reading surfaces | Deferred | Requires v2 §49 amendment (FQ-13/14) |
-| ~~FX-17~~ | Standalone account creation page | **Un-deferred** (2026-10-12): FQ-20 reversed; built with the Access slice | FQ-20, §12.4 |
+| ~~FX-17~~ | Standalone account creation page | **Un-deferred** (2026-10-12): FQ-20 reversed; built on the Access screen (PR #125) | FQ-20, §12.4 |
 
 ---
 
@@ -1248,6 +1250,7 @@ Checked against the authoritative sources at `19c5edc`:
 
 | Version | Date | Change |
 |---|---|---|
+| 1.0.3 | 2026-10-12 | Implementation-state update after PRs #123 and #125 (Issue #106): standalone WOLVSTREET ID creation and the Access screen recorded as implemented, with the production gate (closed until the Terms/Privacy pages and verification email exist). DP-03, DD-20 and DD-22 now use "WOLVSTREET ID"; DD-20 records the implemented Access screen. §12.4 records Roshan's rule that the Access experience never narrates vertical rollout or availability. |
 | 1.0.2 | 2026-10-12 | FQ-20 reversed by Roshan (Issue #106): standalone WOLVSTREET identity creation is allowed, one global identity, no participation implied. DD-21 (§12.4) revised, the §14 newcomer row updated and FX-17 un-deferred. Recorded as a decision only: the frontend still gates account creation on an intent until the Access slice. |
 | 1.0.1 | 2026-09-30 | Status clarified: C3 is the canonical frontend foundation; this document is a design/UX specification layer applied to C3 where adopted, and defines no frontend architecture. "v1" is the document version. v0.1 retired with no authority. Visual sections, FQ-10–FQ-12 and v0.1-based technical direction marked superseded by C3. Title changed from "Frontend Design & UX Architecture v1". |
 | 1.0 | 2026-09-29 | Initial design & UX architecture: first-principles visual direction, reference research, public IA and navigation, Join/Access evaluation, contextual authentication flows, authenticated experience model, public ↔ authenticated boundary, design-system direction, motion, performance, mobile, accessibility, open questions. Supersedes v0.1 on visual direction, IA, navigation and auth UX. |

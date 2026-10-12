@@ -1,7 +1,7 @@
 # WOLVSTREET — Phase 2 Engineering State
 
 **Status:** Engineering checkpoint (not a product specification)
-**Checkpoint baseline:** `dev` at `118513d` (merge of PR #93, local SMTP catcher), 2026-10-08, plus the Issue #94 browser contract surface and the Issue #98 frontend lifecycle (through PR #102, `3dd00f9`) recorded below, plus the Academy OQ-4 acknowledgement contract agreed in Issue #106 and its backend (Slices A–C, through PR #112, `8c48d4d`), and the frontend registration journey (Slice D-a, PR #115, `800b20f`; Slice D-b, PR #116, `aed3dd3`; Slice D complete; close-out PR #117, `d914694`), plus the Academy admin console, Milestones B-1 to B-3 (PR #118, `73fa25f`; PR #119, `5b85b76`; PR #120, `9f4905b`; PR #121, `8aea2cb`), frontend only. **Current `dev`: `8aea2cb`, 2026-10-11.** Earlier checkpoints: `e23dc0f` (PR #82, D-53 recorded), `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
+**Checkpoint baseline:** `dev` at `118513d` (merge of PR #93, local SMTP catcher), 2026-10-08, plus the Issue #94 browser contract surface and the Issue #98 frontend lifecycle (through PR #102, `3dd00f9`) recorded below, plus the Academy OQ-4 acknowledgement contract agreed in Issue #106 and its backend (Slices A–C, through PR #112, `8c48d4d`), and the frontend registration journey (Slice D-a, PR #115, `800b20f`; Slice D-b, PR #116, `aed3dd3`; Slice D complete; close-out PR #117, `d914694`), plus the Academy admin console, Milestones B-1 to B-3 (PR #118, `73fa25f`; PR #119, `5b85b76`; PR #120, `9f4905b`; PR #121, `8aea2cb`), frontend only, plus the post-smoke-test work of 2026-10-12: the documentation checkpoint (PR #122, `59ab8f4`), the F-1 registration-bridge fix (PR #123, `cec009a`), the FQ-20 reversal recorded (PR #124, `9dc1a16`) and the WOLVSTREET Access screen with standalone WOLVSTREET ID creation (PR #125, `71ac443`), frontend and documentation only. **Current `dev`: `71ac443`, 2026-10-12.** Earlier checkpoints: `e23dc0f` (PR #82, D-53 recorded), `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
 **Alembic head:** `91f916993193` (Academy registration acknowledgement evidence, OQ-4 Slice C). Active lineage: `67d220efa493` (V2 foundation baseline) → `36509b07b02c` → `15cfe65f434a` → `3ae223a8368d` → `38eeed05f0b0` → `643cc0a017ba` → `d27a193d68ca` → `fbf22b5d1b4c` → `5c8e2a7d4f19` → `1a3c9ef407e6` → `91f916993193` (§6.1, §7.2)
 
 > **Where WOLVSTREET v2 stands (2026-10-06).** v2 is a clean architectural
@@ -50,6 +50,21 @@
 > read-only registration roster (§4). It does not cover attendance, hosts,
 > resources, registration actions or reports. Release readiness, not
 > operator visibility, is now the constraint (§10).
+>
+> **Access and WOLVSTREET ID (2026-10-12).** FQ-20 is reversed (Roshan,
+> Issue #106): one global WOLVSTREET ID can be created without an event or
+> environment, and it grants no participation. The application host's Access
+> screen (`/auth/sign-in`, `/auth/register`) is implemented (PR #125): the one
+> application surface on the C3 ink plane, a Sign in / Create WOLVSTREET ID
+> switch, the four environments introduced without any rollout or
+> availability state, and "WOLVSTREET ID" as the user-facing term. The event
+> bridge and an event intent on `/auth/register` offer account routes only for
+> an event that can be registered for now (F-1, PR #123). **Account creation
+> stays closed in production:** no Terms/Privacy version is configured, so
+> `GET /auth/registration-terms` answers 503 and the form is disabled. It
+> opens only after the launch workstreams in §10 (the Terms/Privacy pages and
+> a working verification email). Production launch work is on hold for budget,
+> domain and hosting; engineering continues (§10).
 
 > **Clean-slate amendment (Task 09).** WOLVSTREET is **pre-production** and **V2
 > is authoritative**. Obsolete legacy business architecture may be removed
@@ -176,8 +191,11 @@ Layer 1 authentication tasks (canonical record:
 | — | Milestone B-2a, Academy admin sessions and event-zone time (Issue #106): the event page lists every session with its times in its entry zone (its own timezone, else the event's); add, edit and reschedule (only while scheduled), cancel with a reason (never the event) and complete a session, each confirmed inline and sent once. Times are entered as wall-clock in the named IANA zone and converted with `temporal-polyfill@1.0.5` (pinned; `temporal-spec` Apache-2.0, `temporal-utils` MIT): a DST gap is refused, an overlap needs an explicit choice, the browser's zone never takes part. The registration window is editable in the event zone, sent only when changed, with an explicit `null` to clear. The console is a lazy chunk; the production build check fails if the public entry carries it or the polyfill. No event lifecycle actions (B-2b); no backend change | **IMPLEMENTED V2** (frontend) | Issue #106 B-2 contract |
 | — | Milestone B-2b, Academy event lifecycle (Issue #106): Publish (draft, at least one scheduled session), Cancel with a public reason (published; cascades to scheduled sessions only; registrations unchanged; no notification) and Mark completed (published, no scheduled session), each confirmed inline with its consequences and sent once; a lost answer is stated as an unknown outcome with a reload. Actions follow the page's one sessions read and are withheld while it loads or after it fails. The publish panel states registration's prerequisites from the event and a live, informational snapshot of `GET /academy/participation-policy`, never claiming registration opens; an unknown stored zone is warned about, not blocked. Cancelled and completed events are read-only. No backend change | **IMPLEMENTED V2** (frontend) | Issue #106 B-2b contract |
 | — | Milestone B-3, Academy registration roster (Issue #106): a read-only Registrations section on the admin event page, in every event status, from the existing `GET /academy/admin/events/{id}/registrations` (its own read; loading, failure, empty and populated are distinct, and a failed read never looks empty; Refresh re-reads only the roster). Grouped Confirmed, Waitlisted, Cancelled: confirmed and cancelled in the response's order, the waitlist sorted by `waitlisted_at` then id (the service's FIFO order), with no positions. Each row: name, email, the current status with that status's time only, first registration, a suspension marker and the current policy acknowledgement (or that none is recorded). Never an ID or `cancellation_reason`; no row controls. **V1 trade-off:** the endpoint is unpaginated and every row is rendered, with no client-side paging; larger rosters need server pagination, a separate backend task. The e2e harness seeds a roster ADMIN, four participants and three events through the real services. No backend change | **IMPLEMENTED V2** (frontend) | Issue #106 B-3 contract |
+| — | F-1 fix (Issue #106, PR #123), from the 2026-10-11 browser smoke test: the anonymous event-registration bridge and an `academy.event.register` intent on `/auth/register` offer sign-in or account creation only while the live event could be confirmed (`canConfirm`: published, `registration_open`, a place or a waitlist), the same rule as the public Register action and the destination; otherwise the event's state, "This event isn't available", a neutral loading state or a retry, and that event's held intent is dropped. The destination and the server still decide at registration. No backend change | **IMPLEMENTED V2** (frontend) | Issue #106 F-1 |
+| — | WOLVSTREET Access screen and standalone WOLVSTREET ID (Issue #106, PR #125; FQ-20 reversed, PR #124): `AccessLayout` around `/auth/sign-in` and `/auth/register` on the C3 ink plane (the only application surface there; header included), a two-link switch with `aria-current`, the four environments with their public descriptions and no rollout or availability state; `/auth/register` creates an ID with no intent (an event intent adds the event context and keeps the F-1 gate); an intent-less ID leads to `/account` after verification and sign-in, with nothing registered; "WOLVSTREET ID" in user-facing copy; the application header shows "Back to WOLVSTREET" on the Access screen (`siteUrl()`, build-time `VITE_SITE_ORIGIN`) and a Sign in link elsewhere for signed-out visitors; public `/access` explains the participation journey and the principle (one ID; each environment owns its participation rules) without rollout state. Production account creation stays fail-closed (no Terms/Privacy version). No backend change | **IMPLEMENTED V2** (frontend) | UX spec §12.4; C3 foundation |
+| — | Smoke-test defects F-2 (roster secondary lines rendered as uppercase micro-caps, so the case-sensitive policy identifier is shown in capitals) and F-3 (closing an admin confirmation panel without acting drops keyboard focus to the page instead of returning it to its trigger): both approved by the Council as small, separate fixes in Issue #106, not yet implemented | **OPEN** (approved fixes) | Issue #106 smoke report |
 | — | **Known backend gap** (recorded in B-2a, not fixed): `POST /academy/admin/sessions/{id}/complete` (`complete_session`, `backend/app/services/academy_events.py`) does not check the time, so a scheduled session can be marked completed before its scheduled end. The admin UI warns and requires an explicit confirmation; that is not a server guarantee. Whether the backend should refuse it awaits a separate decision | **OPEN** (decision pending) | Issue #106 B-2 contract §4 |
-| **Next** | The agreed release sequence (Issue #106, 2026-10-11): (1) this checkpoint correction, documentation only; (2) a full browser smoke test of merged `dev` with isolated test data; (3) defects fixed in small scoped PRs; (4) a `dev` → `main` release-readiness review, which plans the release and doesn't authorise the merge. **Release blockers that remain:** legal review and publication of a production participation-policy version (§9.9.9 is a draft); the transactional email vendor adapter (vendor not selected, D-22); the Terms/Privacy pages (D-20); deployment acceptance (hosts, `__Host-` cookie over HTTPS, deep links, delivery); the browser suite as a release-checklist gate. **Separately scoped:** password recovery (D-10); the safe identity suspension/deactivation operator path; the `complete_session` decision above; roster pagination, if rosters outgrow one response | **IN PROGRESS** (step 1) | §7.2, §10 |
+| **Next** | Two tracks (Issue #106, 2026-10-12; §10). **Engineering continues:** this documentation checkpoint; then a dashboard UX proposal for the signed-in `/account` as a separate increment; the approved F-2/F-3 fixes; later environments scoped independently. **Launch workstreams, on hold** for budget, domain, hosting and legal review: the email provider (D-22; no paid commitment), the Terms/Privacy pages on public-site routes and their publication, the OQ-4 wording and its publication, password recovery (D-10, a public-launch requirement), deployment acceptance against the launch checklist (§10.1), then a `dev` → `main` readiness review, which plans the release and doesn't authorise the merge. The 2026-10-11 release sequence's steps 1–3 are done (checkpoint #122, smoke test, F-1 in #123). **Separately scoped:** the safe identity suspension/deactivation operator path; the `complete_session` decision above; roster pagination, if rosters outgrow one response | **IN PROGRESS** (engineering track) | §7.2, §10 |
 | — | Transactional email vendor adapter | **DEFERRED** (vendor selection) | §7.2 |
 
 ---
@@ -344,8 +362,12 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
 
 - WOLVSTREET provides system-wide identity acquisition for authenticated
   product workflows. Public website navigation remains institution-first:
-  there is no global `Sign Up | Log In`, and account creation is contextual
-  to actions that require identity (Product Architecture v2 §48.1). Academy
+  there is no global `Sign Up | Log In` button pair; the public header has the
+  quiet "Access" link. Account creation is contextual to actions that require
+  identity (Product Architecture v2 §48.1) **and**, since FQ-20 was reversed
+  (Issue #106, 2026-10-12), also available on its own from the Access
+  screen, where it creates one global WOLVSTREET ID and grants no
+  participation. Academy
   event registration is the first consumer. The Portal's location is
   **[open]** in Product Architecture v2; Layer 1 D-02/D-14 lock
   `app.wolvstreet.com` for the authenticated application (adoption pending,
@@ -362,8 +384,9 @@ The V1 Academy HTTP surface is mounted under `/api/v1/academy` (tag
 - *(Historical: Phase 3 Task 09 first created ACTIVE, unverified accounts
   holding `MEMBER`. Revision `38eeed05f0b0` replaced that model: four identity
   states, `MEMBER` retired.)*
-- Academy self-service is **not** production-ready until the V2 Pending
-  Identity Lifecycle and the legal pages land.
+- Academy self-service and standalone ID creation are **not**
+  production-ready until a verification-email provider and the legal pages
+  land (§10).
   [identity-and-authentication.md](identity-and-authentication.md) describes
   the implementation.
 - **Frontend principle (for a later task):** `Academy → Register for Event →
@@ -661,16 +684,26 @@ Issue #106 Slices D-a and D-b complete the journey: the event page's
 Register action (shown only while registration is open) enters the
 destination `/my-academy/register/:slug`, which bridges anonymous visitors to
 sign-in or account creation and registers only on an explicit acknowledgement
-of the exact published version. FQ-20 was first decided as no standalone
-signup (contextual account creation, a presentation gate, not a backend
-boundary) and then **reversed on 2026-10-12** (Issue #106): one global
-WOLVSTREET identity may be created without an event or environment. The
-reversal is recorded, not implemented: the Access slice adds the path, with
-no backend change.
-Production remains closed: no participation-policy version is published until
-the §9.9.9 wording is legally reviewed and Roshan approves it. There is no
-production email vendor, and the Terms/Privacy pages that D-20 requires
-before public registration do not exist yet.
+of the exact published version. The F-1 fix (PR #123) offers that bridge,
+and an event intent on `/auth/register`, only for an event that can be
+registered for now.
+
+FQ-20 was first decided as no standalone signup (contextual account
+creation, a presentation gate, not a backend boundary) and then **reversed on
+2026-10-12** (Issue #106): one global WOLVSTREET ID may be created without an
+event or environment. It is **implemented** (PR #125): the Access screen
+pairs Sign in with Create WOLVSTREET ID, `/auth/register` works with no
+intent, and an intent-less ID leads to `/account` after verification and
+sign-in, with nothing registered. No backend change was needed.
+
+Production remains closed in two separate ways:
+- **Event registration:** no participation-policy version is published
+  until the §9.9.9 wording is legally reviewed and Roshan approves it.
+- **Account creation:** no Terms/Privacy version is configured, so
+  registration-terms discovery answers 503 and the form is disabled. D-20
+  requires the Terms/Privacy pages, which do not exist yet, and there is no
+  production email provider (D-22). The versions are enabled only after
+  verification email passes end-to-end acceptance (§10).
 
 ---
 
@@ -705,6 +738,12 @@ hard-code them as if they were decided (Lab spec §31; Academy spec §26.2).
 | STAFF (non-admin) operations for Academy and Lab | Academy OQ-16; Lab LOQ-20 |
 | Academy operator path beyond the console: the console covers events, sessions, the lifecycle and a read-only roster (§4). Whether attendance, resources, registration actions or reports need a UI before launch is undecided | Issue #106; Academy spec §18 |
 | Notifications capability (security email is **not** this: it is part of the Layer 1 identity security subsystem, D-47) | Academy OQ-5; Lab §33 D8 |
+| Transactional email provider (D-22): **no paid commitment** for now (Roshan, 2026-10-12). Only a vendor-neutral comparison of no-cost options is permitted (free-tier limits, sender/domain requirements, deliverability, data handling, whether production verification email is allowed), with no account, secret, configuration or integration; any choice comes back to Issue #106. The local SMTP catcher stays development/test-only | Issue #106; Layer 1 D-22 |
+| Terms of Service and Privacy Policy: **decided** that they live on public-site routes; the text is Roshan's, pending legal review. Not decided: the text itself, and its publication. Versions are not enabled in production before the pages exist and verification email passes end-to-end acceptance | Layer 1 D-20, C-21; Issue #106 |
+| Academy OQ-4 wording: the drafting boundaries and the open product-owner review items are recorded in Academy spec §9.9.9; the text, legal review and publication are Roshan's | Academy spec §9.9.9 |
+| Create WOLVSTREET ID before launch: **decided** to stay fail-closed in production (no separate hide/show mechanism) unless the public site goes live before account creation, which would be a separate release-UX decision | Issue #106 |
+| Password recovery (D-10): **decided** to be a public-launch requirement; it does not block development or a staging milestone | Layer 1 D-10; Issue #106 |
+| Domain, hosting and launch budget: with Roshan. Deployment acceptance and the `dev` → `main` release are on hold until they exist | Issue #106 |
 
 This document does not answer these questions.
 
@@ -796,20 +835,17 @@ change after product/architecture review, especially as the open decisions in
    ~~D: the event-registration destination with end-to-end D-18
    resumption~~ — **done** (Issue #106 Slices D-a, D-b). A production
    policy version and live enablement wait for legal review and approval.
-   Release dependencies remain:
+   Release dependencies remain (launch track (b) below):
    - the email vendor adapter;
    - the Terms/Privacy pages;
    - deployment acceptance.
-   **Agreed release sequence (Issue #106, 2026-10-11):**
-   1. this documentation checkpoint;
-   2. a full browser smoke test of merged `dev`, with isolated test data,
-      publishing no real policy and sending no participant communication;
-   3. defects recorded and fixed in small scoped PRs;
-   4. a `dev` → `main` release-readiness review (the candidate commits,
-      CI, migrations, deployment assumptions, auth/session behaviour and the
-      blockers above). That review plans the release; it doesn't authorise
-      the merge. Roshan merges.
-5. Password recovery (D-10), on the same security-email substrate.
+   ~~Agreed release sequence (Issue #106, 2026-10-11): checkpoint, smoke
+   test, defect fixes~~ — **done** (PR #122; the smoke report in Issue #106;
+   F-1 in PR #123; F-2 and F-3 approved and still open). The `dev` → `main`
+   review moved to the launch track below.
+   ~~Access screen and standalone WOLVSTREET ID~~ — **done** (PR #125).
+5. Password recovery (D-10), on the same security-email substrate: a
+   public-launch requirement, now launch track (b) below.
 6. Lab domain model & persistence design (from the Lab spec, including the V2
    billing design; no legacy migration), then Lab implementation slices.
 7. Experience / frontend integration (participant and member workspaces,
@@ -818,6 +854,54 @@ change after product/architecture review, especially as the open decisions in
    B-1 to B-3, §4).
 8. Applied practice capabilities.
 9. Later: simulation / trading infrastructure.
+
+**Two tracks from 2026-10-12 (Issue #106).** Production launch is blocked by
+budget, domain, hosting and legal review, which are Roshan's. That does not
+stop engineering, and engineering does not weaken the launch gates.
+
+- **(a) Engineering, continuing:**
+  1. this documentation checkpoint;
+  2. the F-2 and F-3 fixes, each a small PR;
+  3. a dashboard UX proposal for the signed-in `/account`, then its
+     smallest slice, as a separate product increment. It uses only what
+     the existing APIs support and invents no participation, eligibility or
+     Lab/Floor/Mind state;
+  4. later environments, each scoped against the shared identity and
+     participation boundary rather than cloned from Academy.
+- **(b) Launch workstreams, on hold until their prerequisites exist:**
+  1. the email provider (D-22): no paid commitment; a vendor-neutral
+     no-cost comparison may be posted first; then the adapter;
+  2. the Terms/Privacy pages on public-site routes, with Roshan's
+     legally reviewed text;
+  3. password recovery (D-10), on the same email foundation;
+  4. the OQ-4 wording: legal review and Roshan's approval, then the
+     frontend knows the version before the backend publishes it;
+  5. deployment acceptance on the real staging topology (§10.1);
+  6. a `dev` → `main` release-readiness review. It plans the release and
+     doesn't authorise the merge; green CI alone never starts it.
+
+**Ordering rules:**
+- Terms/Privacy versions are enabled in production only after verification
+  email has passed end-to-end acceptance, so no one can create an ID that
+  cannot be verified.
+- An OQ-4 policy version is published only after legal review, Roshan's
+  approval and a frontend that knows that exact version.
+
+### 10.1 Launch readiness checklist (on hold)
+
+Recorded now so that the launch can be planned; **it is not deployment
+acceptance.** A check passes only when it runs on the real staging topology.
+
+| Area | Check |
+|---|---|
+| Topology | The two hosts: the public site and the application host (`app.wolvstreet.com`, Layer 1 D-02/D-14), each over HTTPS |
+| Origins | Backend `APP_ORIGIN` (HTTPS, required in staging/production); frontend build-time `VITE_APP_ORIGIN` (public → application links) and `VITE_SITE_ORIGIN` (the Access screen's "Back to WOLVSTREET"); trusted hosts and proxies restricted |
+| Session | The `__Host-` session cookie set and sent over HTTPS on the application host; Origin and Fetch Metadata checks pass for real cross-host navigation |
+| Verification | The emailed link `APP_ORIGIN/auth/verify#token=…` opens and verifies on the real host; real delivery through the production provider (D-22) |
+| Publication order | Terms/Privacy pages live, then their versions enabled (after verification passes); OQ-4 version only after legal review, approval and a frontend that knows it |
+| Data and workers | PostgreSQL (`postgresql+psycopg`), migrations at head; the security-email worker and the maintenance entrypoint running on a schedule |
+| CI | Backend checks, frontend checks and the browser suite green on the release candidate; the browser suite as a required gate |
+| Operations | Rollback plan, secrets ownership, who operates the workers and who answers incidents |
 
 ---
 
