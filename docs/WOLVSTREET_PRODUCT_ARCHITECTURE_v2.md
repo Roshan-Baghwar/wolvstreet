@@ -1313,7 +1313,11 @@ when they attempt an action that actually requires identity:
 
 So the intended shape is `Academy → Register for Event → Authentication` (and
 likewise Lab → Apply, Floor → Access), not `Homepage → Sign Up / Log In`. The
-exact screens belong to a later frontend task.
+Academy event-registration journey and the Access screen (sign-in and
+standalone WOLVSTREET ID creation) are implemented (Issue #106; see the
+[Phase 2 Engineering State](WOLVSTREET_Phase2_Engineering_State.md)). The
+signed-in dashboard and the Lab, Floor and Mind participation screens remain
+separately scoped frontend work.
 
 **Identity acquisition is a platform capability, not a signup website.**
 WOLVSTREET provides system-wide identity acquisition for authenticated product
