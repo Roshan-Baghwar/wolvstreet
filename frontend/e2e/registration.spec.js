@@ -10,7 +10,10 @@ import identity from './identity.json' with { type: 'json' }
 // a changed consent version); every success is the backend's own.
 
 const KEY = 'wolvstreet.intent'
-const ENTRY = '?intent=academy.event.register&slug=risk-weekend'
+// The intent names a seeded event open for registration: the form is shown
+// only for one (F-1, Issue #106; the closed cases are in academy.spec.js).
+const SLUG = 'e2e-open-session'
+const ENTRY = `?intent=academy.event.register&slug=${SLUG}`
 const MAILBOX = 'http://127.0.0.1:8025/'
 const CANDIDATE = 'e2e-only-candidate-password-river'
 const account = n => identity.email.replace('{n}', String(n))
@@ -72,7 +75,7 @@ test('the registration form appears only inside a valid intent; without one, the
   await page.goto(`/auth/register${ENTRY}`)
   await expect(page).toHaveURL('/auth/register')
   await expect(page.getByRole('heading', { level: 1, name: 'Create your account' })).toBeVisible()
-  await expect(page.getByRole('complementary', { name: 'What you are doing' })).toContainText('risk-weekend')
+  await expect(page.getByRole('complementary', { name: 'What you are doing' })).toContainText('E2E Open Session')
 
   // Visiting without intent parameters keeps it; visible cancellation clears it.
   await page.goto('/auth/register')
@@ -164,12 +167,12 @@ test('register → check-email → the emailed link in another tab → verify �
   await verification.getByLabel('Email', { exact: true }).fill(address)
   await verification.getByLabel('Password', { exact: true }).fill(CANDIDATE)
   await verification.getByRole('button', { name: 'Sign in' }).click()
-  // The intent resumes to its destination (Issue #106 Slice D-b). risk-weekend
-  // is not a seeded event, so it is shown as unavailable and the intent is
-  // kept; registering is proven in academy.spec.js.
-  await expect(verification).toHaveURL('/my-academy/register/risk-weekend')
-  await expect(verification.getByRole('heading', { level: 1, name: 'This event isn’t available' })).toBeVisible()
-  expect(await stored(verification)).toBe(intent)
+  // The intent resumes to its destination (Issue #106 Slice D-b), which asks
+  // for the confirmation and so consumes it; nothing is registered by
+  // resuming. Registering is proven in academy.spec.js.
+  await expect(verification).toHaveURL(`/my-academy/register/${SLUG}`)
+  await expect(verification.getByRole('heading', { level: 1, name: 'Confirm your registration' })).toBeVisible()
+  await expect.poll(() => stored(verification)).toBeNull()
 })
 
 test('an existing address gets the same answer, and the form works with the keyboard alone', async ({ page }) => {
@@ -397,7 +400,7 @@ test('a signed-in visitor is sent on from registration but may still use check-e
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page).toHaveURL('/account')
   await page.goto(`/auth/register${ENTRY}`)
-  await expect(page).toHaveURL('/my-academy/register/risk-weekend') // the intent's destination
+  await expect(page).toHaveURL(`/my-academy/register/${SLUG}`) // the intent's destination
   await page.goto('/auth/check-email')
   await expect(page.getByRole('heading', { level: 1, name: 'Verify your email address' })).toBeVisible()
   await page.goto('/auth/verify#token=e2e-signed-in-token')

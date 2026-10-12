@@ -155,17 +155,79 @@ test('an unknown, unpublished, loading or failed policy shows no wording and not
   assert.match(render({ status: 'error', policy: null, reload() {} }), /<span>Try again<\/span>/)
 })
 
+const loaded = (overrides = {}) => ({ status: 'ready', event: event(), retry() {}, ...overrides })
+
 test('the bridge offers two equal choices, each entering with the event’s intent (R-1)', async () => {
-  const { RegistrationBridge } = await load('/src/pages/app/EventRegistration.jsx')
-  const html = inRouter(createElement(RegistrationBridge, { slug: 'risk-fundamentals' }))
+  const { EventBridge, RegistrationBridge } = await load('/src/pages/app/EventRegistration.jsx')
+  const html = inRouter(createElement(EventBridge, { slug: 'risk-fundamentals', loaded: loaded() }))
   assert.match(html, /<h1 id="page-title">Continue with WOLVSTREET<\/h1>/)
+  assert.match(html, /<aside class="ws-intent" aria-label="What you are doing">[\s\S]*Risk Management Fundamentals/)
   assert.match(html, /<a class="ws-button" href="\/auth\/sign-in\?intent=academy\.event\.register&amp;slug=risk-fundamentals"[^>]*>Sign in<\/a>/)
   assert.match(html, /<a class="ws-button ws-button-secondary" href="\/auth\/register\?intent=academy\.event\.register&amp;slug=risk-fundamentals"[^>]*>Create a WOLVSTREET account<\/a>/)
   assert.match(html, /<button type="button" class="ws-text-link"><span>Cancel<\/span><\/button>/)
   assert.match(text(html), /Creating an account or verifying your email address does not register you\./)
   assert.doesNotMatch(html, /type="checkbox"|type="submit"/)
-  const ended = inRouter(createElement(RegistrationBridge, { slug: 'risk-fundamentals', sessionEnded: true }))
+  const ended = inRouter(createElement(EventBridge, { slug: 'risk-fundamentals', sessionEnded: true, loaded: loaded() }))
   assert.match(ended, /role="status">Your session has ended\. Nothing was registered\. Sign in to continue\.</)
+  const waitlist = inRouter(createElement(EventBridge, { slug: 'risk-fundamentals', loaded: loaded({ event: event({ capacity_state: 'waitlist' }) }) }))
+  assert.match(waitlist, />Create a WOLVSTREET account<\/a>/, 'a waitlist can still be joined')
+  // Until the live event is known, no choice is offered.
+  const pending = inRouter(createElement(RegistrationBridge, { slug: 'risk-fundamentals' }))
+  assert.match(pending, /aria-busy="true"/)
+  assert.doesNotMatch(pending, /Sign in|Create a WOLVSTREET account/)
+})
+
+// F-1 (Issue #106): the states in which neither the bridge nor the account
+// form may be offered, with what each page says instead.
+const INELIGIBLE = [
+  ['closed', { registration_open: false, registration_closes_at: '2026-01-01T00:00:00' }, 'Registration closed'],
+  ['cancelled', { status: 'cancelled', registration_open: false, cancellation_reason: 'Speaker unavailable.' }, 'Cancelled'],
+  ['completed', { status: 'completed', registration_open: false }, 'Event has taken place'],
+  ['uncovered', { registration_open: false, participation_policy: null }, 'Registration not available'],
+  ['unpublished policy (the server reports it as not open)', { registration_open: false }, 'Registration not yet open'],
+  ['full without a waitlist', { capacity_state: 'full' }, 'Full'],
+]
+
+test('a closed, cancelled, uncovered, unpublished-policy or full event gets its state from the bridge, never the choices (F-1)', async () => {
+  const { EventBridge } = await load('/src/pages/app/EventRegistration.jsx')
+  for (const [label, overrides, heading] of INELIGIBLE) {
+    const html = inRouter(createElement(EventBridge, { slug: 'risk-fundamentals', loaded: loaded({ event: event(overrides) }) }))
+    assert.match(html, new RegExp(`<h1 id="page-title">${heading}</h1>`), label)
+    assert.doesNotMatch(html, /\/auth\/sign-in|\/auth\/register|Continue with WOLVSTREET/, `${label}: no sign-in or account creation`)
+    assert.match(html, /href="\/academy\/events\/risk-fundamentals"/, `${label}: back to the event`)
+    assert.match(html, /href="\/academy"/, `${label}: other events`)
+  }
+  const cancelled = inRouter(createElement(EventBridge, { slug: 'risk-fundamentals', loaded: loaded({ event: event(INELIGIBLE[1][1]) }) }))
+  assert.match(text(cancelled), /Speaker unavailable\./)
+})
+
+test('an unknown event, a loading one and a failed load offer no choice (F-1)', async () => {
+  const { EventBridge } = await load('/src/pages/app/EventRegistration.jsx')
+  const render = state => inRouter(createElement(EventBridge, { slug: 'risk-fundamentals', loaded: loaded({ event: null, ...state }) }))
+  assert.match(render({ status: 'not-found' }), /<h1 id="page-title">This event isn’t available<\/h1>/)
+  assert.match(render({ status: 'loading' }), /aria-busy="true"/)
+  const failed = render({ status: 'error' })
+  assert.match(failed, /<h1 id="page-title">Not available<\/h1>/)
+  assert.match(text(failed), /The event could not be loaded, so registration cannot continue\./)
+  assert.match(failed, /<span>Try again<\/span>/)
+  for (const status of ['not-found', 'loading', 'error']) assert.doesNotMatch(render({ status }), /\/auth\/sign-in|\/auth\/register/, status)
+})
+
+test('the account form is gated the same way: only for an event that can be registered for now (F-1)', async () => {
+  const { RegistrationGate } = await load('/src/pages/app/Register.jsx')
+  const form = () => createElement('form', null, 'the form')
+  const render = state => inRouter(createElement(RegistrationGate, { slug: 'risk-fundamentals', loaded: loaded(state) }, form), '/auth/register')
+  assert.match(render({}), /<form>the form<\/form>/)
+  assert.match(render({ event: event({ capacity_state: 'waitlist' }) }), /<form>the form<\/form>/)
+  for (const [label, overrides, heading] of INELIGIBLE) {
+    const html = render({ event: event(overrides) })
+    assert.doesNotMatch(html, /<form/, label)
+    assert.match(html, new RegExp(`<h1 id="page-title">${heading}</h1>`), label)
+  }
+  assert.match(render({ status: 'not-found', event: null }), /This event isn’t available/)
+  assert.match(render({ status: 'loading', event: null }), /aria-busy="true"/)
+  assert.match(text(render({ status: 'error', event: null })), /account creation for it cannot continue/)
+  for (const status of ['not-found', 'loading', 'error']) assert.doesNotMatch(render({ status, event: null }), /<form/, status)
 })
 
 test('the destination route is on the application host and neutral until the session is known', async () => {

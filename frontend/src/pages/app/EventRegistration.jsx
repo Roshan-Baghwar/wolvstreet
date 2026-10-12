@@ -13,6 +13,7 @@ import { useMyRegistrations } from '../../hooks/useMyRegistrations'
 import { policyAvailability, useParticipationPolicy } from '../../hooks/useParticipationPolicy'
 import { usePublicEvent } from '../../hooks/usePublicEvent'
 import { isEventSlug, parseIntentEntry, registrationEntry, returnIntent } from '../../intent/returnIntent'
+import { useDropEventIntent } from '../../intent/useDropEventIntent'
 import { SessionPending, SessionUnavailable } from '../../session/RequireSession'
 import { ANONYMOUS, AUTHENTICATED, UNAVAILABLE } from '../../session/sessionModel'
 import { useSession } from '../../session/useSession'
@@ -21,7 +22,8 @@ import './Auth.css'
 // /my-academy/register/:slug (Issue #106 Slice D-b): the Academy
 // event-registration destination that an academy.event.register intent (D-18)
 // resumes to. Anonymous visitors get the bridge: the event in context and two
-// equal choices, Sign in and Create a WOLVSTREET account (UX §13.2). Signed in,
+// equal choices, Sign in and Create a WOLVSTREET account (UX §13.2), only
+// while the event can be registered for (F-1); otherwise its state. Signed in,
 // the page re-reads the event, the published participation policy and the
 // caller's registrations, and registers only on an explicit confirmation of
 // the wording shown, ticked for exactly that version (Academy spec §9.9).
@@ -52,7 +54,7 @@ function Heading({ children, headingRef }) {
   )
 }
 
-function EventUnavailable() {
+export function EventUnavailable() {
   return (
     <section className="ws-section ws-auth" aria-labelledby="page-title">
       <Heading>This event isn’t available</Heading>
@@ -64,9 +66,27 @@ function EventUnavailable() {
 
 // R-1: the bridge. Both choices are intent-bearing entries for this event, so
 // they keep the context whether or not this browser still holds the intent.
+// F-1 (Issue #106): they are offered only while the live event could be
+// confirmed (canConfirm, the same rule as the public Register action and the
+// destination's form); the server still decides at registration. Otherwise
+// the page states why and the event's intent is dropped: it cannot lead
+// anywhere. General sign-in stays at /auth/sign-in, outside this bridge.
 export function RegistrationBridge({ slug, sessionEnded = false }) {
-  const { status, event } = usePublicEvent(slug)
+  return <EventBridge slug={slug} sessionEnded={sessionEnded} loaded={usePublicEvent(slug)} />
+}
+
+// The bridge for a loaded event: `loaded` is usePublicEvent()'s state.
+export function EventBridge({ slug, sessionEnded = false, loaded }) {
+  const { status, event, retry } = loaded
   const navigate = useNavigate()
+  const eligible = status === 'ready' && canConfirm(event)
+  useDropEventIntent(slug, status === 'not-found' || (status === 'ready' && !eligible))
+
+  if (status === 'loading') return <Loading />
+  if (status === 'not-found') return <EventUnavailable />
+  if (status === 'error') return <LoadFailed onRetry={retry} line="The event could not be loaded, so registration cannot continue. Nothing has been changed." />
+  if (!eligible) return <EventState event={event} state={registrationState(event)} />
+
   const onCancel = () => {
     returnIntent.cancel()
     navigate(`/academy/events/${slug}`)
@@ -74,7 +94,7 @@ export function RegistrationBridge({ slug, sessionEnded = false }) {
   return (
     <section className="ws-section ws-auth" aria-labelledby="page-title">
       <Heading>Continue with WOLVSTREET</Heading>
-      <EventContext event={status === 'ready' ? event : null} slug={slug} onCancel={onCancel} />
+      <EventContext event={event} slug={slug} onCancel={onCancel} />
       {sessionEnded && <p className="ws-auth-status" role="status">Your session has ended. Nothing was registered. Sign in to continue.</p>}
       <p className="ws-auth-line">Registering for an Academy event uses your WOLVSTREET account. One account works across WOLVSTREET.</p>
       <div className="ws-bridge-choices">
@@ -130,7 +150,7 @@ function RegistrationDestination({ slug, onSessionEnded }) {
   )
 }
 
-function Loading() {
+export function Loading() {
   return (
     <section className="ws-section ws-auth" aria-busy="true">
       <p className="ws-info">Loading the event.</p>
@@ -138,18 +158,18 @@ function Loading() {
   )
 }
 
-function LoadFailed({ onRetry }) {
+export function LoadFailed({ onRetry, line = 'The event or your registrations could not be loaded, so registration cannot continue. Nothing has been changed.' }) {
   return (
     <section className="ws-section ws-auth" aria-labelledby="page-title">
       <Heading>Not available</Heading>
-      <p className="ws-auth-line">The event or your registrations could not be loaded, so registration cannot continue. Nothing has been changed.</p>
+      <p className="ws-auth-line">{line}</p>
       <button type="button" className="ws-text-link" onClick={onRetry}><span>Try again</span></button>
     </section>
   )
 }
 
 // R-4: an event that cannot be registered for now, stated as its state.
-function EventState({ event, state, notice }) {
+export function EventState({ event, state, notice }) {
   return (
     <section className="ws-section ws-auth" aria-labelledby="page-title">
       <Heading>{state.label}</Heading>
