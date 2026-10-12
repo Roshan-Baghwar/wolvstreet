@@ -83,8 +83,6 @@
 .ws-admin-lifecycle h2 { font-size: 24px; font-weight: 800; font-stretch: var(--ws-width-heading); letter-spacing: -.01em; }
 .ws-admin-confirm h3 { font-size: 18px; font-weight: 800; font-stretch: var(--ws-width-heading); }
 .ws-admin-confirm h3:focus { outline: none; }
-/* Headings that take focus only as the F-3 fallback, like the others. */
-.ws-admin-lifecycle h2:focus, .ws-admin-session h3:focus { outline: none; }
 .ws-admin-action { display: flex; flex-direction: column; gap: 6px; max-width: 360px; }
 .ws-admin-lifecycle .ws-button:disabled { background: var(--ws-ink-2); color: var(--ws-bone); cursor: not-allowed; }
 .ws-admin-lifecycle .ws-button.ws-button-secondary:disabled { background: transparent; color: var(--ws-muted); outline-color: var(--ws-rule); }
