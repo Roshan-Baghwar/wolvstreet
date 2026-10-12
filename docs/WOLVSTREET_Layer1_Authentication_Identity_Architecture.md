@@ -1439,13 +1439,16 @@ vendor exists yet: the security-email worker is implemented, but nothing
 delivers its emails except the local SMTP catcher provider (C-20). An accepted
 registration or resend (202) therefore says nothing about delivery.
 
-Account creation is contextual (FQ-20, decided in Issue #106 for the initial
-product): there is no standalone signup. Registration shows its form only
-inside a valid `academy.event.register` intent, which an event's Register
-action creates. This is a presentation gate, **not a backend boundary**:
-`POST /auth/register` stays public by design, and Layer 1 identity creation
-is not coupled to Academy. Creating an account, verifying or signing in never
-registers anyone for an event.
+Account creation is contextual in the current frontend: registration shows
+its form only inside a valid `academy.event.register` intent, which an
+event's Register action creates. This is a presentation gate, **not a backend
+boundary**: `POST /auth/register` stays public by design, and Layer 1
+identity creation is not coupled to Academy. FQ-20 (frontend UX
+specification §12.4) was **reversed** on 2026-10-12 in Issue #106: one global
+WOLVSTREET identity may be created without an event or environment. The
+Access slice adds that path; it needs no Layer 1 change. Creating an
+account, verifying or signing in never registers anyone for an event or
+grants participation in any environment.
 
 The Academy event-registration destination is implemented (Issue #106
 Slice D-b): `/my-academy/register/:slug` on the application host. The public
@@ -1585,6 +1588,7 @@ one, the later entry says so.
 | 15 | 2026-10-09 | Browser/backend contract settlement (Issue #94; no decision added or changed): §6.2 records the verification link as the frontend route `/auth/verify`, reserves `/auth/reset` and the `/auth/*` frontend namespace; §10 and §12.2 record the D-18 intent representation guidance (one typed, deliberate, short-lived intent per browser); §13.1 gains the browser-contract row and the Maturity line, summary and closing status follow; C-23 (link path) added and resolved; D-01 to D-53 unchanged |
 | 16 | 2026-10-09 | Implementation-state reconciliation (Issue #98; documentation only, no decision added or changed). The Maturity line, the §10 representation note, the §13.1 browser-contract row and the §13.1 summary now record the implemented frontend lifecycle (Issue #98 slices A, C, B and D0). The D-18 event-registration destination and end-to-end resumption are recorded as not implemented. Academy OQ-4 is recorded as direction only. |
 | 18 | 2026-10-11 | Implementation-state update (Issue #106 Slice D-b; no decision added or changed): the D-18 event-registration destination and end-to-end resumption recorded as implemented in the Maturity line, the §13.1 browser-contract row and summary, and the closing status; the FQ-20 position recorded (contextual account creation, a presentation gate, not a backend boundary). D-01 to D-53 unchanged |
+| 19 | 2026-10-12 | Frontend position update (Issue #106; no Layer 1 decision added or changed): FQ-20 reversed by Roshan, so standalone identity creation is allowed (one global identity, no participation implied). It is not yet implemented and needs no backend change. D-01 to D-53 unchanged |
 | 17 | 2026-10-10 | Implementation-state reconciliation (Issue #106; documentation only, no decision added or changed). The §13.1 summary and the closing status now record the Academy OQ-4 backend as implemented (Academy spec §9.9, Slices A–C) with no policy version published. The D-18 destination waits for the frontend slice and the wording's review and publication. D-01 to D-53 unchanged. |
 
 ### 14.2 Changing this document

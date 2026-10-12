@@ -582,11 +582,13 @@ describes routes, states and error mapping. In summary:
   spec §9.9). The public Register action is its intent-bearing entry, shown
   only while the backend reports registration open.
 
-Account creation is contextual (FQ-20, Issue #106): no standalone signup; the
-registration form appears only inside an `academy.event.register` intent.
-That is a presentation gate, not a backend boundary: `POST /auth/register`
-stays public. Account creation, verification and sign-in never register
-anyone for an event.
+Account creation is contextual today: the registration form appears only
+inside an `academy.event.register` intent. That is a presentation gate, not a
+backend boundary: `POST /auth/register` stays public. FQ-20 was **reversed**
+on 2026-10-12 (Issue #106): a person may create one global WOLVSTREET
+identity without an event or environment, and the Access slice will add that
+path with no API change. Account creation, verification and sign-in never
+register anyone for an event or grant any participation.
 
 What it does not do:
 - **Registration is closed in production.** No participation-policy version
