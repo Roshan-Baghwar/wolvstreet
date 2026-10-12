@@ -66,7 +66,7 @@ export function CheckEmailForm({ registered = false, initialEmail = '', eventSlu
   return (
     <section className="ws-section ws-auth" aria-labelledby="page-title">
       <div className="ws-auth-head">
-        <p className="ws-info">WOLVSTREET identity</p>
+        <p className="ws-info">WOLVSTREET ID</p>
         <h1 id="page-title">Verify your email address</h1>
       </div>
       {eventSlug && <EventContextBySlug slug={eventSlug} />}

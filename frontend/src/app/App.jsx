@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { ENVIRONMENTS } from '../content/site'
+import AccessLayout from '../layouts/AccessLayout'
 import AppLayout from '../layouts/AppLayout'
 import SiteLayout from '../layouts/SiteLayout'
 import About from '../pages/About'
@@ -38,8 +39,10 @@ export default function App() {
   return (
     <Routes>
       <Route element={<AppLayout />}>
-        <Route path="/auth/sign-in" element={<SignIn />} />
-        <Route path="/auth/register" element={<Register />} />
+        <Route element={<AccessLayout />}>
+          <Route path="/auth/sign-in" element={<SignIn />} />
+          <Route path="/auth/register" element={<Register />} />
+        </Route>
         <Route path="/auth/check-email" element={<CheckEmail />} />
         <Route path="/auth/verify" element={<Verify />} />
         <Route path="/account" element={<RequireSession><Account /></RequireSession>} />

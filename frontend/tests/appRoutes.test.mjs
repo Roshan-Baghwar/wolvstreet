@@ -50,15 +50,48 @@ async function renderWithSession(session, element, path = '/') {
 test('application routes render in the application shell, not the public site', async () => {
   for (const path of ['/auth/sign-in', '/account']) {
     const html = await renderApp(path)
-    assert.match(html, /<div class="ws-site ws-app">/, path)
+    assert.match(html, /<div class="ws-site ws-app( ws-on-ink)?">/, path)
     assert.match(html, /<a class="ws-skip" href="#main">Skip to content<\/a>/, path)
-    assert.match(html, /<header class="ws-app-header"><a class="ws-mark" href="\/"[^>]*>WOLVSTREET<\/a><\/header>/, `${path}: no identity before /auth/me answers`)
+    assert.match(html, /<header class="ws-app-header"><a class="ws-mark" href="\/"[^>]*>WOLVSTREET<\/a>(<a class="ws-text-link ws-app-back"[\s\S]*?<\/a>)?<\/header>/, `${path}: no identity before /auth/me answers`)
     assert.match(html, /<main id="main" class="ws-main" tabindex="-1">/, path)
     assert.doesNotMatch(html, /ws-footer|aria-label="Primary"/, `${path}: no public navigation or footer`)
     assert.match(html, /<section class="ws-section ws-auth" aria-busy="true" aria-live="polite"><p class="ws-info">Checking your session\.<\/p><\/section>/, `${path}: neutral while resolving`)
     assert.doesNotMatch(html, /<form/, `${path}: nothing interactive before the session is known`)
   }
   assert.match(await renderApp('/'), /<header class="ws-header">/, 'the public site keeps its own shell')
+})
+
+test('the Access screen: sign-in and ID creation on the ink plane, with a switch and the environments ledger', async () => {
+  for (const [path, current] of [['/auth/sign-in', 'Sign in'], ['/auth/register', 'Create WOLVSTREET ID']]) {
+    const html = await renderApp(path)
+    assert.match(html, /<div class="ws-site ws-app ws-on-ink">/, `${path}: the ink plane, header included`)
+    const nav = html.match(/<nav class="ws-entry-switch" aria-label="WOLVSTREET Access">([\s\S]*?)<\/nav>/)[1]
+    assert.deepEqual([...nav.matchAll(/<a ([^>]*)href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map(([, attrs, href, label]) => [href, label, /aria-current="page"/.test(attrs)]),
+      [['/auth/sign-in', 'Sign in', current === 'Sign in'], ['/auth/register', 'Create WOLVSTREET ID', current === 'Create WOLVSTREET ID']], path)
+    const ledger = html.match(/<section class="ws-entry-ledger"[\s\S]*?<\/section>/)[0]
+    assert.deepEqual([...ledger.matchAll(/<span class="ws-entry-env">(\w+)<\/span>[\s\S]*?Status: <\/span>([^<]+)<\/span>/g)].map(([, name, state]) => [name, state]),
+      [['Academy', 'Open'], ['Lab', 'In development'], ['Floor', 'Planned'], ['Mind', 'Planned']], `${path}: the public statuses, no Desk`)
+    assert.doesNotMatch(ledger, /<a /, `${path}: the ledger offers no participation action`)
+  }
+  for (const path of ['/account', '/auth/check-email', '/auth/verify', '/my-academy/register/risk-fundamentals']) {
+    assert.match(await renderApp(path), /<div class="ws-site ws-app">/, `${path} stays on bone`)
+  }
+})
+
+test('the application header: Back to WOLVSTREET on the Access screen; elsewhere Sign in for a signed-out visitor', async () => {
+  const { default: AppHeader } = await load('/src/components/navigation/AppHeader.jsx')
+  const header = (status, path) => renderWithSession({ status, user: status === 'authenticated' ? user : null }, createElement(AppHeader), path)
+  assert.match(await header('anonymous', '/auth/check-email'), /<a class="ws-text-link ws-app-signin" href="\/auth\/sign-in"[^>]*><span>Sign in<\/span><\/a>/)
+  assert.doesNotMatch(await header('anonymous', '/auth/check-email'), /ws-app-back/, 'the way back is the Access screen\'s')
+  for (const path of ['/auth/sign-in', '/auth/register']) {
+    for (const status of ['resolving', 'anonymous']) {
+      const html = await header(status, path)
+      assert.doesNotMatch(html, /ws-app-signin/, path)
+      assert.match(html, /<a class="ws-text-link ws-app-back" href="\/"[^>]*><span>Back<span class="ws-app-back-long"> to WOLVSTREET<\/span> <span aria-hidden="true">↗<\/span><\/span><\/a>/, `${path} ${status}`)
+    }
+  }
+  assert.doesNotMatch(await header('resolving', '/auth/check-email'), /ws-app-signin/, 'nothing before /auth/me answers')
+  assert.doesNotMatch(await header('authenticated', '/account'), /ws-app-signin/)
 })
 
 test('the protected boundary: neutral, sign-in only when anonymous, retry when unavailable', async () => {
@@ -85,7 +118,7 @@ test('sign-in: signed-in visitors go to the Layer 1 home; anonymous and unavaila
   }
 })
 
-test('the sign-in form: labelled fields, the right autocomplete, no stored password, no signup', async () => {
+test('the sign-in form: labelled fields, the right autocomplete, no stored password, and the way to create an ID', async () => {
   const { SignInForm } = await load('/src/pages/app/SignIn.jsx')
   const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(SignInForm, { refresh: async () => null })))
   assert.equal(html.match(/<h1/g).length, 1)
@@ -108,9 +141,9 @@ test('the sign-in form: labelled fields, the right autocomplete, no stored passw
   assert.match(html, /<button type="submit" class="ws-button">Sign in<\/button>/)
   assert.doesNotMatch(html, /aria-invalid|ws-form-error/, 'no error before an attempt')
   const page = text(html)
-  assert.match(page, /Accounts are created when you register for an Academy event, from the event’s page\./)
-  assert.doesNotMatch(page, /sign ?up|create (an |your )?account|register now|forgot/i, 'no standalone signup and no reset, which do not exist')
-  assert.doesNotMatch(html, /href="\/auth\/register/)
+  assert.match(page, /New to WOLVSTREET\? Create WOLVSTREET ID/)
+  assert.match(html, /<a class="ws-text-link" href="\/auth\/register"[^>]*><span>Create WOLVSTREET ID/, 'creating an ID needs no intent (FQ-20 reversed)')
+  assert.doesNotMatch(page, /sign ?up|create (an |your )?account|register now|forgot/i, 'one term, WOLVSTREET ID, and no reset, which does not exist')
   assert.match(text(renderToStaticMarkup(createElement(MemoryRouter, null, createElement(SignInForm, { refresh: async () => null, signedOut: true })))), /You have signed out\./)
 })
 

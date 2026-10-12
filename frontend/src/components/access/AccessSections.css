@@ -57,3 +57,4 @@
   .ws-access-path > li:nth-child(n + 2) { border-top: 1px solid var(--ws-rule); }
 }
 .ws-access-note .ws-text-link { margin-top: 6px; color: var(--ws-ink); }
+.ws-access-note-links { display: flex; flex-wrap: wrap; gap: 0 28px; }

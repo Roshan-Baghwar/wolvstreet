@@ -54,7 +54,10 @@ export function ParticipantSection() {
       </ol>
       <div className="ws-access-note" data-reveal>
         <p>{PARTICIPANT.note}</p>
-        <AppTextLink to={PARTICIPANT.signIn.to}>{PARTICIPANT.signIn.label}</AppTextLink>
+        <div className="ws-access-note-links">
+          <AppTextLink to={PARTICIPANT.signIn.to}>{PARTICIPANT.signIn.label}</AppTextLink>
+          <AppTextLink to={PARTICIPANT.create.to}>{PARTICIPANT.create.label}</AppTextLink>
+        </div>
       </div>
     </section>
   )

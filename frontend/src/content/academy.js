@@ -15,7 +15,7 @@ export const DOOR = {
   facts: [
     ['Cost', 'Free. No fees, subscriptions or paid tiers'],
     ['Browsing', 'No account needed'],
-    ['Registering', 'One WOLVSTREET account, used across the institution'],
+    ['Registering', 'One WOLVSTREET ID, used across the institution'],
     ['Delivery', 'Digital-first; occasionally in person'],
   ],
   formatsTitle: 'Academy is organised around events, not classes.',
@@ -72,6 +72,6 @@ export const EVENT_PAGE = {
   // The action is an intent-bearing entry to the registration destination on
   // the application host (Issue #106 Slice D-b, I-2). It is offered only
   // while the backend says registration is open.
-  accountNote: 'Registering uses your WOLVSTREET account. You can sign in or create one on the next step, then confirm your registration.',
+  accountNote: 'Registering uses your WOLVSTREET ID. You can sign in or create one on the next step, then confirm your registration.',
   otherEvents: 'See other Academy events',
 }

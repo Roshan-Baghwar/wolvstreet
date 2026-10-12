@@ -163,18 +163,18 @@ test('the bridge offers two equal choices, each entering with the event’s inte
   assert.match(html, /<h1 id="page-title">Continue with WOLVSTREET<\/h1>/)
   assert.match(html, /<aside class="ws-intent" aria-label="What you are doing">[\s\S]*Risk Management Fundamentals/)
   assert.match(html, /<a class="ws-button" href="\/auth\/sign-in\?intent=academy\.event\.register&amp;slug=risk-fundamentals"[^>]*>Sign in<\/a>/)
-  assert.match(html, /<a class="ws-button ws-button-secondary" href="\/auth\/register\?intent=academy\.event\.register&amp;slug=risk-fundamentals"[^>]*>Create a WOLVSTREET account<\/a>/)
+  assert.match(html, /<a class="ws-button ws-button-secondary" href="\/auth\/register\?intent=academy\.event\.register&amp;slug=risk-fundamentals"[^>]*>Create WOLVSTREET ID<\/a>/)
   assert.match(html, /<button type="button" class="ws-text-link"><span>Cancel<\/span><\/button>/)
-  assert.match(text(html), /Creating an account or verifying your email address does not register you\./)
+  assert.match(text(html), /Creating a WOLVSTREET ID or verifying your email address does not register you\./)
   assert.doesNotMatch(html, /type="checkbox"|type="submit"/)
   const ended = inRouter(createElement(EventBridge, { slug: 'risk-fundamentals', sessionEnded: true, loaded: loaded() }))
   assert.match(ended, /role="status">Your session has ended\. Nothing was registered\. Sign in to continue\.</)
   const waitlist = inRouter(createElement(EventBridge, { slug: 'risk-fundamentals', loaded: loaded({ event: event({ capacity_state: 'waitlist' }) }) }))
-  assert.match(waitlist, />Create a WOLVSTREET account<\/a>/, 'a waitlist can still be joined')
+  assert.match(waitlist, />Create WOLVSTREET ID<\/a>/, 'a waitlist can still be joined')
   // Until the live event is known, no choice is offered.
   const pending = inRouter(createElement(RegistrationBridge, { slug: 'risk-fundamentals' }))
   assert.match(pending, /aria-busy="true"/)
-  assert.doesNotMatch(pending, /Sign in|Create a WOLVSTREET account/)
+  assert.doesNotMatch(pending, /Sign in|Create WOLVSTREET ID/)
 })
 
 // F-1 (Issue #106): the states in which neither the bridge nor the account

@@ -146,7 +146,7 @@ test('registration is stated as a state, and the action is an intent-bearing ent
   assert.match(block(open), /<p class="ws-event-register-state">Places available<\/p><p class="ws-event-register-note">Registration is free\.<\/p>/)
   // I-2 (Issue #106 Slice D-b): the registration destination, entered with the event's intent.
   assert.match(block(open), /<a class="ws-button" aria-describedby="event-account-note" href="\/my-academy\/register\/risk-fundamentals\?intent=academy\.event\.register&amp;slug=risk-fundamentals"[^>]*><span>Register<span class="ws-visually-hidden"> for Risk Management Fundamentals<\/span><\/span><span aria-hidden="true">→<\/span><\/a>/)
-  assert.match(block(open), /id="event-account-note">Registering uses your WOLVSTREET account\. You can sign in or create one on the next step, then confirm your registration\./)
+  assert.match(block(open), /id="event-account-note">Registering uses your WOLVSTREET ID\. You can sign in or create one on the next step, then confirm your registration\./)
   assert.doesNotMatch(open, /href="\/access"/, 'no longer a detour through Access')
 
   assert.match(block(page({ capacity_state: 'waitlist' })), /Full — waitlist open[\s\S]*<span>Join waitlist<span/)

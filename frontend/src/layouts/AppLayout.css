@@ -10,4 +10,12 @@
 
 @media (max-width: 720px) {
   .ws-app-identity { display: none; }
+  /* "Back ↗": the rest of the name is kept for assistive technology. */
+  .ws-app-back-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
+
+/* The Access screen's ink plane (Issue #106) takes the header with it. */
+.ws-on-ink .ws-app-header { border-bottom-color: var(--ws-ink-rule); }
+.ws-on-ink .ws-mark:hover { color: var(--ws-bone); }
+.ws-on-ink .ws-skip { background: var(--ws-bone); color: var(--ws-ink); }
+.ws-app-signin, .ws-app-back { min-height: 44px; }

@@ -32,7 +32,7 @@ src/
                          SessionProvider, useSession, RequireSession, signInErrors
   intent/                the D-18 return intent: returnIntent (the one module that reads and writes it), useIntentEntry
   session/destinations.js  where sign-in leads: an intent's mapped destination, else the Layer 1 home
-  app/appUrl.js          links into the application host (VITE_APP_ORIGIN)
+  app/appUrl.js          links between hosts (VITE_APP_ORIGIN, VITE_SITE_ORIGIN)
   hooks/                 useReveal, useDocumentTitle, useUpcomingEvents, usePublicEvent, useCountdown,
                          useParticipationPolicy, useMyRegistrations
   styles/                fonts, tokens, base, motion
@@ -109,7 +109,7 @@ The pages branch on status and stable code only (`session/lifecycleErrors.js`, `
 - **No production email vendor** (D-22). Verification email works only through the backend's local SMTP catcher provider in development and test, and the pages never claim that an email was sent or delivered.
 - **No Terms of Service or Privacy Policy pages yet.** The consent controls name only the versions. D-20 makes those pages a precondition for public registration.
 
-The public site and the application are one build. Which host serves which paths is a hosting rule. Set `VITE_APP_ORIGIN` (for example `https://app.wolvstreet.com`) at build time so links into the application leave the public host; unset, they stay on the current origin.
+The public site and the application are one build. Which host serves which paths is a hosting rule. Set `VITE_APP_ORIGIN` (for example `https://app.wolvstreet.com`) at build time so links into the application leave the public host, and `VITE_SITE_ORIGIN` (for example `https://wolvstreet.com`) so the Access screen's "Back to WOLVSTREET" leaves the application host; unset, both stay on the current origin.
 
 ## Local development
 

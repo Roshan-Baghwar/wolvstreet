@@ -21,18 +21,16 @@ import { useSession } from '../../session/useSession'
 import { EventState, EventUnavailable, LoadFailed, Loading } from './EventRegistration'
 import './Auth.css'
 
-// /auth/register (Issue #98 slice B). There is no standalone signup (FQ-20,
-// Issue #106): the form is shown only inside an intent, a valid, unexpired
-// academy.event.register return intent (D-18), which an event's Register
-// action creates. That is a presentation gate, not authorization or a
-// backend boundary: the API is public by design and decides everything.
-// Without an intent the page explains where accounts come from and shows no
-// form. Creating an account never registers anyone for an event. F-1 (Issue
-// #106): the intent's event must also be registrable now, by the same rule as
-// the bridge; otherwise its state is shown, with no form, and the intent is
-// dropped.
+// /auth/register (Issue #98 slice B): create a WOLVSTREET ID. Anyone may
+// create one, with or without an intent (FQ-20 reversed, Issue #106); the API
+// is public by design and decides everything. With a valid, unexpired
+// academy.event.register return intent (D-18) the event is kept in context,
+// and its event must be registrable now, by the same rule as the bridge (F-1);
+// otherwise its state is shown, with no form, and the intent is dropped.
+// Creating an ID never registers anyone for an event or grants any
+// participation.
 export default function Register() {
-  useDocumentTitle('Register')
+  useDocumentTitle('Create WOLVSTREET ID')
   const { status } = useSession()
   const { key, search } = useLocation()
   const [intent, setIntent] = useState(undefined) // undefined until read
@@ -49,24 +47,8 @@ export default function Register() {
   if (status === AUTHENTICATED && parseIntentEntry(search).present) return <SessionPending />
   if (status === AUTHENTICATED) return <Navigate to={signedInDestination()} replace />
   if (status === RESOLVING || intent === undefined) return <SessionPending />
-  if (intent?.kind !== 'academy.event.register') return <RegistrationFallback />
+  if (intent?.kind !== 'academy.event.register') return <RegistrationTerms intent={null} event={null} />
   return <RegistrationPage intent={intent} onCancel={() => { returnIntent.cancel(); setIntent(null) }} />
-}
-
-export function RegistrationFallback() {
-  return (
-    <section className="ws-section ws-auth" aria-labelledby="page-title">
-      <div className="ws-auth-head">
-        <p className="ws-info">WOLVSTREET identity</p>
-        <h1 id="page-title">Registration</h1>
-      </div>
-      <p className="ws-auth-line">Accounts are created when you register for an Academy event: choose an event and use Register on its page.</p>
-      <div className="ws-auth-aside">
-        <TextLink to="/academy">Browse the Academy</TextLink>
-        <TextLink to="/auth/sign-in">Sign in</TextLink>
-      </div>
-    </section>
-  )
 }
 
 function RegistrationPage({ intent, onCancel }) {
@@ -102,10 +84,16 @@ function RegistrationTerms({ intent, event, onCancel }) {
 }
 
 
-// The form itself; `terms` is useRegistrationTerms()'s state and `event` the
-// intent's live event (its slug stands in without it). It can be
+// The form itself; `terms` is useRegistrationTerms()'s state. With an event
+// `intent`, `event` is its live event (its slug stands in without it); with
+// none (`intent` null) it creates a WOLVSTREET ID on its own. It can be
 // submitted only with discovered versions, sent back exactly as received.
 // The password is never React state; it is cleared after every refusal.
+const CREATE_COPY = Object.freeze({
+  standalone: 'Your WOLVSTREET ID establishes who you are across WOLVSTREET. It does not register you for anything. After creating it, you verify your email address, then sign in.',
+  forEvent: 'One WOLVSTREET ID works across WOLVSTREET. After creating it, you verify your email address, then sign in and confirm your event registration.',
+})
+
 export function RegistrationForm({ intent, event = null, terms, onCancel, onRegistered, submit = register }) {
   const id = useId()
   const [fullName, setFullName] = useState('')
@@ -153,11 +141,11 @@ export function RegistrationForm({ intent, event = null, terms, onCancel, onRegi
   return (
     <section className="ws-section ws-auth" aria-labelledby="page-title">
       <div className="ws-auth-head">
-        <p className="ws-info">WOLVSTREET identity</p>
-        <h1 id="page-title">Create your account</h1>
+        <p className="ws-info">WOLVSTREET Access</p>
+        <h1 id="page-title">Create your WOLVSTREET ID</h1>
       </div>
-      <EventContext event={event} slug={intent.params.slug} onCancel={onCancel} />
-      <p className="ws-auth-line">One WOLVSTREET identity is used across every environment. After registering, you verify your email address, then sign in and confirm your event registration.</p>
+      {intent && <EventContext event={event} slug={intent.params.slug} onCancel={onCancel} />}
+      <p className="ws-auth-line">{intent ? CREATE_COPY.forEvent : CREATE_COPY.standalone}</p>
       <FormMessage failure={failure} wait={wait} messageRef={message} />
       {terms.status === 'loading' && <p className="ws-info" aria-live="polite">Loading the current Terms of Service and Privacy Policy.</p>}
       {terms.status === 'unavailable' && <p className="ws-auth-status" role="status">Registration is not available yet: the Terms of Service and Privacy Policy are not published.</p>}
@@ -187,10 +175,10 @@ export function RegistrationForm({ intent, event = null, terms, onCancel, onRegi
             </Consent>
           </fieldset>
         )}
-        <button type="submit" className="ws-button" disabled={!ready || pending || wait > 0}>{pending ? 'Registering' : 'Register'}</button>
+        <button type="submit" className="ws-button" disabled={!ready || pending || wait > 0}>{pending ? 'Creating your ID' : 'Create WOLVSTREET ID'}</button>
       </form>
       <div className="ws-auth-aside">
-        <p>Already have a WOLVSTREET identity?</p>
+        <p>Already have a WOLVSTREET ID?</p>
         <TextLink to="/auth/sign-in">Sign in</TextLink>
       </div>
     </section>

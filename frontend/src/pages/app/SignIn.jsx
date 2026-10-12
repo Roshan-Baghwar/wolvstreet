@@ -79,7 +79,7 @@ export function SignInForm({ refresh, signedOut = false, submit = signIn }) {
   return (
     <section className="ws-section ws-auth" aria-labelledby="page-title">
       <div className="ws-auth-head">
-        <p className="ws-info">WOLVSTREET identity</p>
+        <p className="ws-info">WOLVSTREET Access</p>
         <h1 id="page-title">Sign in</h1>
       </div>
       {signedOut && !failure && <p className="ws-auth-status" role="status">You have signed out.</p>}
@@ -109,8 +109,8 @@ export function SignInForm({ refresh, signedOut = false, submit = signIn }) {
         <button type="submit" className="ws-button" disabled={pending || wait > 0}>{pending ? 'Signing in' : 'Sign in'}</button>
       </form>
       <div className="ws-auth-aside">
-        <p>Accounts are created when you register for an Academy event, from the event’s page.</p>
-        <TextLink to="/academy">Browse the Academy</TextLink>
+        <p>New to WOLVSTREET?</p>
+        <TextLink to="/auth/register">Create WOLVSTREET ID</TextLink>
       </div>
     </section>
   )

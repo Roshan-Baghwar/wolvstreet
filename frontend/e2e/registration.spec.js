@@ -61,37 +61,42 @@ async function fillRegistration(page, { name = 'New Person', email, password = C
   }
 }
 
-test('the registration form appears only inside a valid intent; without one, the fallback', async ({ page }) => {
+const eventContext = page => page.getByRole('complementary', { name: 'What you are doing' })
+
+test('the form creates a WOLVSTREET ID with or without an intent; only a valid intent adds the event', async ({ page }) => {
   await page.goto('/auth/register')
-  await expect(page.getByRole('heading', { level: 1, name: 'Registration' })).toBeVisible()
-  await expect(page.locator('form')).toHaveCount(0)
-  await expect(page.getByText('Accounts are created when you register for an Academy event: choose an event and use Register on its page.')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Create your WOLVSTREET ID' })).toBeVisible()
+  await expect(page.getByText('Your WOLVSTREET ID establishes who you are across WOLVSTREET. It does not register you for anything.', { exact: false })).toBeVisible()
+  await expect(eventContext(page)).toHaveCount(0)
 
   await page.goto('/auth/register?intent=academy.event.register&slug=Not_Valid')
   await expect(page).toHaveURL('/auth/register')
-  await expect(page.getByRole('heading', { level: 1, name: 'Registration' })).toBeVisible()
-  await expect(page.locator('form')).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1, name: 'Create your WOLVSTREET ID' })).toBeVisible()
+  await expect(eventContext(page)).toHaveCount(0)
 
   await page.goto(`/auth/register${ENTRY}`)
   await expect(page).toHaveURL('/auth/register')
-  await expect(page.getByRole('heading', { level: 1, name: 'Create your account' })).toBeVisible()
-  await expect(page.getByRole('complementary', { name: 'What you are doing' })).toContainText('E2E Open Session')
+  await expect(page.getByRole('heading', { level: 1, name: 'Create your WOLVSTREET ID' })).toBeVisible()
+  await expect(eventContext(page)).toContainText('E2E Open Session')
 
-  // Visiting without intent parameters keeps it; visible cancellation clears it.
+  // Visiting without intent parameters keeps it; visible cancellation drops
+  // the event and keeps the form.
   await page.goto('/auth/register')
-  await expect(page.getByRole('heading', { level: 1, name: 'Create your account' })).toBeVisible()
+  await expect(eventContext(page)).toContainText('E2E Open Session')
   await page.getByRole('button', { name: 'Cancel' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Registration' })).toBeVisible()
+  await expect(eventContext(page)).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1, name: 'Create your WOLVSTREET ID' })).toBeVisible()
   expect(await stored(page)).toBeNull()
 })
 
-test('an expired intent no longer opens the form', async ({ page }) => {
+test('an expired intent no longer carries the event', async ({ page }) => {
   await page.clock.install()
   await page.goto(`/auth/register${ENTRY}`)
-  await expect(page.getByRole('heading', { level: 1, name: 'Create your account' })).toBeVisible()
+  await expect(eventContext(page)).toContainText('E2E Open Session')
   await page.clock.fastForward(61 * 60 * 1000)
   await page.goto('/auth/register')
-  await expect(page.getByRole('heading', { level: 1, name: 'Registration' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Create your WOLVSTREET ID' })).toBeVisible()
+  await expect(eventContext(page)).toHaveCount(0)
   expect(await stored(page)).toBeNull()
 })
 
@@ -99,7 +104,7 @@ test('consent discovery fails closed: unpublished or unreachable versions never 
   await page.route('**/api/v1/auth/registration-terms', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"detail":{"code":"registration_unavailable","message":"x"}}' }))
   await page.goto(`/auth/register${ENTRY}`)
   await expect(page.getByText('Registration is not available yet: the Terms of Service and Privacy Policy are not published.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Register' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Create WOLVSTREET ID' })).toBeDisabled()
   await expect(page.getByLabel('Email', { exact: true })).toBeDisabled()
   await expect(page.getByRole('checkbox')).toHaveCount(0)
 
@@ -107,14 +112,14 @@ test('consent discovery fails closed: unpublished or unreachable versions never 
   await page.route('**/api/v1/auth/registration-terms', route => route.abort('internetdisconnected'))
   await page.reload()
   await expect(page.getByText('could not be loaded, so registration cannot continue')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Register' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Create WOLVSTREET ID' })).toBeDisabled()
 
   await page.unroute('**/api/v1/auth/registration-terms')
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByLabel('I accept the WOLVSTREET Terms of Service, version terms-e2e-1.')).toBeVisible()
   await expect(page.getByLabel('I accept the WOLVSTREET Privacy Policy, version privacy-e2e-1.')).toBeVisible()
   await expect(page.getByLabel(/Terms of Service/)).not.toBeChecked()
-  await expect(page.getByRole('button', { name: 'Register' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Create WOLVSTREET ID' })).toBeEnabled()
 })
 
 test('register → check-email → the emailed link in another tab → verify → sign in, with the intent untouched', async ({ page, context, request }) => {
@@ -123,7 +128,7 @@ test('register → check-email → the emailed link in another tab → verify �
   const intent = await stored(page)
   await fillRegistration(page, { email: address })
   const sent = page.waitForRequest(req => req.url().endsWith('/api/v1/auth/register') && req.method() === 'POST')
-  await page.getByRole('button', { name: 'Register' }).click()
+  await page.getByRole('button', { name: 'Create WOLVSTREET ID' }).click()
   expect((await sent).postDataJSON()).toEqual({
     email: address, password: CANDIDATE, full_name: 'New Person',
     accepted_terms_of_service_version: 'terms-e2e-1', accepted_privacy_policy_version: 'privacy-e2e-1',
@@ -201,7 +206,7 @@ test('registration refusals: field errors, a changed consent version, a throttle
 
   // The real password policy.
   await fillRegistration(page, { email: newAddress('weak'), password: 'short' })
-  await page.getByRole('button', { name: 'Register' }).click()
+  await page.getByRole('button', { name: 'Create WOLVSTREET ID' }).click()
   await expect(page.locator('.ws-form-error')).toBeFocused()
   await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('aria-invalid', 'true')
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue('')
@@ -210,7 +215,7 @@ test('registration refusals: field errors, a changed consent version, a throttle
   // The real address validation (the browser accepts it; the backend does not).
   await page.getByLabel('Email', { exact: true }).fill('person@localhost')
   await page.getByLabel('Password', { exact: true }).fill(CANDIDATE)
-  await page.getByRole('button', { name: 'Register' }).click()
+  await page.getByRole('button', { name: 'Create WOLVSTREET ID' }).click()
   await expect(page.getByLabel('Email', { exact: true })).toHaveAttribute('aria-invalid', 'true')
   await expect(page.getByLabel('Email', { exact: true })).toHaveValue('person@localhost')
 
@@ -219,7 +224,7 @@ test('registration refusals: field errors, a changed consent version, a throttle
   page.on('request', req => { if (req.url().endsWith('/api/v1/auth/registration-terms')) discoveries += 1 })
   await page.route('**/api/v1/auth/register', route => route.fulfill({ status: 422, contentType: 'application/json', body: '{"detail":{"code":"consent_version_mismatch","message":"x"}}' }))
   await fillRegistration(page, { email: newAddress('consent') })
-  await page.getByRole('button', { name: 'Register' }).click()
+  await page.getByRole('button', { name: 'Create WOLVSTREET ID' }).click()
   await expect(page.getByText('The Terms of Service or Privacy Policy has changed. Review the current versions and accept them again.')).toBeVisible()
   await expect.poll(() => discoveries).toBe(1)
   await expect(page.getByLabel(/Terms of Service, version/)).not.toBeChecked()
@@ -233,9 +238,9 @@ test('registration refusals: field errors, a changed consent version, a throttle
     return route.fulfill({ status: 429, headers: { 'Retry-After': '30' }, contentType: 'application/json', body: '{"detail":{"code":"registration_throttled","message":"x"}}' })
   })
   await fillRegistration(page, { email: newAddress('throttle') })
-  await page.getByRole('button', { name: 'Register' }).click()
+  await page.getByRole('button', { name: 'Create WOLVSTREET ID' }).click()
   await expect(page.getByText(/^Try again in \d+ s$/)).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Register' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Create WOLVSTREET ID' })).toBeDisabled()
   await page.waitForTimeout(1_500)
   expect(posts).toBe(1)
 
@@ -246,7 +251,7 @@ test('registration refusals: field errors, a changed consent version, a throttle
   await page.route('**/api/v1/auth/register', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"detail":{"code":"internal_error","message":"x"}}' }))
   await page.reload()
   await fillRegistration(page, { email: newAddress('outage') })
-  await page.getByRole('button', { name: 'Register' }).click()
+  await page.getByRole('button', { name: 'Create WOLVSTREET ID' }).click()
   await expect(page.getByText('WOLVSTREET could not be reached. Check your connection and try again.')).toBeVisible()
   await expect(page).toHaveURL('/auth/register')
 })
@@ -379,7 +384,7 @@ test('signing in before verifying leads to check-email with the address remember
   const address = newAddress('pending')
   await page.goto(`/auth/register${ENTRY}`)
   await fillRegistration(page, { email: address })
-  await page.getByRole('button', { name: 'Register' }).click()
+  await page.getByRole('button', { name: 'Create WOLVSTREET ID' }).click()
   await expect(page).toHaveURL('/auth/check-email')
   await verificationLink(request, address) // the worker has processed it
 

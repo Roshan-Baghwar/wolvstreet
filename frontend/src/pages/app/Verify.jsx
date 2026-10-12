@@ -81,7 +81,7 @@ export function VerifyForm({ token, verified = false, onVerified, submit = verif
     return (
       <section className="ws-section ws-auth" aria-labelledby="page-title">
         <div className="ws-auth-head">
-          <p className="ws-info">WOLVSTREET identity</p>
+          <p className="ws-info">WOLVSTREET ID</p>
           <h1 id="page-title" ref={heading} tabIndex={-1}>Email address verified</h1>
         </div>
         <p className="ws-auth-line" role="status">Your email address is verified. Sign in to continue.</p>
@@ -95,7 +95,7 @@ export function VerifyForm({ token, verified = false, onVerified, submit = verif
     return (
       <section className="ws-section ws-auth" aria-labelledby="page-title">
         <div className="ws-auth-head">
-          <p className="ws-info">WOLVSTREET identity</p>
+          <p className="ws-info">WOLVSTREET ID</p>
           <h1 id="page-title">Verification link not available</h1>
         </div>
         <p className="ws-auth-line">This page has no verification link to use. Open the link again from its email. Once the page has read a link, it removes it from the address bar, so reloading the page cannot use it again.</p>
@@ -110,7 +110,7 @@ export function VerifyForm({ token, verified = false, onVerified, submit = verif
   return (
     <section className="ws-section ws-auth" aria-labelledby="page-title">
       <div className="ws-auth-head">
-        <p className="ws-info">WOLVSTREET identity</p>
+        <p className="ws-info">WOLVSTREET ID</p>
         <h1 id="page-title">Verify your email address</h1>
       </div>
       <p className="ws-auth-line">Enter the password you chose when you registered. It confirms that this registration is yours.</p>

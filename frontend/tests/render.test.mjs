@@ -209,10 +209,11 @@ test('access makes the Academy the participant example and sends registration to
     ['Public Academy', 'Open'], ['Choose an event', 'Open'], ['Register', 'From the event page'], ['Participate', 'Not yet available'],
   ])
   const page = text(html)
-  assert.match(page, /Accounts are created only through an event’s registration: use Register on an event page while its registration is open\./)
+  assert.match(page, /You can create a WOLVSTREET ID at any time, or while registering for an event\. Creating an ID registers you for nothing/)
   assert.doesNotMatch(page, /registration (is )?not (yet )?open|cannot be completed here/i, 'the page makes no claim about whether event registration is open')
   assert.match(html, /<a class="ws-text-link" href="\/auth\/sign-in"[^>]*><span>Sign in/, 'an existing identity can sign in')
-  assert.match(page, /one WOLVSTREET identity/, 'identity is distinct from participation')
+  assert.match(html, /<a class="ws-text-link" href="\/auth\/register"[^>]*><span>Create WOLVSTREET ID/, 'an ID can be created without an event')
+  assert.match(page, /one WOLVSTREET ID/, 'identity is distinct from participation')
 })
 
 test('access states each environment as the architecture does and keeps Desk internal', () => {
@@ -234,7 +235,7 @@ test('access shows no authentication interface, funnel, claim or future layer', 
   const html = render('/access')
   const main = html.match(/<main[\s\S]*?<\/main>/)[0]
   assert.doesNotMatch(main, /<form|<input|<button|<textarea|<select|type="password"|autocomplete=/i, 'no form or credential field')
-  assert.deepEqual([...main.matchAll(/href="(\/[^"]*)"/g)].map(([, href]) => href).filter(href => /login|signup|sign-in|register|portal|account|dashboard|auth/i.test(href)), ['/auth/sign-in'], 'sign-in is the one auth destination; no signup')
+  assert.deepEqual([...main.matchAll(/href="(\/[^"]*)"/g)].map(([, href]) => href).filter(href => /login|signup|sign-in|register|portal|account|dashboard|auth/i.test(href)), ['/auth/sign-in', '/auth/register'], 'sign-in and ID creation are the only auth destinations')
   const page = text(main)
   assert.doesNotMatch(page, /sign ?up|log ?in|create (an |your )?account|join|get started|unlock|exclusive|world-class|password|verify|verification|forgot/i, 'no signup or login funnel')
   assert.doesNotMatch(page, /guarantee|financial freedom|income|returns|profit|testimonial|trusted by|%|₹|\$|\d{2,}\+/i, 'no marketing or outcome claims')

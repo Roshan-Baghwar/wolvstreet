@@ -51,3 +51,22 @@
 .ws-policy-draft { padding: 10px 14px; border: 2px dashed var(--ws-ink); font-size: 14px; font-weight: 700; line-height: 1.4; }
 .ws-confirm-sessions { display: flex; flex-direction: column; gap: 4px; padding-left: 20px; font-size: 15px; line-height: 1.45; }
 .ws-form .ws-consent { width: 100%; }
+
+/* The same pages on the ink plane (the Access screen, Issue #106). Control
+   borders use --ws-ink-quiet: --ws-ink-rule is a divider, too faint to mark a
+   control. A field in error takes the strong rule in bone and says so in
+   words; as everywhere on ink, the lighter blue is only the focus ring and
+   rules stay ultramarine (tokens.css). */
+.ws-on-ink .ws-auth-line, .ws-on-ink .ws-auth-aside { color: var(--ws-ink-text); }
+.ws-on-ink .ws-auth-aside, .ws-on-ink .ws-auth-part, .ws-on-ink .ws-consents { border-top-color: var(--ws-ink-rule); }
+.ws-on-ink .ws-field input, .ws-on-ink .ws-field select, .ws-on-ink .ws-field textarea { border-color: var(--ws-ink-quiet); background: var(--ws-ink); color: var(--ws-bone); }
+.ws-on-ink .ws-field :is(input, select, textarea)[aria-invalid='true'] { border-color: var(--ws-bone); }
+.ws-on-ink .ws-field :is(input, select, textarea):disabled { border-color: var(--ws-ink-rule); color: var(--ws-ink-quiet); }
+.ws-on-ink .ws-field-hint { color: var(--ws-ink-muted); }
+.ws-on-ink .ws-form .ws-button:disabled { background: var(--ws-ink-2); color: var(--ws-ink-text); }
+.ws-on-ink .ws-form-error { border-color: var(--ws-bone); }
+.ws-on-ink .ws-consent input { accent-color: var(--ws-bone); }
+.ws-on-ink .ws-intent { background: var(--ws-ink); outline-color: var(--ws-ink-rule); }
+.ws-on-ink .ws-intent-details { color: var(--ws-ink-text); }
+.ws-on-ink .ws-button.ws-button-secondary { color: var(--ws-bone); outline-color: var(--ws-bone); }
+.ws-on-ink .ws-button.ws-button-secondary:hover { background: var(--ws-bone); color: var(--ws-ink); }
