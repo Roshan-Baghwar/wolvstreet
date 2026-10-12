@@ -1292,16 +1292,32 @@ authentication limitation.
 when they attempt an action that actually requires identity:
 
 * **Academy:** `Register for Event` → `Continue with WOLVSTREET` → existing
-  user `Sign In` / new user `Create WOLVSTREET Account` → email verification →
-  continue the Academy registration.
+  user `Sign In` / new user `Create WOLVSTREET ID` (the term was `Create
+  WOLVSTREET Account` until Issue #106) → email verification → continue the
+  Academy registration.
 * **Lab:** `Apply to Lab` → authentication or account creation as part of the
   application.
 * **Floor:** `Access Floor` → authentication.
 * **Mind:** where identity is needed, `Manage / Book` → authentication.
 
+> **Amendment (Issue #106, 2026-10-12).** Contextual, intent-driven
+> authentication stays as described above, but it is no longer the only way
+> to get an identity. Roshan reversed FQ-20: a person may also create one
+> global **WOLVSTREET ID** on its own, from the application host's Access
+> screen, without an event or environment. The ID establishes identity only:
+> it grants no participation, and each environment keeps its own
+> participation rules. The public navigation is unchanged (a quiet "Access"
+> link, no persistent `Sign Up | Log In` pair). See the
+> [Frontend Design & UX Specification](frontend/02-wolvstreet-frontend-design-and-ux-architecture-v1.md)
+> §12.4 and the [Phase 2 Engineering State](WOLVSTREET_Phase2_Engineering_State.md).
+
 So the intended shape is `Academy → Register for Event → Authentication` (and
 likewise Lab → Apply, Floor → Access), not `Homepage → Sign Up / Log In`. The
-exact screens belong to a later frontend task.
+Academy event-registration journey and the Access screen (sign-in and
+standalone WOLVSTREET ID creation) are implemented (Issue #106; see the
+[Phase 2 Engineering State](WOLVSTREET_Phase2_Engineering_State.md)). The
+signed-in dashboard and the Lab, Floor and Mind participation screens remain
+separately scoped frontend work.
 
 **Identity acquisition is a platform capability, not a signup website.**
 WOLVSTREET provides system-wide identity acquisition for authenticated product
@@ -1569,9 +1585,13 @@ Acquisition follows the brand, not the other way round.
 * **Progression by choice.** People move to Lab or Floor because they want
   depth, not because they were pushed (§7, §40). There is no aggressive funnel
   psychology.
-* **Contextual identity.** Accounts are created when an action needs one
+* **Contextual identity.** ~~Accounts are created when an action needs one
   (`Register for Event`, `Apply to Lab`, `Access Floor`), not through a global
-  Sign Up button (§48.1).
+  Sign Up button (§48.1).~~ *Superseded in part (Issue #106, 2026-10-12, FQ-20
+  reversed):* identities are still created in context when an action needs
+  one, and may also be created on their own as one global WOLVSTREET ID from
+  the Access screen. There is still no global Sign Up funnel, and an ID
+  grants no participation (§48.1 amendment).
 * **What acquisition never uses:** profit screenshots, income claims, lifestyle
   imagery, paid "challenge" hooks, Desk performance, or implied access to
   capital or employment.
@@ -1635,6 +1655,12 @@ As of 2026-09-30. The authoritative engineering record is the
 ---
 
 # 66. (v2.1) Change Log and Related Documents
+
+**Amendment (2026-10-12, Issue #106)** — FQ-20 reversed: standalone
+WOLVSTREET ID creation alongside contextual acquisition (§48.1 amendment,
+§63); "WOLVSTREET ID" as the user-facing term. No other section changed; §64
+remains as of 2026-09-30 (the Phase 2 Engineering State is the current
+implementation record).
 
 **v2.1 (2026-09-30)** — aligned with the foundational documentation set:
 

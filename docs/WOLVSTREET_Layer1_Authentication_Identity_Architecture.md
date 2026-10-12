@@ -1439,22 +1439,26 @@ vendor exists yet: the security-email worker is implemented, but nothing
 delivers its emails except the local SMTP catcher provider (C-20). An accepted
 registration or resend (202) therefore says nothing about delivery.
 
-Account creation is contextual in the current frontend: registration shows
-its form only inside a valid `academy.event.register` intent, which an
-event's Register action creates. This is a presentation gate, **not a backend
-boundary**: `POST /auth/register` stays public by design, and Layer 1
-identity creation is not coupled to Academy. FQ-20 (frontend UX
-specification §12.4) was **reversed** on 2026-10-12 in Issue #106: one global
-WOLVSTREET identity may be created without an event or environment. The
-Access slice adds that path; it needs no Layer 1 change. Creating an
-account, verifying or signing in never registers anyone for an event or
-grants participation in any environment.
+Account creation is available on its own and in context. FQ-20 (frontend
+UX specification §12.4) was **reversed** on 2026-10-12 in Issue #106, and the
+frontend implements it (PR #125): the application host's Access screen pairs
+Sign in with Create WOLVSTREET ID, and `/auth/register` creates one global
+WOLVSTREET ID with or without an `academy.event.register` intent. With an
+event intent it keeps the event in context, and only for an event that can be
+registered for now (F-1, PR #123). No Layer 1 change was needed:
+`POST /auth/register` was always public and is not coupled to Academy.
+Creating an ID, verifying or signing in never registers anyone for an event
+or grants participation in any environment. In production account creation
+stays closed until the Terms/Privacy pages exist (C-21) and a verification
+email provider works (C-20, D-22): with no Terms/Privacy version configured,
+discovery answers 503 and the form is disabled.
 
 The Academy event-registration destination is implemented (Issue #106
 Slice D-b): `/my-academy/register/:slug` on the application host. The public
 Register action is an intent-bearing entry to it, shown only while the
 backend reports registration open. Anonymous visitors get the bridge (Sign in
-or Create a WOLVSTREET account, both keeping the intent). Signed in, the page
+or Create WOLVSTREET ID, both keeping the intent), offered only while the
+event can be registered for (F-1). Signed in, the page
 re-reads the event, the published participation-policy version (Academy OQ-4,
 `GET /academy/participation-policy`) and the caller's registrations, and
 registers only on an explicit, initially unticked acknowledgement of exactly
@@ -1589,6 +1593,7 @@ one, the later entry says so.
 | 16 | 2026-10-09 | Implementation-state reconciliation (Issue #98; documentation only, no decision added or changed). The Maturity line, the §10 representation note, the §13.1 browser-contract row and the §13.1 summary now record the implemented frontend lifecycle (Issue #98 slices A, C, B and D0). The D-18 event-registration destination and end-to-end resumption are recorded as not implemented. Academy OQ-4 is recorded as direction only. |
 | 18 | 2026-10-11 | Implementation-state update (Issue #106 Slice D-b; no decision added or changed): the D-18 event-registration destination and end-to-end resumption recorded as implemented in the Maturity line, the §13.1 browser-contract row and summary, and the closing status; the FQ-20 position recorded (contextual account creation, a presentation gate, not a backend boundary). D-01 to D-53 unchanged |
 | 19 | 2026-10-12 | Frontend position update (Issue #106; no Layer 1 decision added or changed): FQ-20 reversed by Roshan, so standalone identity creation is allowed (one global identity, no participation implied). It is not yet implemented and needs no backend change. D-01 to D-53 unchanged |
+| 20 | 2026-10-12 | Implementation-state update (Issue #106, PRs #123 and #125; documentation only, no decision added or changed): standalone WOLVSTREET ID creation and the F-1 bridge rule recorded as implemented in the §13.1 summary, with the production gate (C-20, C-21). D-01 to D-53 unchanged |
 | 17 | 2026-10-10 | Implementation-state reconciliation (Issue #106; documentation only, no decision added or changed). The §13.1 summary and the closing status now record the Academy OQ-4 backend as implemented (Academy spec §9.9, Slices A–C) with no policy version published. The D-18 destination waits for the frontend slice and the wording's review and publication. D-01 to D-53 unchanged. |
 
 ### 14.2 Changing this document

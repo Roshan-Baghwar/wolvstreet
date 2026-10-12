@@ -156,7 +156,8 @@ historical rows written directly by verifier scripts (e.g.
 500. JSON login keeps `EmailStr` input validation; such rows should be
 disabled operationally.
 
-Accounts are created by self-registration within a product workflow (below),
+Accounts are created by self-registration, on its own or within a product
+workflow (below),
 or provisioned by `python -m app.scripts.create_admin` (ADMIN) or
 `app/services/identity.py` (`create_user`, `grant_role`, `revoke_role`). ADMIN,
 STAFF and MENTOR are never obtainable through the API.
@@ -582,15 +583,22 @@ describes routes, states and error mapping. In summary:
   spec §9.9). The public Register action is its intent-bearing entry, shown
   only while the backend reports registration open.
 
-Account creation is contextual today: the registration form appears only
-inside an `academy.event.register` intent. That is a presentation gate, not a
-backend boundary: `POST /auth/register` stays public. FQ-20 was **reversed**
-on 2026-10-12 (Issue #106): a person may create one global WOLVSTREET
-identity without an event or environment, and the Access slice will add that
-path with no API change. Account creation, verification and sign-in never
-register anyone for an event or grant any participation.
+Account creation is available on its own and in context (FQ-20 reversed,
+Issue #106; PR #125). The application host's Access screen pairs Sign in with
+Create WOLVSTREET ID, and `/auth/register` creates a WOLVSTREET ID with or
+without an `academy.event.register` intent; `POST /auth/register` was always
+public, so no API changed. With an event intent the form keeps the event in
+context, and only while that event can be registered for (F-1, PR #123).
+Account creation, verification and sign-in never register anyone for an
+event or grant any participation.
 
 What it does not do:
+- **Account creation is closed in production.** No Terms of Service or
+  Privacy Policy version is configured there, so `GET /auth/registration-terms`
+  answers 503 and the form is disabled with that reason. The versions are
+  enabled only once the Terms/Privacy pages exist and verification email has
+  passed end-to-end acceptance, so no one can create an ID that cannot be
+  verified.
 - **Registration is closed in production.** No participation-policy version
   is published there (the wording awaits legal review), so no event reports
   registration open and no Register action is shown. Development and test use
