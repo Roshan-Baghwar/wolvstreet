@@ -13,7 +13,7 @@ export default function AdminAccessDenied() {
         <h1 id="page-title">Not available</h1>
       </div>
       <p className="ws-auth-line">This area isn’t available to your account.</p>
-      <div className="ws-auth-aside"><TextLink to="/account">Your account</TextLink></div>
+      <div className="ws-auth-aside"><TextLink to="/account">Your WOLVSTREET</TextLink></div>
     </section>
   )
 }
