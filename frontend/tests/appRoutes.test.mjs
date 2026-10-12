@@ -70,7 +70,8 @@ test('the Access screen: sign-in and ID creation on the ink plane, with a switch
       [['/auth/sign-in', 'Sign in', current === 'Sign in'], ['/auth/register', 'Create WOLVSTREET ID', current === 'Create WOLVSTREET ID']], path)
     const ledger = html.match(/<section class="ws-entry-ledger"[\s\S]*?<\/section>/)[0]
     assert.deepEqual([...ledger.matchAll(/<span class="ws-entry-env">(\w+)<\/span>[\s\S]*?Status: <\/span>([^<]+)<\/span>/g)].map(([, name, state]) => [name, state]),
-      [['Academy', 'Open'], ['Lab', 'In development'], ['Floor', 'Planned'], ['Mind', 'Planned']], `${path}: the public statuses, no Desk`)
+      [['Academy', 'Publicly explorable'], ['Lab', 'In development'], ['Floor', 'Planned'], ['Mind', 'Planned']], `${path}: the public statuses, no Desk`)
+    assert.doesNotMatch(ledger, /Status: <\/span>Open</, `${path}: never "Open", which would read as registration being open`)
     assert.doesNotMatch(ledger, /<a /, `${path}: the ledger offers no participation action`)
   }
   for (const path of ['/account', '/auth/check-email', '/auth/verify', '/my-academy/register/risk-fundamentals']) {

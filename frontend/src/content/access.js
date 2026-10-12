@@ -45,7 +45,7 @@ export const PARTICIPANT = {
 export const ENVIRONMENT_ACCESS = {
   label: 'Environment access',
   title: 'Each environment decides its own access.',
-  lead: 'One WOLVSTREET ID works everywhere, but taking part is decided by each environment for itself. Only the Academy is open today.',
+  lead: 'One WOLVSTREET ID works everywhere, but taking part is decided by each environment for itself. Only the Academy can be explored today; each Academy event says whether it is taking registrations.',
   rows: [
     ['academy', 'Academy', 'Public discovery; participant access when operational.', 'Register for an event'],
     ['lab', 'Lab', 'In development.', 'Not yet open'],
@@ -79,10 +79,15 @@ export const CURRENT = {
 
 // The application host's Access screen (/auth/sign-in, /auth/register; Issue
 // #106): its threshold statement. The environments it lists, with their
-// status, come from ENVIRONMENTS in site.js, the public site's own source.
+// descriptions, come from ENVIRONMENTS in site.js, the public site's own
+// source. Their status there says what is operational; here, beside sign-in,
+// "Open" would read as "registration is open", which is decided per event
+// (and stays closed while no participation policy is published). So the
+// Academy is stated as explorable, never as open.
 export const ACCESS_SCREEN = {
   label: 'WOLVSTREET Access',
   statement: 'One identity across the WOLVSTREET ecosystem.',
   ledgerLabel: 'Where your ID works',
+  status: { academy: 'Publicly explorable' },
   note: 'Your WOLVSTREET ID establishes who you are. Each environment has its own way to take part.',
 }

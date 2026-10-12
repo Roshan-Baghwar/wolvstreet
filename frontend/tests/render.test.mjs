@@ -214,6 +214,8 @@ test('access makes the Academy the participant example and sends registration to
   assert.match(html, /<a class="ws-text-link" href="\/auth\/sign-in"[^>]*><span>Sign in/, 'an existing identity can sign in')
   assert.match(html, /<a class="ws-text-link" href="\/auth\/register"[^>]*><span>Create WOLVSTREET ID/, 'an ID can be created without an event')
   assert.match(page, /one WOLVSTREET ID/, 'identity is distinct from participation')
+  assert.match(page, /Only the Academy can be explored today; each Academy event says whether it is taking registrations\./)
+  assert.doesNotMatch(page, /Academy is open today/, 'exploring the Academy is not registration being open')
 })
 
 test('access states each environment as the architecture does and keeps Desk internal', () => {

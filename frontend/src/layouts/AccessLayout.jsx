@@ -33,7 +33,7 @@ export default function AccessLayout() {
             <li key={item.id}>
               <span className="ws-entry-env">{item.name}</span>
               <span className="ws-entry-env-line">{item.line}</span>
-              <span className={`ws-info ws-entry-env-status${item.status === 'Open' ? ' ws-entry-env-open' : ''}`}><span className="ws-visually-hidden">Status: </span>{item.status}</span>
+              <span className={`ws-info ws-entry-env-status${item.status === 'Open' ? ' ws-entry-env-open' : ''}`}><span className="ws-visually-hidden">Status: </span>{ACCESS_SCREEN.status[item.id] ?? item.status}</span>
             </li>
           ))}
         </ul>

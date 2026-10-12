@@ -66,7 +66,7 @@ test('the Access screen: one ink plane, a two-way switch, and the environments w
     await expect(access.getByRole('link', { name: current })).toHaveAttribute('aria-current', 'page')
     await expect(access.getByRole('link', { name: other })).not.toHaveAttribute('aria-current', 'page')
     const ledger = page.getByRole('region', { name: 'Where your ID works' })
-    await expect(ledger.getByRole('listitem')).toHaveText([/^Academy.*Status: Open$/, /^Lab.*Status: In development$/, /^Floor.*Status: Planned$/, /^Mind.*Status: Planned$/])
+    await expect(ledger.getByRole('listitem')).toHaveText([/^Academy.*Status: Publicly explorable$/, /^Lab.*Status: In development$/, /^Floor.*Status: Planned$/, /^Mind.*Status: Planned$/])
     await expect(page.locator('header .ws-app-signin')).toHaveCount(0) // the screen is sign-in
   }
   // The way back to the public site (same origin here; VITE_SITE_ORIGIN in a two-host build).
