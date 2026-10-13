@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import identity from './identity.json' with { type: 'json' }
 
 // Issue #106: the Access screen (sign-in and WOLVSTREET ID creation on the
 // ink plane) and a WOLVSTREET ID created with no event (FQ-20 reversed), in a
@@ -12,6 +13,10 @@ const INK = 'rgb(12, 12, 14)'
 const FOCUS_ON_INK = 'rgb(154, 162, 255)'
 let sequence = 0
 const newAddress = tag => `e2e.access.${tag}.${Date.now()}.${(sequence += 1)}@example.com`
+const account = n => identity.email.replace('{n}', String(n))
+const REGISTRATIONS = '/api/v1/academy/me/registrations'
+const EMPTY_EVENTS = 'You have no upcoming Academy events.'
+const UNAUTHENTICATED = { detail: { code: 'authentication_required', message: 'Sign in to continue.' } }
 
 async function verificationLink(request, address) {
   let link = null
@@ -73,23 +78,164 @@ test('a WOLVSTREET ID with no event: public Access → create → verify → sig
   await expect(account).toContainText(address)
   await expect(page.getByRole('link', { name: 'Academy admin' })).toHaveCount(0)
 
+  // Your Academy events (Issue #132, D-2): no participant record is an empty
+  // list, not an error, and offers the existing Explore Academy link only.
+  const events = page.getByRole('region', { name: 'Your Academy events' })
+  await expect(events).toContainText(EMPTY_EVENTS)
+  await expect(events.getByRole('link')).toHaveText(['Explore Academy →'])
+  await expect(events.getByRole('link')).toHaveAttribute('href', '/academy')
+  await expect(page.getByText(/Continue/)).toHaveCount(0)
+
   // The keyboard reaches the environments in order from the start of the page's content.
   await page.locator('#main').focus()
   for (const name of ['Explore Academy', 'Explore Lab', 'Explore Floor', 'Explore Mind']) {
     await page.keyboard.press('Tab')
-    await expect(page.getByRole('link', { name })).toBeFocused()
+    await expect(explore.getByRole('link', { name })).toBeFocused()
   }
 
   // Narrow screens: one column, in DOM order, with no horizontal scroll.
   for (const width of [375, 320]) {
     await page.setViewportSize({ width, height: 800 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width}px`).toBe(true)
-    const tops = await Promise.all(['.ws-auth-head + .ws-auth-line', '#explore-title', '#account-title'].map(sel => page.locator(sel).evaluate(el => el.getBoundingClientRect().top)))
-    expect(tops, `${width}px: orientation → Explore → Account`).toEqual([...tops].sort((a, b) => a - b))
+    const tops = await Promise.all(['.ws-auth-head + .ws-auth-line', '#explore-title', '#academy-events-title', '#account-title'].map(sel => page.locator(sel).evaluate(el => el.getBoundingClientRect().top)))
+    expect(tops, `${width}px: orientation → Explore → Your Academy events → Account`).toEqual([...tops].sort((a, b) => a - b))
   }
 
   await explore.getByRole('link', { name: 'Explore Lab' }).click()
   await expect(page).toHaveURL('/lab') // the public page (same origin here; VITE_SITE_ORIGIN in a two-host build)
+})
+
+// Your Academy events (Issue #132, D-2). Real registrations through the
+// destination where they can be made; interception stands in only for groups
+// impractical to cause here (past, cancelled, an unscheduled event) and for
+// failures.
+
+async function signInToAccount(page, n) {
+  await page.goto('/auth/sign-in')
+  await page.getByLabel('Email', { exact: true }).fill(account(n))
+  await page.getByLabel('Password', { exact: true }).fill(identity.password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL('/account')
+}
+
+async function registerAt(page, slug, button) {
+  await page.goto(`/my-academy/register/${slug}`)
+  await page.getByLabel(/I have read and acknowledge/).check()
+  await page.getByRole('button', { name: button }).click()
+  await expect(page.getByRole('heading', { level: 1, name: /You’re (registered|on the waitlist)/ })).toBeFocused()
+}
+
+function eventSummary(n, title, { starts_at = '2031-03-04T09:00:00', ends_at = '2031-03-04T11:00:00', status = 'published' } = {}) {
+  return {
+    id: `00000000-0000-4000-8000-00000000000${n}`, slug: `fixture-${n}`, title, summary: null, event_type: 'open_session', status,
+    delivery_mode: 'online', timezone: 'UTC', starts_at, ends_at, registration_opens_at: null, registration_closes_at: null,
+    registration_open: false, capacity_state: 'unlimited', participation_policy: null, published_at: '2030-01-01T00:00:00',
+    cancelled_at: null, cancellation_reason: null, completed_at: null,
+  }
+}
+
+function registrationOf(n, status, event) {
+  return {
+    id: `00000000-0000-4000-9000-00000000000${n}`, event_id: event.id, status, source: 'self_service',
+    registered_at: '2030-01-02T00:00:00', confirmed_at: null, waitlisted_at: null, cancelled_at: null, cancelled_by: null,
+    acknowledgement: null, event,
+  }
+}
+
+test('Your Academy events lists the server’s upcoming registrations, in its order, and leaves a held intent alone', async ({ page }) => {
+  await signInToAccount(page, 20)
+  await expect(page.getByRole('region', { name: 'Your Academy events' })).toContainText(EMPTY_EVENTS)
+  await registerAt(page, 'e2e-open-session', 'Confirm registration')
+  await registerAt(page, 'e2e-waitlist', 'Join waitlist')
+
+  // A valid held intent (D-18) for a confirmable event, as a person who left
+  // the destination early would have: the home neither offers to continue
+  // nor reads, consumes or clears it.
+  const held = await page.evaluate(key => {
+    const value = JSON.stringify({ v: 1, kind: 'academy.event.register', params: { slug: 'e2e-open-session' }, created_at: Date.now() })
+    localStorage.setItem(key, value)
+    return value
+  }, KEY)
+  await page.goto('/account')
+  const events = page.getByRole('region', { name: 'Your Academy events' })
+  const { upcoming } = await (await page.request.get(REGISTRATIONS)).json()
+  expect(upcoming.map(r => r.status).sort()).toEqual(['confirmed', 'waitlisted'])
+  const items = events.getByRole('listitem')
+  await expect(items).toHaveCount(2)
+  const labels = { confirmed: 'Registered', waitlisted: 'On the waitlist' }
+  for (const [index, registration] of upcoming.entries()) {
+    const item = items.nth(index)
+    await expect(item.getByRole('link')).toHaveText(registration.event.title)
+    await expect(item.getByRole('link')).toHaveAttribute('href', `/academy/events/${registration.event.slug}`)
+    await expect(item.locator('.ws-info')).toHaveText(labels[registration.status])
+    await expect(item.locator('time')).toBeVisible()
+  }
+  await expect(events).not.toContainText(EMPTY_EVENTS)
+  await expect(page.getByText(/Continue/)).toHaveCount(0)
+  expect(await page.evaluate(key => localStorage.getItem(key), KEY)).toBe(held)
+
+  await items.first().getByRole('link').click()
+  await expect(page).toHaveURL(`/academy/events/${upcoming[0].event.slug}`) // the public page, not the registration flow
+})
+
+test('Your Academy events shows only the upcoming group, and an unscheduled event without a date', async ({ page }) => {
+  await signInToAccount(page, 23)
+  const body = {
+    upcoming: [
+      registrationOf(1, 'confirmed', eventSummary(1, 'Scheduled Session')),
+      registrationOf(2, 'waitlisted', eventSummary(2, 'Unscheduled Workshop', { starts_at: null, ends_at: null })),
+    ],
+    past: [registrationOf(3, 'confirmed', eventSummary(3, 'Past Session', { starts_at: '2020-01-01T09:00:00', ends_at: '2020-01-01T11:00:00', status: 'completed' }))],
+    cancelled: [
+      registrationOf(4, 'cancelled', eventSummary(4, 'Dropped Session')),
+      registrationOf(5, 'confirmed', eventSummary(5, 'Called Off Session', { status: 'cancelled' })),
+    ],
+  }
+  await page.route(`**${REGISTRATIONS}`, route => route.fulfill({ json: body }))
+  await page.reload()
+  const items = page.getByRole('region', { name: 'Your Academy events' }).getByRole('listitem')
+  await expect(items).toHaveCount(2)
+  await expect(items.getByRole('link')).toHaveText(['Scheduled Session', 'Unscheduled Workshop'])
+  await expect(items.nth(0).locator('.ws-info')).toHaveText('Registered')
+  await expect(items.nth(0).locator('time')).toHaveAttribute('datetime', '2031-03-04T09:00:00.000Z')
+  await expect(items.nth(1).locator('.ws-info')).toHaveText('On the waitlist')
+  await expect(items.nth(1)).toContainText('Schedule to be announced')
+  await expect(items.nth(1).locator('time')).toHaveCount(0)
+  for (const title of ['Past Session', 'Dropped Session', 'Called Off Session']) await expect(page.getByText(title)).toHaveCount(0)
+})
+
+test('Your Academy events: a failure offers a retry and never the empty list; a 401 asks the session again', async ({ page }) => {
+  await signInToAccount(page, 23)
+  const details = page.getByRole('region', { name: 'Account' })
+  const events = page.getByRole('region', { name: 'Your Academy events' })
+
+  // A retryable failure: the section says so, the account details stay, and Try again recovers.
+  await page.route(`**${REGISTRATIONS}`, route => route.fulfill({ status: 500, json: { detail: 'down' } }))
+  await page.reload()
+  await expect(events).toContainText('Your Academy events could not be loaded.')
+  await expect(events).not.toContainText(EMPTY_EVENTS)
+  await expect(details).toContainText(account(23))
+  await page.unroute(`**${REGISTRATIONS}`)
+  await events.getByRole('button', { name: 'Try again' }).click()
+  await expect(events).toContainText(EMPTY_EVENTS)
+
+  // A 401 while /auth/me still answers: the session is asked again, stays
+  // signed in, and the section offers a retry, not "no events".
+  await page.route(`**${REGISTRATIONS}`, route => route.fulfill({ status: 401, json: UNAUTHENTICATED }))
+  await page.reload()
+  await expect(events).toContainText('Your Academy events could not be loaded.')
+  const asked = page.waitForRequest(req => new URL(req.url()).pathname === '/api/v1/auth/me')
+  await events.getByRole('button', { name: 'Try again' }).click()
+  await asked
+  await expect(events).toContainText('Your Academy events could not be loaded.')
+  await expect(page).toHaveURL('/account')
+  await expect(events).not.toContainText(EMPTY_EVENTS)
+
+  // A session that has really ended: the protected route takes over.
+  await page.route('**/api/v1/auth/me', route => route.fulfill({ status: 401, json: UNAUTHENTICATED }))
+  await events.getByRole('button', { name: 'Try again' }).click()
+  await expect(page).toHaveURL('/auth/sign-in')
+  await expect(page.getByText(EMPTY_EVENTS)).toHaveCount(0)
 })
 
 test('the Access screen: one ink plane, a two-way switch, and the four environments with no rollout state', async ({ page }) => {

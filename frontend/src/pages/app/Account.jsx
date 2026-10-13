@@ -1,7 +1,10 @@
+import { useEffect } from 'react'
 import { SiteTextLink, TextLink } from '../../components/actions/Actions'
+import { eventWhen } from '../../components/home/eventFormat'
 import { Facts } from '../../components/page/PageIntro'
 import { ENVIRONMENTS } from '../../content/site'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { useMyRegistrations } from '../../hooks/useMyRegistrations'
 import { isAdmin } from '../../session/roles'
 import { useSession } from '../../session/useSession'
 import './Auth.css'
@@ -17,7 +20,9 @@ const PARTICIPATING = ENVIRONMENTS.filter(item => !item.internal)
 // same page; the note under the environments is for someone who verified on
 // another device, where no intent is held. Shown only inside RequireSession; the details are the last
 // /auth/me answer. The admin console is linked only for the admin role
-// (Milestone B-1); role names themselves are never shown.
+// (Milestone B-1); role names themselves are never shown. "Your Academy
+// events" (Issue #132, D-2) lists the server's upcoming group only; there is
+// no Continue action, and the page never reads the return intent.
 export default function Account() {
   useDocumentTitle('Your WOLVSTREET')
   const { user } = useSession()
@@ -42,11 +47,69 @@ export default function Account() {
         </ul>
         <p className="ws-auth-line ws-account-note">If you were registering for an event, open it again: registration is complete only once you confirm it.</p>
       </section>
+      <AcademyEvents />
       <section className="ws-auth-part" aria-labelledby="account-title">
         <h2 id="account-title">Account</h2>
         <Facts items={[['Name', user.full_name], ['Email', user.email]]} />
         {isAdmin(user) && <TextLink to="/admin">Academy admin</TextLink>}
       </section>
+    </section>
+  )
+}
+
+// The labels for the registration statuses the upcoming group can hold.
+const REGISTRATION_LABELS = { confirmed: 'Registered', waitlisted: 'On the waitlist' }
+
+// The caller's upcoming Academy registrations, exactly as GET
+// /academy/me/registrations groups them: past and cancelled (which includes a
+// confirmed registration for a cancelled event) are not shown, and nothing is
+// derived from other fields. Read-only: titles lead to the public event page,
+// never to the registration destination. A 401 asks the session again, so the
+// protected route can respond; until it does, the section offers a retry and
+// never claims there are no events.
+function AcademyEvents() {
+  const { status, registrations, reload } = useMyRegistrations()
+  const { refresh } = useSession()
+  useEffect(() => { if (status === 'session-ended') refresh() }, [status, refresh])
+
+  let body
+  if (status === 'loading') {
+    body = <p className="ws-info" aria-busy="true">Loading your Academy events.</p>
+  } else if (status !== 'ready') {
+    body = (
+      <div className="ws-auth-status">
+        <p>Your Academy events could not be loaded.</p>
+        <button type="button" className="ws-text-link" onClick={reload}><span>Try again</span></button>
+      </div>
+    )
+  } else if (registrations.upcoming.length === 0) {
+    body = (
+      <>
+        <p className="ws-auth-line">You have no upcoming Academy events.</p>
+        <SiteTextLink to="/academy">Explore Academy</SiteTextLink>
+      </>
+    )
+  } else {
+    body = (
+      <ul className="ws-account-events">
+        {registrations.upcoming.map(registration => {
+          const { event } = registration
+          const when = eventWhen(event)
+          return (
+            <li key={registration.id}>
+              <SiteTextLink to={`/academy/events/${event.slug}`} arrow={false}>{event.title}</SiteTextLink>
+              <p>{when ? <time dateTime={when.iso}>{when.date}, {when.time}</time> : 'Schedule to be announced'}</p>
+              <p className="ws-info">{REGISTRATION_LABELS[registration.status]}</p>
+            </li>
+          )
+        })}
+      </ul>
+    )
+  }
+  return (
+    <section className="ws-auth-part" aria-labelledby="academy-events-title">
+      <h2 id="academy-events-title">Your Academy events</h2>
+      {body}
     </section>
   )
 }
