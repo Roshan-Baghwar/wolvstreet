@@ -446,6 +446,9 @@ NON_ADMIN_ROUTES = {
     ("POST", "/auth/verify-email"): "public",
     # Asks for another verification email for a pending identity; generic answer, no session.
     ("POST", "/auth/resend-verification"): "public",
+    # Password reset (D-10): a generic request answer; completion revokes every session and creates none.
+    ("POST", "/auth/password-reset/request"): "public",
+    ("POST", "/auth/password-reset/complete"): "public",
     ("GET", "/health"): "public",
     ("GET", "/ready"): "public",
     # Academy public surface (Academy spec §17, BR-8): public schemas only.

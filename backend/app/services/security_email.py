@@ -1,7 +1,7 @@
 """Durable security-email intents: the originating-transaction side of the
 transactional security-email outbox (architecture D-47, D-51, D-52).
 
-    originating transaction (registration, restart, verification, ...):
+    originating transaction (registration, restart, resend, reset request, ...):
         identity change + intent change → COMMIT          ← this module
     worker, per PENDING intent (app/services/security_email_worker.py):
         re-check validity (D-52.2) → generate token → commit its digest
@@ -18,12 +18,13 @@ hold the identity serialization anchor (``lock_identity``, D-36) while they
 call it, so the intent changes commit or roll back together with the identity
 change that caused them.
 
-Verification-email abuse control (D-49, D-50, D-52.5, D-53): every committed
-verification intent counts against one per-identity cooldown and rolling
-budget, whatever became of it (SENT, FAILED or CANCELLED: nothing is
-refunded). ``verification_intent_allowed`` is that single gate; registration
-restart and resend consult it. Request- and client-level limits are separate
-(app/services/login_throttle.py).
+Per-identity abuse control (D-49, D-50, D-52.5, D-53): every committed
+intent counts against its purpose's per-identity cooldown and rolling budget,
+whatever became of it (SENT, FAILED or CANCELLED: nothing is refunded).
+``intent_allowed`` is that single gate: registration restart and resend
+consult it for verification email (``verification_intent_allowed``), and a
+password-reset request for reset email (D-10). Request- and client-level
+limits are separate (app/services/login_throttle.py).
 
 An unsent intent that can no longer produce an email -- due, and past its
 send deadline or attempt limit (P-12) -- is finished by whichever
@@ -44,27 +45,54 @@ from app.core.time import utc_now_naive
 from app.models import SecurityEmailFailureClass, SecurityEmailIntent, SecurityEmailIntentState, SecurityEmailPurpose
 
 
-def verification_intent_allowed(session: Session, user_id: uuid.UUID, *, now: datetime) -> bool:
-    """Whether one more verification-email intent may be committed for the
-    identity now: false within the cooldown after its latest one (D-49) or
-    once the rolling window already holds the budgeted number (D-50, D-52.5).
+def _abuse_limits(purpose: SecurityEmailPurpose) -> tuple[int, int, int]:
+    """(cooldown seconds, budget, budget window seconds) for ``purpose``."""
+    settings = get_settings()
+    if purpose == SecurityEmailPurpose.EMAIL_VERIFICATION:
+        return (settings.EMAIL_VERIFICATION_COOLDOWN_SECONDS, settings.EMAIL_VERIFICATION_BUDGET,
+                settings.EMAIL_VERIFICATION_BUDGET_WINDOW_SECONDS)
+    if purpose == SecurityEmailPurpose.PASSWORD_RESET:
+        return (settings.PASSWORD_RESET_COOLDOWN_SECONDS, settings.PASSWORD_RESET_BUDGET,
+                settings.PASSWORD_RESET_BUDGET_WINDOW_SECONDS)
+    raise ValueError(f"No abuse control for purpose {purpose!r}.")
+
+
+def send_deadline_seconds(purpose: SecurityEmailPurpose) -> int:
+    """How long after it is committed an intent for ``purpose`` may still send
+    (D-52.2). A reset email has its own, shorter deadline (Issue #136, Q4)."""
+    settings = get_settings()
+    if purpose == SecurityEmailPurpose.PASSWORD_RESET:
+        return settings.PASSWORD_RESET_SEND_DEADLINE_SECONDS
+    return settings.SECURITY_EMAIL_SEND_DEADLINE_SECONDS
+
+
+def intent_allowed(session: Session, user_id: uuid.UUID, purpose: SecurityEmailPurpose, *, now: datetime) -> bool:
+    """Whether one more ``purpose`` intent may be committed for the identity
+    now: false within the purpose's cooldown after its latest one (D-49) or
+    once the purpose's rolling window already holds the budgeted number
+    (D-50, D-52.5). Each purpose has its own cooldown and budget.
 
     Counts committed intents in every state. The caller holds the identity
     lock (``lock_identity``), so concurrent callers are evaluated one after
     another against each other's committed intents, and calls this before it
     changes anything.
     """
-    settings = get_settings()
-    purpose = SecurityEmailPurpose.EMAIL_VERIFICATION.value
-    window_start = now - timedelta(seconds=settings.EMAIL_VERIFICATION_BUDGET_WINDOW_SECONDS)
+    cooldown, budget, window = _abuse_limits(purpose)
+    window_start = now - timedelta(seconds=window)
     latest, in_window = session.exec(
         select(func.max(SecurityEmailIntent.created_at),
                func.count(SecurityEmailIntent.id).filter(SecurityEmailIntent.created_at > window_start))
-        .where(SecurityEmailIntent.user_id == user_id, SecurityEmailIntent.purpose == purpose)
+        .where(SecurityEmailIntent.user_id == user_id, SecurityEmailIntent.purpose == purpose.value)
     ).one()
-    if latest is not None and latest > now - timedelta(seconds=settings.EMAIL_VERIFICATION_COOLDOWN_SECONDS):
+    if latest is not None and latest > now - timedelta(seconds=cooldown):
         return False
-    return in_window < settings.EMAIL_VERIFICATION_BUDGET
+    return in_window < budget
+
+
+def verification_intent_allowed(session: Session, user_id: uuid.UUID, *, now: datetime) -> bool:
+    """``intent_allowed`` for verification email: registration restart and
+    resend consult it (D-49, D-50, D-53)."""
+    return intent_allowed(session, user_id, SecurityEmailPurpose.EMAIL_VERIFICATION, now=now)
 
 
 def create_intent(session: Session, user_id: uuid.UUID, purpose: SecurityEmailPurpose, *,
@@ -78,7 +106,7 @@ def create_intent(session: Session, user_id: uuid.UUID, purpose: SecurityEmailPu
     now = now or utc_now_naive()
     intent = SecurityEmailIntent(
         user_id=user_id, purpose=purpose.value, state=SecurityEmailIntentState.PENDING.value, created_at=now,
-        send_deadline=now + timedelta(seconds=get_settings().SECURITY_EMAIL_SEND_DEADLINE_SECONDS),
+        send_deadline=now + timedelta(seconds=send_deadline_seconds(purpose)),
         next_attempt_at=now,
     )
     session.add(intent)

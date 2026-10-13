@@ -96,9 +96,11 @@ class SecurityEmailProvider(Protocol):
 # a server in a request line or Referer. The path is a frontend route on the
 # application host (architecture §6.2, Issue #94), not an API endpoint: the
 # page submits the token and the password to POST /api/v1/auth/verify-email,
-# and no GET verifies anything. Password reset will use /auth/reset the same
-# way.
+# and no GET verifies anything. Password reset uses /auth/reset the same way:
+# that page submits the token and the new password to
+# POST /api/v1/auth/password-reset/complete.
 VERIFICATION_LINK_PATH = "/auth/verify"
+RESET_LINK_PATH = "/auth/reset"
 
 
 def verification_link(token: str) -> str:
@@ -119,4 +121,25 @@ def build_verification_email(recipient: str, token: str) -> SecurityEmailMessage
     )
     return SecurityEmailMessage(purpose=SecurityEmailPurpose.EMAIL_VERIFICATION,
                                 subject="Confirm your WOLVSTREET email address",
+                                recipient=recipient, action_url=url, text_body=body)
+
+
+def password_reset_link(token: str) -> str:
+    return f"{get_settings().APP_ORIGIN}{RESET_LINK_PATH}#token={token}"
+
+
+def build_password_reset_email(recipient: str, token: str) -> SecurityEmailMessage:
+    """The password-reset message (D-10). Completing it revokes every session
+    and signs nobody in."""
+    url = password_reset_link(token)
+    minutes = get_settings().PASSWORD_RESET_TOKEN_LIFETIME_SECONDS // 60
+    body = (
+        "Someone asked to reset the password of your WOLVSTREET ID.\n\n"
+        f"Open this link to choose a new password:\n{url}\n\n"
+        f"The link expires in {minutes} minutes and can be used once. Resetting your password "
+        "signs you out everywhere and does not sign you in: you then sign in with the new password.\n"
+        "If you did not ask, ignore this email; your password stays the same.\n"
+    )
+    return SecurityEmailMessage(purpose=SecurityEmailPurpose.PASSWORD_RESET,
+                                subject="Reset your WOLVSTREET password",
                                 recipient=recipient, action_url=url, text_body=body)

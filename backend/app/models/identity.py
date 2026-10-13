@@ -104,8 +104,9 @@ class SecurityEmailIntent(SQLModel, table=True):
     """A durable, committed decision to send one security email (architecture
     D-51, D-52): the PostgreSQL outbox row.
 
-    It is committed in the same transaction as the identity change that calls
-    for it (registration, registration restart), so the identity state and
+    It is committed in the same transaction as the identity change or request
+    that calls for it (registration, registration restart, resend, password
+    reset request), so the identity state and
     the intent to email it exist together or not at all. The email is sent
     later and asynchronously by the security-email worker
     (``app/services/security_email_worker.py``), which re-checks the intent's
@@ -122,8 +123,8 @@ class SecurityEmailIntent(SQLModel, table=True):
     stored here (D-53). ``PENDING`` is the only unsent state, and at most one
     ``PENDING`` intent exists per identity and purpose
     (``uq_security_email_intent_unsent``). Terminal rows, cancelled ones
-    included, are kept: the verification-email budget (D-50, D-52.5) counts
-    committed intents. Rows are deleted with their identity, so no unsent
+    included, are kept: each purpose's budget (D-50, D-52.5) counts committed
+    intents. Rows are deleted with their identity, so no unsent
     intent outlives it.
     """
 
@@ -199,6 +200,50 @@ class EmailVerificationToken(SQLModel, table=True):
     intent_id: uuid.UUID                     # the issuance (verification-email intent) it belongs to
     token_hash: str = Field(max_length=64)   # hex SHA-256 of the secret
     created_at: datetime = Field(default_factory=utc_now_naive)
+    expires_at: datetime
+    consumed_at: datetime | None = None
+
+
+class PasswordResetToken(SQLModel, table=True):
+    """A single-use proof that the holder controls an ACTIVE identity's
+    mailbox, allowing one password reset (architecture D-10, D-52).
+
+    Separate from ``EmailVerificationToken`` (Issue #136, Q1): a verification
+    token can never be presented as a reset token, or the reverse, because
+    each flow reads only its own table. Generated at asynchronous send time by
+    the security-email worker (D-52.1); each belongs to the password-reset
+    intent whose processing generated it, and the tokens of one intent form
+    one issuance (D-52.3). When a newer issuance commits its first token, the
+    identity's earlier issuances' unconsumed tokens are deleted in that same
+    transaction (newest wins; no D-48 overlap). Only the SHA-256 digest is
+    stored. A token is usable while ``consumed_at`` is NULL, ``expires_at`` is
+    in the future and its identity is ACTIVE and verified.
+
+    A successful reset, an authenticated password change, a suspension and a
+    deactivation delete the identity's unconsumed reset tokens in their own
+    transaction (D-52.2). Rows are deleted with their identity or intent.
+    """
+
+    __tablename__ = "password_reset_token"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_password_reset_token_token_hash"),
+        ForeignKeyConstraint(["user_id"], ["useraccount.id"], ondelete="CASCADE",
+                             name="fk_password_reset_token_user_id_useraccount"),
+        ForeignKeyConstraint(["intent_id"], ["security_email_intent.id"], ondelete="CASCADE",
+                             name="fk_password_reset_token_intent_id_security_email_intent"),
+        # 64 lowercase hex digits: a raw token can never be stored.
+        CheckConstraint("length(token_hash) = 64 AND ltrim(token_hash, '0123456789abcdef') = ''",
+                        name="ck_password_reset_token_token_hash_sha256_hex"),
+        CheckConstraint("expires_at > created_at", name="ck_password_reset_token_expiry"),
+        Index("ix_password_reset_token_user_id", "user_id"),
+        Index("ix_password_reset_token_intent_id", "intent_id"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID
+    intent_id: uuid.UUID                     # the issuance (password-reset intent) it belongs to
+    token_hash: str = Field(max_length=64)   # hex SHA-256 of the secret
+    created_at: datetime
     expires_at: datetime
     consumed_at: datetime | None = None
 

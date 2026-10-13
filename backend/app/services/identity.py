@@ -1,12 +1,13 @@
 """Identity provisioning, public registration (with registration restart),
 verification-email resend, credential-bound email verification,
-credential verification and pending-identity cleanup.
+credential verification, password reset and pending-identity cleanup.
 
 This module knows about identities, credentials and roles only. It must not
 decide Academy, Lab, Floor or Mind participation.
 """
 import hashlib
 import logging
+import re
 import secrets
 import uuid
 from dataclasses import dataclass, field
@@ -27,6 +28,7 @@ from app.models import (
     IdentityRole,
     LegalConsent,
     LegalDocumentType,
+    PasswordResetToken,
     SecurityEmailIntent,
     SecurityEmailIntentState,
     SecurityEmailPurpose,
@@ -55,6 +57,7 @@ from app.services.security_email import (
     cancel_unsent_intents,
     create_intent,
     finish_exhausted_intent,
+    intent_allowed,
     intent_exhausted,
     verification_intent_allowed,
 )
@@ -165,16 +168,20 @@ def _transition(session: Session, user_id, source: AccountStatus, target: Accoun
 
 
 def suspend_identity(session: Session, user_id, *, now: Optional[datetime] = None) -> UserAccount:
-    """ACTIVE -> SUSPENDED, revoking every session in the same transaction (§5.4)."""
+    """ACTIVE -> SUSPENDED, revoking every session and every outstanding
+    password-reset proof in the same transaction (§5.4, D-52.2)."""
     user = _transition(session, user_id, AccountStatus.ACTIVE, AccountStatus.SUSPENDED)
     revoke_all_sessions(session, user.id, SessionRevocationReason.SUSPENDED, now=now)
+    _invalidate_reset_proofs(session, user.id, now=now)
     return user
 
 
 def deactivate_identity(session: Session, user_id, *, now: Optional[datetime] = None) -> UserAccount:
-    """ACTIVE -> DEACTIVATED, revoking every session in the same transaction (§5.5)."""
+    """ACTIVE -> DEACTIVATED, revoking every session and every outstanding
+    password-reset proof in the same transaction (§5.5, D-52.2)."""
     user = _transition(session, user_id, AccountStatus.ACTIVE, AccountStatus.DEACTIVATED)
     revoke_all_sessions(session, user.id, SessionRevocationReason.DEACTIVATED, now=now)
+    _invalidate_reset_proofs(session, user.id, now=now)
     return user
 
 
@@ -333,7 +340,8 @@ def apply_password_change(session: Session, prepared: PreparedPasswordChange, *,
     and name the new password was screened against. Then revokes the session
     making the change -- which must still be unrevoked, so a concurrent logout
     or revocation wins -- and every other session (``PASSWORD_CHANGE``),
-    stores the new credential and creates exactly one new session. Raises
+    invalidates every outstanding password-reset proof (D-52.2), stores the
+    new credential and creates exactly one new session. Raises
     ``PasswordChangeRefused`` otherwise; the caller rolls back.
     """
     user = lock_identity(session, prepared.user_id)
@@ -344,6 +352,7 @@ def apply_password_change(session: Session, prepared: PreparedPasswordChange, *,
     if not revoke_session(session, current_session_id, SessionRevocationReason.PASSWORD_CHANGE, now=now):
         raise PasswordChangeRefused()
     revoke_all_sessions(session, user.id, SessionRevocationReason.PASSWORD_CHANGE, now=now)
+    _invalidate_reset_proofs(session, user.id, now=now)
     store_new_password(user, prepared.new_hash)
     session.add(user)
     session.flush()
@@ -821,3 +830,196 @@ def apply_email_verification(session: Session, prepared: PreparedEmailVerificati
     session.add(user)
     session.flush()
     return user
+
+
+# --- Password reset (D-10, D-52; Issue #136) ---------------------------------------
+#
+#   apply_password_reset_request  one short transaction on the serialization
+#                                 anchor (the identity row, locked FOR UPDATE):
+#     no identity, or not ACTIVE and verified    → nothing changes
+#     an unsent reset intent that can still send → merge: nothing changes
+#     otherwise, if the per-identity cooldown or budget refuses
+#                                                → nothing changes
+#     otherwise                                  → finish an exhausted unsent
+#                                                  intent as P-12 would, then
+#                                                  commit a new reset intent;
+#                                                  caller commits
+#   prepare_password_reset        read the token and its identity, END the read
+#                                 transaction, then screen and hash the new
+#                                 password with nothing open or locked
+#   apply_password_reset          one short transaction on the serialization
+#                                 anchor: lock the identity FOR UPDATE, re-check
+#                                 it, lock and re-check the token, consume it,
+#                                 delete the identity's other unconsumed reset
+#                                 tokens, cancel its unsent reset intents, store
+#                                 the credential and revoke EVERY session;
+#                                 caller commits
+#
+# The request never generates a token or sends anything: the security-email
+# worker does, at send time (D-52.1), and its T1 re-checks that the identity
+# is still ACTIVE. Every request outcome is answered identically by the route
+# and none runs Argon2id. A reset never changes the identity's state, roles,
+# verification or participation, never reactivates a SUSPENDED or
+# DEACTIVATED identity, and creates no session: the person signs in with the
+# new password (D-10). Lock order is identity → intent / token everywhere
+# (P-14). A successful reset, an authenticated password change, a suspension
+# and a deactivation invalidate outstanding reset proofs under the identity
+# lock (``_invalidate_reset_proofs``, D-52.2), so a link that a worker
+# delivered after losing that race is unusable.
+
+
+class ResetRequestOutcome(str, Enum):
+    """What ``apply_password_reset_request`` did. For tests and internal use
+    only: the API answers identically in every case."""
+
+    QUEUED = "queued"              # a new reset intent (a new issuance) was committed
+    MERGED = "merged"              # an unsent reset intent that can still send covers it; nothing changed
+    REFUSED = "refused"            # the per-identity cooldown or budget refused; nothing changed
+    NOT_ELIGIBLE = "not_eligible"  # no ACTIVE, verified identity has the address; nothing changed
+
+
+def apply_password_reset_request(session: Session, email: str, *,
+                                 now: Optional[datetime] = None) -> ResetRequestOutcome:
+    """Stage a password-reset request for ``email``; the caller commits at once.
+
+    Locks the identity row ``FOR UPDATE`` (D-36), then its unsent reset
+    intent (identity → intent, P-14). Every outcome but ``QUEUED`` stages
+    nothing.
+    """
+    user = session.exec(
+        select(UserAccount).where(UserAccount.email == normalise_email(email))
+        .with_for_update().execution_options(populate_existing=True)
+    ).first()
+    now = now or utc_now_naive()  # read after any wait for the lock
+    if user is None or user.status != AccountStatus.ACTIVE or user.email_verified_at is None:
+        return ResetRequestOutcome.NOT_ELIGIBLE
+    unsent = session.exec(
+        select(SecurityEmailIntent)
+        .where(SecurityEmailIntent.user_id == user.id,
+               SecurityEmailIntent.purpose == SecurityEmailPurpose.PASSWORD_RESET.value,
+               SecurityEmailIntent.state == SecurityEmailIntentState.PENDING.value)
+        .with_for_update().execution_options(populate_existing=True)
+    ).first()
+    if unsent is not None and not intent_exhausted(unsent, now=now):
+        return ResetRequestOutcome.MERGED
+    if not intent_allowed(session, user.id, SecurityEmailPurpose.PASSWORD_RESET, now=now):
+        return ResetRequestOutcome.REFUSED
+    if unsent is not None:
+        # Finished first, so at most one intent is ever PENDING
+        # (uq_security_email_intent_unsent). Its budget unit is not refunded.
+        finish_exhausted_intent(unsent, now=now)
+        session.add(unsent)
+        session.flush()
+    create_intent(session, user.id, SecurityEmailPurpose.PASSWORD_RESET, now=now)
+    return ResetRequestOutcome.QUEUED
+
+
+class PasswordResetFailed(Exception):
+    """Malformed, unknown, expired, consumed or superseded token; a token
+    that is not a reset token; an identity that is no longer ACTIVE and
+    verified; or one that changed during the reset. Deliberately one error
+    for every case, so a caller cannot tell them apart."""
+
+
+@dataclass(frozen=True)
+class PreparedPasswordReset:
+    """A usable reset token and a screened, hashed new password, as of the
+    read that preceded hashing; ``apply_password_reset`` re-checks it."""
+
+    token_id: uuid.UUID
+    user_id: uuid.UUID
+    email: str
+    full_name: str
+    new_hash: str = field(repr=False)
+
+
+# The worker's tokens are secrets.token_urlsafe(32): base64url. Anything else
+# is refused before hashing or database access, with the same failure.
+_RESET_TOKEN = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+def prepare_password_reset(session: Session, token: str, new_password: str, *, now: Optional[datetime] = None,
+                           breach_checker: Optional[BreachedPasswordChecker] = None) -> PreparedPasswordReset:
+    """Check ``token`` and prepare ``new_password`` for its identity. Raises
+    ``PasswordResetFailed`` (before any screening or hashing) or
+    ``PasswordRejected`` (policy, D-08/D-21; the token stays usable); writes
+    nothing.
+
+    The token's row and identity are read and the read transaction ended
+    *before* the breached-password lookup and Argon2id, so nothing is open or
+    locked meanwhile: call it with nothing uncommitted (the route has already
+    committed its throttle counter).
+    """
+    if not _RESET_TOKEN.fullmatch(token):
+        raise PasswordResetFailed()
+    now = now or utc_now_naive()
+    row = session.exec(
+        select(PasswordResetToken, UserAccount)
+        .join(UserAccount, UserAccount.id == PasswordResetToken.user_id)
+        .where(PasswordResetToken.token_hash == verification_token_digest(token))
+        .execution_options(populate_existing=True)
+    ).first()
+    snapshot = None
+    if row is not None:
+        record, user = row
+        if (record.consumed_at is None and record.expires_at > now
+                and user.status == AccountStatus.ACTIVE and user.email_verified_at is not None):
+            snapshot = (record.id, user.id, user.email, user.full_name)
+    session.rollback()  # ends the read; nothing is staged
+    if snapshot is None:
+        raise PasswordResetFailed()
+    token_id, user_id, email, full_name = snapshot
+    assess_new_password(new_password, email=email, full_name=full_name, breach_checker=breach_checker)
+    return PreparedPasswordReset(token_id=token_id, user_id=user_id, email=email, full_name=full_name,
+                                 new_hash=hash_new_password(new_password))
+
+
+def apply_password_reset(session: Session, prepared: PreparedPasswordReset, *,
+                         now: Optional[datetime] = None) -> UserAccount:
+    """Stage the reset; the caller commits at once (D-10).
+
+    Locks the identity ``FOR UPDATE`` (D-36) before the token, and re-checks
+    under the lock that the identity is still ACTIVE and verified with the
+    email and name the new password was screened against, and that the token
+    is still its own, unconsumed and unexpired. A concurrent reset, password
+    change, suspension or deactivation therefore either commits first -- and
+    this refuses, because the token is consumed or deleted or the state
+    changed -- or waits for this commit. Raises ``PasswordResetFailed``
+    otherwise; the caller rolls back.
+
+    Consumes the token, deletes the identity's other unconsumed reset tokens,
+    cancels its unsent reset intents, stores the credential and revokes every
+    session (``PASSWORD_RESET``). Creates no session and changes nothing else.
+    """
+    user = lock_identity(session, prepared.user_id)
+    now = now or utc_now_naive()  # read after any wait for the lock
+    if (user is None or user.status != AccountStatus.ACTIVE or user.email_verified_at is None
+            or (user.email, user.full_name) != (prepared.email, prepared.full_name)):
+        raise PasswordResetFailed()
+    record = session.exec(
+        select(PasswordResetToken).where(PasswordResetToken.id == prepared.token_id)
+        .with_for_update().execution_options(populate_existing=True)
+    ).first()
+    if record is None or record.user_id != user.id or record.consumed_at is not None or record.expires_at <= now:
+        raise PasswordResetFailed()
+    record.consumed_at = now
+    session.add(record)
+    _invalidate_reset_proofs(session, user.id, now=now, keep=record.id)
+    store_new_password(user, prepared.new_hash)
+    session.add(user)
+    revoke_all_sessions(session, user.id, SessionRevocationReason.PASSWORD_RESET, now=now)
+    session.flush()
+    return user
+
+
+def _invalidate_reset_proofs(session: Session, user_id: uuid.UUID, *, now: Optional[datetime] = None,
+                             keep: Optional[uuid.UUID] = None) -> None:
+    """Delete the identity's unconsumed reset tokens (except ``keep``) and
+    cancel its unsent reset intents, in the caller's transaction (D-52.2).
+    The caller holds the identity lock."""
+    statement = delete(PasswordResetToken).where(PasswordResetToken.user_id == user_id,
+                                                 PasswordResetToken.consumed_at.is_(None))
+    if keep is not None:
+        statement = statement.where(PasswordResetToken.id != keep)
+    session.execute(statement.execution_options(synchronize_session=False))
+    cancel_unsent_intents(session, user_id, SecurityEmailPurpose.PASSWORD_RESET, now=now)

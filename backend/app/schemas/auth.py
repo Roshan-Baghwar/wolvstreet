@@ -91,6 +91,32 @@ class VerificationResendAcceptedResponse(BaseModel):
     detail: str = "If a pending registration exists for this address, a verification email will be sent."
 
 
+class PasswordResetRequest(BaseModel):
+    """Ask for a password-reset email (D-10). Only the address, checked for
+    syntax alone, so the answer is the same for every address."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+
+
+class PasswordResetRequestAcceptedResponse(BaseModel):
+    """Identical whatever the address and whatever was done (Issue #136):
+    deliberately empty, so it says nothing about any account."""
+
+
+class PasswordResetCompletion(BaseModel):
+    """Complete a password reset: the token from the reset link and the new
+    password. The token is only bounded here; a malformed one fails exactly
+    like an unknown one (``password_reset_failed``). The new password is
+    judged by the credential policy in the identity service."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(max_length=1024)
+    new_password: str = Field(min_length=1, max_length=256)
+
+
 class CurrentUserResponse(BaseModel):
     """The authenticated identity and its authorization snapshot: ``roles``
     are those the request was authorized with (``ResolvedSession.roles``).

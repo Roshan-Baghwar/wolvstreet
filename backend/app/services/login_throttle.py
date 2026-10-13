@@ -41,6 +41,13 @@ Registration (D-50 request-level limit) screens and hashes a password too:
 one counter per client IP (``record_registration_attempt``), counted and
 committed before the request is validated, screened or hashed. It never
 depends on whether the address has an identity.
+
+Password reset (D-10) has two counters, each per client IP and committed
+before any identity work: reset requests (``record_password_reset_request_attempt``),
+before the address is looked up, and reset completions
+(``record_password_reset_attempt``), before the token is read or the new
+password is screened and hashed. Neither is keyed by address or identity,
+so a refusal says nothing about any account.
 """
 import hashlib
 import hmac
@@ -110,6 +117,17 @@ def verification_resend_throttle_key(settings: Settings, *, client_ip: str) -> s
     """The per-client-IP verification-email resend counter key (its own namespace)."""
     return throttle_key_digest(settings.LOGIN_THROTTLE_SECRET, "resend-verification", "ip",
                                throttle_subject(client_ip))
+
+
+def password_reset_request_throttle_key(settings: Settings, *, client_ip: str) -> str:
+    """The per-client-IP password-reset request counter key (its own namespace)."""
+    return throttle_key_digest(settings.LOGIN_THROTTLE_SECRET, "password-reset-request", "ip",
+                               throttle_subject(client_ip))
+
+
+def password_reset_throttle_key(settings: Settings, *, client_ip: str) -> str:
+    """The per-client-IP password-reset completion counter key (its own namespace)."""
+    return throttle_key_digest(settings.LOGIN_THROTTLE_SECRET, "password-reset", "ip", throttle_subject(client_ip))
 
 
 def _upsert(db: Session):
@@ -220,6 +238,40 @@ def record_verification_resend_attempt(db: Session, *, client_ip: str, now: Opti
     attempts, started = _increment(db, verification_resend_throttle_key(settings, client_ip=client_ip),
                                    now=now, window=window)
     if attempts > settings.RESEND_VERIFICATION_THROTTLE_MAX_ATTEMPTS_PER_IP:
+        return _refused(started, window, now)
+    return ThrottleDecision(allowed=True)
+
+
+def record_password_reset_request_attempt(db: Session, *, client_ip: str, now: Optional[datetime] = None,
+                                          settings: Optional[Settings] = None) -> ThrottleDecision:
+    """Count one password-reset request from ``client_ip`` and decide whether
+    it may proceed to the identity (D-10; independent of the per-identity
+    cooldown and budget). Like ``record_login_attempt``: stages the counter,
+    and the caller commits at once, in a transaction of its own, whatever the
+    decision."""
+    settings = settings or get_settings()
+    now = now or utc_now_naive()
+    window = timedelta(seconds=settings.LOGIN_THROTTLE_WINDOW_SECONDS)
+    attempts, started = _increment(db, password_reset_request_throttle_key(settings, client_ip=client_ip),
+                                   now=now, window=window)
+    if attempts > settings.PASSWORD_RESET_REQUEST_THROTTLE_MAX_ATTEMPTS_PER_IP:
+        return _refused(started, window, now)
+    return ThrottleDecision(allowed=True)
+
+
+def record_password_reset_attempt(db: Session, *, client_ip: str, now: Optional[datetime] = None,
+                                  settings: Optional[Settings] = None) -> ThrottleDecision:
+    """Count one password-reset completion from ``client_ip`` and decide
+    whether it may proceed to the token and the new password. Like
+    ``record_login_attempt``: stages the counter, and the caller commits at
+    once, in a transaction of its own, whatever the decision. Successful
+    attempts count too."""
+    settings = settings or get_settings()
+    now = now or utc_now_naive()
+    window = timedelta(seconds=settings.LOGIN_THROTTLE_WINDOW_SECONDS)
+    attempts, started = _increment(db, password_reset_throttle_key(settings, client_ip=client_ip),
+                                   now=now, window=window)
+    if attempts > settings.PASSWORD_RESET_THROTTLE_MAX_ATTEMPTS_PER_IP:
         return _refused(started, window, now)
     return ThrottleDecision(allowed=True)
 

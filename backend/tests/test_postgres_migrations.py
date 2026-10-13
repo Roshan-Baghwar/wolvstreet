@@ -57,6 +57,7 @@ from app.models import (
     IdentityRole,
     LegalConsent,
     LegalDocumentType,
+    PasswordResetToken,
     SecurityEmailIntent,
     SessionRevocationReason,
     UserAccount,
@@ -95,9 +96,12 @@ LOGIN_THROTTLE = "d27a193d68ca"
 SECURITY_EMAIL_DUE_INDEX = "5c8e2a7d4f19"
 # Academy event participation-policy coverage (OQ-4 Backend Slice B), below the acknowledgement revision.
 EVENT_POLICY_COVERAGE = "1a3c9ef407e6"
-# Academy registration acknowledgement evidence (OQ-4 Slice C).
+# Academy registration acknowledgement evidence (OQ-4 Slice C), below the password reset revision.
 REGISTRATION_ACKNOWLEDGEMENT = "91f916993193"
 ACKNOWLEDGEMENT_TABLE = "academy_registration_acknowledgement"
+# Password reset tokens and the PASSWORD_RESET purpose (G-2A, Issue #136).
+PASSWORD_RESET = "c4e7a19b2d63"
+RESET_TABLE = "password_reset_token"
 
 
 @contextmanager
@@ -307,7 +311,7 @@ def test_academy_schema_is_the_v2_domain_foundation(migrated_url):
     and their constraints; the identity layer is the only other schema."""
     schema = catalog(migrated_url)
     assert {table for (table,) in schema["tables"]} == \
-        ACADEMY_TABLES | {ACKNOWLEDGEMENT_TABLE} | IDENTITY_TABLES | {"alembic_version"}
+        ACADEMY_TABLES | {ACKNOWLEDGEMENT_TABLE, RESET_TABLE} | IDENTITY_TABLES | {"alembic_version"}
     enums = dict(schema["enums"])
     assert {name for name in enums if not name.startswith("academy")} == {"accountstatus", "identityrole", "legaldocumenttype"}
     assert enums["academyeventtype"] == "OPEN_SESSION,WORKSHOP,WEEKEND_BOOTCAMP,INTENSIVE_BOOTCAMP,OTHER_PROGRAMME"
@@ -488,7 +492,7 @@ def test_postgres_enforces_the_security_email_intent_invariants(migrated_url):
             session.commit()
         # At most one unsent intent per identity and purpose.
         violates("uq_security_email_intent_unsent", state="PENDING", finished_at=None, next_attempt_at=now)
-        violates("ck_security_email_intent_purpose", purpose="PASSWORD_RESET")
+        violates("ck_security_email_intent_purpose", purpose="EMAIL_CHANGE")
         violates("ck_security_email_intent_state", state="RETRYING")
         violates("ck_security_email_intent_failure_class", state="FAILED", failure_class="TRANSIENT")
         violates("ck_security_email_intent_send_deadline", send_deadline=now)
@@ -1336,8 +1340,10 @@ def test_postgres_enforces_the_acknowledgement_invariants(migrated_url):
 
 
 def test_downgrade_of_the_acknowledgement_removes_only_its_table_and_keeps_the_policy_enum():
+    """Scoped to its own revision: built at REGISTRATION_ACKNOWLEDGEMENT, not
+    head, so later revisions' objects are not part of the comparison."""
     with temporary_database() as url:
-        upgrade_head(url)
+        assert alembic(url, "upgrade", REGISTRATION_ACKNOWLEDGEMENT).returncode == 0
         built = catalog(url)
         result = alembic(url, "downgrade", EVENT_POLICY_COVERAGE)
         assert result.returncode == 0, result.stderr[-4000:]
@@ -1348,7 +1354,7 @@ def test_downgrade_of_the_acknowledgement_removes_only_its_table_and_keeps_the_p
             key: [row for row in value if ACKNOWLEDGEMENT_TABLE not in repr(row)]
             for key, value in built.items() if key != "version"}
         assert schema["version"] == EVENT_POLICY_COVERAGE
-        upgrade_head(url)
+        assert alembic(url, "upgrade", REGISTRATION_ACKNOWLEDGEMENT).returncode == 0
         assert catalog(url) == built
 
 
@@ -1374,3 +1380,120 @@ def test_acknowledgement_upgrade_keeps_existing_registrations_intact():
         upgrade_head(url)
         assert run(url, "SELECT * FROM academy_registration") == before
         assert run(url, f"SELECT count(*) FROM {ACKNOWLEDGEMENT_TABLE}") == [(0,)]
+
+
+# --- Password reset tokens (G-2A, Issue #136, revision c4e7a19b2d63) --------------------------
+
+def test_password_reset_schema_is_intact(migrated_url):
+    schema = catalog(migrated_url)
+    columns = {column: (udt, nullable, default, length)
+               for table, column, udt, nullable, default, length, *_ in schema["columns"] if table == RESET_TABLE}
+    assert columns == {
+        "id": ("uuid", "NO", "", 0),
+        "user_id": ("uuid", "NO", "", 0),
+        "intent_id": ("uuid", "NO", "", 0),
+        "token_hash": ("varchar", "NO", "", 64),
+        "created_at": ("timestamp", "NO", "", 0),
+        "expires_at": ("timestamp", "NO", "", 0),
+        "consumed_at": ("timestamp", "YES", "", 0),
+    }  # a digest only: no token, URL, recipient or credential
+    definitions = {name: definition for table, name, _, definition in schema["constraints"] if table == RESET_TABLE}
+    assert set(definitions) == {"password_reset_token_pkey", "uq_password_reset_token_token_hash",
+                                "fk_password_reset_token_user_id_useraccount",
+                                "fk_password_reset_token_intent_id_security_email_intent",
+                                "ck_password_reset_token_token_hash_sha256_hex", "ck_password_reset_token_expiry"}
+    assert "ON DELETE CASCADE" in definitions["fk_password_reset_token_user_id_useraccount"]
+    assert "ON DELETE CASCADE" in definitions["fk_password_reset_token_intent_id_security_email_intent"]
+    indexes = {name for table, name, _ in schema["indexes"] if table == RESET_TABLE}
+    assert indexes == {"password_reset_token_pkey", "uq_password_reset_token_token_hash",
+                       "ix_password_reset_token_user_id", "ix_password_reset_token_intent_id"}
+    purpose = {name: definition for _, name, _, definition in schema["constraints"]}["ck_security_email_intent_purpose"]
+    assert "'EMAIL_VERIFICATION'" in purpose and "'PASSWORD_RESET'" in purpose
+    assert not [row for row in schema["triggers"] if row[0] == RESET_TABLE]
+
+
+def _reset_intent(session, user_id, now):
+    intent = SecurityEmailIntent(user_id=user_id, purpose="PASSWORD_RESET", state="SENT", created_at=now,
+                                 send_deadline=now + timedelta(minutes=15), attempt_count=1, finished_at=now)
+    session.add(intent)
+    session.commit()
+    return intent.id
+
+
+def test_postgres_enforces_the_password_reset_invariants(migrated_url):
+    engine = create_engine(migrated_url)
+    now = utc_now_naive()
+    try:
+        with Session(engine) as session:
+            user = create_user(session, email="pg-reset@example.com", password="a-long-enough-passphrase",
+                               full_name="Reset Person")
+            session.commit()
+            user_id = user.id
+            intent_id = _reset_intent(session, user_id, now)  # the purpose CHECK allows PASSWORD_RESET
+
+        def token(**fields):
+            row = {"user_id": user_id, "intent_id": intent_id, "token_hash": uuid4().hex * 2, "created_at": now,
+                   "expires_at": now + timedelta(hours=1)}
+            row.update(fields)
+            return PasswordResetToken(**row)
+
+        def violates(constraint, **fields):
+            with Session(engine) as session:
+                session.add(token(**fields))
+                with pytest.raises(IntegrityError, match=constraint):
+                    session.commit()
+
+        with Session(engine) as session:
+            session.add(token(token_hash="0" * 64))
+            session.commit()
+        violates("uq_password_reset_token_token_hash", token_hash="0" * 64)
+        violates("ck_password_reset_token_token_hash_sha256_hex", token_hash="A" * 64)
+        violates("ck_password_reset_token_token_hash_sha256_hex", token_hash="x" * 43)  # a raw token
+        violates("ck_password_reset_token_token_hash_sha256_hex", token_hash="0" * 63)
+        violates("ck_password_reset_token_expiry", expires_at=now)
+        violates("fk_password_reset_token_user_id_useraccount", user_id=uuid.uuid4())
+        violates("fk_password_reset_token_intent_id_security_email_intent", intent_id=uuid.uuid4())
+        # Tokens go with their intent, and intents and tokens with their identity.
+        run(migrated_url, "DELETE FROM security_email_intent WHERE id = :id", {"id": intent_id})
+        assert run(migrated_url, f"SELECT count(*) FROM {RESET_TABLE} WHERE user_id = :id", {"id": user_id}) == [(0,)]
+        with Session(engine) as session:
+            intent_id = _reset_intent(session, user_id, now)
+            session.add(token())
+            session.commit()
+        _remove_identity(migrated_url, user_id)
+        for table in (RESET_TABLE, "security_email_intent"):
+            assert run(migrated_url, f"SELECT count(*) FROM {table} WHERE user_id = :id", {"id": user_id}) == [(0,)]
+    finally:
+        engine.dispose()
+
+
+def test_downgrade_of_password_reset_removes_its_rows_table_and_purpose_first():
+    with temporary_database() as url:
+        assert alembic(url, "upgrade", REGISTRATION_ACKNOWLEDGEMENT).returncode == 0
+        before = catalog(url)
+        upgrade_head(url)
+        built = catalog(url)
+        assert built["version"] == PASSWORD_RESET
+        at, user_id, intent_id = datetime(2026, 10, 13, 9, 0), uuid4(), uuid4()
+        run(url, "INSERT INTO useraccount (id, email, hashed_password, full_name, status, email_verified_at, "
+                 "created_at, updated_at) VALUES (:id, 'reset@example.com', 'x', 'Reset', 'ACTIVE', :at, :at, :at)",
+            {"id": user_id, "at": at})
+        for purpose, intent in (("PASSWORD_RESET", intent_id), ("EMAIL_VERIFICATION", uuid4())):
+            run(url, "INSERT INTO security_email_intent (id, user_id, purpose, state, created_at, send_deadline, "
+                     "attempt_count, finished_at) VALUES (:id, :user, :purpose, 'SENT', :at, :deadline, 1, :at)",
+                {"id": intent, "user": user_id, "purpose": purpose, "at": at, "deadline": at + timedelta(minutes=15)})
+        run(url, f"INSERT INTO {RESET_TABLE} (id, user_id, intent_id, token_hash, created_at, expires_at) "
+                 "VALUES (:id, :user, :intent, :hash, :at, :expires)",
+            {"id": uuid4(), "user": user_id, "intent": intent_id, "hash": "a" * 64, "at": at,
+             "expires": at + timedelta(hours=1)})
+        result = alembic(url, "downgrade", REGISTRATION_ACKNOWLEDGEMENT)
+        assert result.returncode == 0, result.stderr[-4000:]
+        assert catalog(url) == before
+        assert run(url, "SELECT purpose FROM security_email_intent") == [("EMAIL_VERIFICATION",)]
+        assert run(url, "SELECT count(*) FROM useraccount") == [(1,)]
+        with pytest.raises(IntegrityError, match="ck_security_email_intent_purpose"):
+            run(url, "INSERT INTO security_email_intent (id, user_id, purpose, state, created_at, send_deadline, "
+                     "attempt_count, finished_at) VALUES (:id, :user, 'PASSWORD_RESET', 'SENT', :at, :deadline, 1, :at)",
+                {"id": uuid4(), "user": user_id, "at": at, "deadline": at + timedelta(minutes=15)})
+        upgrade_head(url)
+        assert catalog(url) == built

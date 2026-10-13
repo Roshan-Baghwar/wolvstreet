@@ -15,10 +15,10 @@ maps current vs target. Product intent lives in
 
 | Label | Scope | Sections below |
 |---|---|---|
-| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle; **slice 2**: the security-email worker (send-time tokens, lease and attempt fence, retries, deadline) and the provider abstraction, without a vendor adapter; **slice 3**: verification-email resend and the D-48 bounded overlap; **slice 4**: D-17 pending cleanup; **browser contract surface** (Issue #94): consent-version discovery, the `/auth/verify` link, stable error codes, validation errors that do not echo input | *Browser error contract*, *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification*, *Security-email delivery*, *Resend and token overlap*, *Pending cleanup* |
+| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle; **slice 2**: the security-email worker (send-time tokens, lease and attempt fence, retries, deadline) and the provider abstraction, without a vendor adapter; **slice 3**: verification-email resend and the D-48 bounded overlap; **slice 4**: D-17 pending cleanup; **browser contract surface** (Issue #94): consent-version discovery, the `/auth/verify` link, stable error codes, validation errors that do not echo input; **password reset backend (G-2A)**: request and completion endpoints, reset tokens, the worker's reset purpose, invalidation hooks | *Browser error contract*, *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification*, *Security-email delivery*, *Resend and token overlap*, *Pending cleanup*, *Password reset* |
 | **IMPLEMENTED (frontend)** | The browser lifecycle on the application host (Issue #98): sign-in, `/auth/me` session restoration, sign-out, the D-18 return-intent module, intent-gated registration with consent discovery, check-email and resend, verification at `/auth/verify`; the D-18 Academy event-registration destination with end-to-end resumption (Issue #106 Slice D-b) | *Frontend lifecycle* |
 | **ARCHITECTURE / TARGET** | What remains of the target: the production transactional email vendor adapter (D-22; vendor selection deferred); publication of the Academy participation policy, without which registration stays closed in production (wording review pending) | *Remaining target lifecycle* |
-| **DEFERRED / OPEN** | Password recovery (separate, later), MFA, passkeys, social login, email change and others | *Deferred and separate* |
+| **DEFERRED / OPEN** | Password reset pages (G-2B), MFA, passkeys, social login, email change and others | *Deferred and separate* |
 | **LEGACY / RETIRED** | JWT, bearer tokens, `/auth/token`, CORS, bcrypt, `ACTIVE`/`DISABLED`, the `MEMBER` role, ACTIVE-unverified self-registration | Mentioned only where they explain a migration |
 
 ## Rule
@@ -530,6 +530,81 @@ reaches `pending_cleanup_deadline(user)` = `created_at` + 7 days
   restart, resend, T1 and T2 in both orders, a provider call in flight,
   rollback, `SKIP LOCKED`, concurrent passes).
 
+## Password reset (IMPLEMENTED V2 — G-2A, backend only)
+
+D-10 (architecture §6.5), on the security-email outbox and worker (D-52;
+Issue #136). There are no frontend pages yet (G-2B), and no vendor adapter, so
+no reset email reaches a real inbox outside development and test (C-20).
+
+```
+POST /api/v1/auth/password-reset/request   {email}
+     → 202 {}    the same status, body and headers for every address and outcome
+POST /api/v1/auth/password-reset/complete  {token, new_password}
+     → 204       every session revoked (PASSWORD_RESET), this browser's cookie cleared,
+                 no session created
+       400 password_reset_failed   one body for every unusable token or identity
+       422 password_rejected       the token is usable; it is NOT consumed
+```
+
+- **Both endpoints** are unauthenticated, application-host only and behind
+  the Origin / Fetch Metadata guard (D-44). Each counts the attempt per
+  client IP and commits it first, before any identity work (D-41 pattern):
+  `PASSWORD_RESET_REQUEST_THROTTLE_MAX_ATTEMPTS_PER_IP` and
+  `PASSWORD_RESET_THROTTLE_MAX_ATTEMPTS_PER_IP` (20 per throttle window
+  each); over the limit is 429 `password_reset_request_throttled` /
+  `password_reset_throttled` with `Retry-After`. Neither counter is keyed by
+  address or identity.
+- **Request** (`apply_password_reset_request`): one short transaction locks
+  the identity `FOR UPDATE`, then its unsent reset intent. Not ACTIVE and
+  verified (unknown, pending, suspended, deactivated) → nothing. An unsent
+  reset intent that can still send → merge, nothing changes. Otherwise the
+  per-identity cooldown and committed-intent budget decide
+  (`PASSWORD_RESET_COOLDOWN_SECONDS` 60, `PASSWORD_RESET_BUDGET` 5 per
+  `PASSWORD_RESET_BUDGET_WINDOW_SECONDS` 3600; separate from the
+  verification-email budget); a refusal changes nothing. Otherwise an
+  exhausted unsent intent is finished as P-12 would, and a new
+  `PASSWORD_RESET` intent is committed with its own send deadline
+  (`PASSWORD_RESET_SEND_DEADLINE_SECONDS`, 15 minutes). No token is
+  generated, nothing is sent and no Argon2id runs here.
+- **Worker** (`app/services/security_email_worker.py`): the same protocol
+  (P-1 to P-15). At send time the identity must still be ACTIVE and
+  verified, or the intent is CANCELLED. Each attempt commits one token
+  digest into `password_reset_token`, bound to the intent (its issuance),
+  living `PASSWORD_RESET_TOKEN_LIFETIME_SECONDS` (60 minutes) from
+  generation. The email links to `APP_ORIGIN/auth/reset#token=…` and says
+  the link expires in 60 minutes, is single-use, signs the person out
+  everywhere and does not sign them in. **Newest issuance wins (I-NEW):**
+  the T1 that commits a reset issuance's first token deletes the identity's
+  unconsumed reset tokens of every other intent, in that same transaction.
+  Queueing an intent invalidates nothing; a T1 that fails invalidates
+  nothing; retries never touch their own issuance's tokens (D-52.3). No
+  D-48 overlap.
+- **Completion**: `prepare_password_reset` rejects a token that is not
+  1–128 base64url characters, then reads the token and its identity, ends
+  the read, and only for a usable token (unconsumed, unexpired, identity
+  ACTIVE and verified) screens and hashes the new password with nothing
+  open. `apply_password_reset` locks the identity `FOR UPDATE`, re-checks it
+  (still ACTIVE and verified, same email and name), locks and re-checks the
+  token, consumes it, deletes the identity's other unconsumed reset tokens,
+  cancels its unsent reset intents, stores the credential and revokes every
+  session. State, roles, verification and participation are untouched; a
+  SUSPENDED or DEACTIVATED identity is never reactivated; no session is
+  created.
+- **Invalidation hooks (D-52.2):** an authenticated password change,
+  `suspend_identity` and `deactivate_identity` delete the identity's
+  unconsumed reset tokens and cancel its unsent reset intents in their own
+  transaction, under the identity lock. A link a worker delivered after
+  losing that race is unusable, and a restore never revives one.
+- **Separate tokens (Q1):** `password_reset_token` is its own table, so a
+  verification token can never be used as a reset token or the reverse.
+- **Logs** never carry the token, the link, the email body, the address or
+  any password.
+- **Tests.** `tests/test_password_reset.py` (SQLite) and
+  `tests/test_postgres_password_reset.py` (races of completion against
+  completion, password change and suspension; request against the worker's
+  T1; concurrent requests), plus the schema, invariants and downgrade in
+  `tests/test_postgres_migrations.py`.
+
 ## Maintenance entrypoint
 
 `python -m app.scripts.maintenance` (`app/scripts/maintenance.py`, Issue #90
@@ -630,15 +705,17 @@ implementation detail unless a decision constrains them (see
 
 ## Deferred and separate
 
-- **Password recovery (reset):** not implemented. Its policy is locked (D-10,
-  architecture §6.5), but it is a separate, later task from the pending
-  lifecycle. Authenticated password change is implemented (Phase 03C).
+- **Password reset frontend (G-2B):** the `/auth/forgot` and `/auth/reset`
+  pages are not built; the backend is (see "Password reset" below).
+- **A "your password was changed" notification email:** D-22 mentions
+  security notifications, but none is designed.
 - **MFA, passkeys, OAuth/social login, magic-link and email-OTP login**:
   DEFERRED (architecture §12.1).
 - **Email change** does not exist (DEFERRED). If added, it must withdraw
   outstanding tokens and re-verify the new address.
-- **Token purge job** for consumed/expired `email_verification_token` rows:
-  not built (implementation detail of the target lifecycle).
+- **Token purge job** for consumed/expired `email_verification_token` and
+  `password_reset_token` rows: not built (implementation detail of the
+  target lifecycle).
 - **Admin lifecycle routes / admin UI** for suspend, restore and deactivate:
   the services exist; no route or screen.
 
@@ -662,6 +739,12 @@ POST /api/v1/auth/change-password  {current_password, new_password} → 204 + Se
                           401 authentication_required (no valid session / changed meanwhile)
                           403 current_password_incorrect · 422 password_rejected (or the validation list)
                           429 password_change_throttled
+POST /api/v1/auth/password-reset/request   {email} → 202 {} for every address (G-2A)
+                          422 (validation list) · 403 request_origin_rejected
+                          429 password_reset_request_throttled
+POST /api/v1/auth/password-reset/complete  {token, new_password} → 204, cookie cleared, no session (G-2A)
+                          400 password_reset_failed · 422 password_rejected (or the validation list)
+                          403 request_origin_rejected · 429 password_reset_throttled
 ```
 
 - **Request origin (D-44):** `app/core/request_security.py` refuses, before
@@ -714,19 +797,21 @@ byte-identical body for all of them (`tests/test_browser_contract.py`).
 | Status | Code | Answer |
 |---|---|---|
 | 400 | `verification_failed` | Every failed verification: unknown, expired, consumed or superseded token, wrong password, identity not pending |
+| 400 | `password_reset_failed` | Every failed reset completion: malformed, unknown, expired, consumed or superseded token, a token of another purpose, identity no longer active |
 | 401 | `invalid_credentials` | Every failed login: unknown address, wrong password, suspended, deactivated, identity changed during sign-in |
 | 401 | `authentication_required` | No valid session (`current_session`), or the session ended during a password change |
 | 403 | `email_verification_required` | Correct password, pending identity (D-45) |
 | 403 | `current_password_incorrect` | Password change |
 | 403 | `request_origin_rejected` | Origin / Fetch Metadata guard or not the application host (a deployment error, not a user error) |
 | 403 | `forbidden` | Role check (`require_role`, `get_current_admin`, …) |
-| 422 | `invalid_email`, `invalid_full_name`, `consent_version_mismatch`, `password_rejected` | Domain validation of the input only |
-| 429 | `registration_throttled`, `resend_verification_throttled`, `email_verification_throttled`, `login_throttled`, `password_change_throttled` | Always with `Retry-After` in seconds; a client waits, it does not retry automatically |
+| 422 | `invalid_email`, `invalid_full_name`, `consent_version_mismatch`, `password_rejected` | Domain validation of the input only (`password_rejected` also on reset completion, for a usable token) |
+| 429 | `registration_throttled`, `resend_verification_throttled`, `email_verification_throttled`, `login_throttled`, `password_change_throttled`, `password_reset_request_throttled`, `password_reset_throttled` | Always with `Retry-After` in seconds; a client waits, it does not retry automatically |
 | 503 | `registration_unavailable` | `GET /auth/registration-terms` while a version is unpublished |
 | 500 | `internal_error` | Any unhandled failure (`safe_server_errors`); nothing of the failure is returned |
 
-Registration and resend have no failure that depends on the account: they
-answer 202 with the same body whatever the address. Academy routes use the
+Registration, resend and the password-reset request have no failure that
+depends on the account: they answer 202 with the same body whatever the
+address. Academy routes use the
 same envelope with their own codes.
 
 Two answers have another shape:
@@ -809,8 +894,8 @@ password ─► canonical (NFKC) ─► local policy ─► breached-password ch
 All password handling goes through `app/services/credentials/`
 (`assess_new_password`, `set_password`, `hash_new_password`,
 `store_new_password`, `verify_credential`, `stage_credential_upgrade`).
-Registration, login and password change use these, and the future reset flow
-will; none touches hashes directly.
+Registration, login, password change and password reset use these; none
+touches hashes directly.
 
 - **Policy** (`credentials/policy.py`, authoritative, local): 12–128
   characters of the canonical form (code points; never trimmed or truncated —
@@ -874,7 +959,9 @@ rows; see the revision docstring), adds
 the `legaldocumenttype` enum. No trigger or function. Revision
 `643cc0a017ba` adds `auth_session` (additive; no enum, trigger or function).
 Revision `d27a193d68ca` adds `login_throttle` (Phase 03B; additive; no enum,
-trigger or function).
+trigger or function). Revision `c4e7a19b2d63` adds `password_reset_token` and
+lets `ck_security_email_intent_purpose` allow `PASSWORD_RESET` (G-2A; its
+downgrade deletes reset intents first).
 
 The earlier migration `a3f1c9e7b2d4` (which renamed the legacy `adminuser`
 table to `useraccount` and introduced `userrole`) belonged to the retired
