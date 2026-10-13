@@ -51,11 +51,18 @@ test('anonymous: /admin → sign in → /account → Academy admin → the event
   await page.getByLabel('Password', { exact: true }).fill(identity.password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page).toHaveURL('/account') // no return intent: the D-18 registry stays closed
-  // Your WOLVSTREET (Issue #130): the admin link follows the four environments.
+  // Your WOLVSTREET (Issue #130): the admin link follows the four environments
+  // and, since D-2 (Issue #132), the Academy events section's empty state.
   await page.locator('#main').focus()
-  for (const name of ['Explore Academy', 'Explore Lab', 'Explore Floor', 'Explore Mind', 'Academy admin']) {
+  const explore = page.getByRole('region', { name: 'Explore WOLVSTREET' })
+  const events = page.getByRole('region', { name: 'Your Academy events' })
+  for (const link of [
+    ...['Explore Academy', 'Explore Lab', 'Explore Floor', 'Explore Mind'].map(name => explore.getByRole('link', { name })),
+    events.getByRole('link', { name: 'Explore Academy' }),
+    page.getByRole('link', { name: 'Academy admin' }),
+  ]) {
     await page.keyboard.press('Tab')
-    await expect(page.getByRole('link', { name })).toBeFocused()
+    await expect(link).toBeFocused()
   }
   await page.getByRole('link', { name: 'Academy admin' }).click()
   await expect(page).toHaveURL('/admin/academy/events')
