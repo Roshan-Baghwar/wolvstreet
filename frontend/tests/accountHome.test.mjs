@@ -71,7 +71,8 @@ test('Explore: Academy, Lab, Floor and Mind as peers, in order, with no rollout 
 test('exactly one public link per environment, and no Academy-first default', async () => {
   const html = await renderAccount()
   const links = [...html.matchAll(/<a class="ws-text-link" href="([^"]+)"[^>]*><span>([^<]+)/g)].map(match => [match[1], match[2].trim()])
-  assert.deepEqual(links, [['/academy', 'Explore Academy'], ['/lab', 'Explore Lab'], ['/floor', 'Explore Floor'], ['/mind', 'Explore Mind']])
+  assert.deepEqual(links, [['/academy', 'Explore Academy'], ['/lab', 'Explore Lab'], ['/floor', 'Explore Floor'], ['/mind', 'Explore Mind'],
+    ['/account/password', 'Change password']], 'the four environments, then the account action')
   assert.doesNotMatch(text(html), /Browse Academy events|No environment is open|To take part in the Academy/)
 })
 
@@ -83,13 +84,15 @@ test('the environment links leave for the public site when it is on its own host
   assert.throws(() => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(SiteTextLink, { to: '//evil.example', origin: 'https://wolvstreet.com' }, 'x'))), /internal path/)
 })
 
-test('Account: name and email only; the admin link only for the admin role', async () => {
+test('Account: name and email, Change password; the admin link only for the admin role', async () => {
   const plain = await renderAccount([])
   const account = text(plain.slice(plain.indexOf('account-title')))
-  assert.match(account, /Name Ada Example Email ada@example\.test/)
-  assert.doesNotMatch(account, /password|recovery|session|status|active|role/i, 'no unimplemented action or account status')
+  assert.match(account, /Name Ada Example Email ada@example\.test Change password →$/)
+  // Issue #134 (G-1): the one account action. Reset does not exist yet.
+  assert.doesNotMatch(account, /forgot|reset|recovery|session|status|active|role/i, 'no unimplemented action or account status')
+  assert.match(plain, /<\/dl><div class="ws-auth-aside"><a class="ws-text-link" href="\/account\/password"[^>]*><span>Change password/, 'after the account facts')
   for (const roles of [[], ['staff'], ['mentor']]) assert.doesNotMatch(await renderAccount(roles), /Academy admin|href="\/admin"/, JSON.stringify(roles))
   const admin = await renderAccount(['admin'])
-  assert.match(admin, /<\/dl><a class="ws-text-link" href="\/admin"[^>]*><span>Academy admin/, 'after the account facts')
+  assert.match(admin, /<span>Change password[^]*?<\/a><a class="ws-text-link" href="\/admin"[^>]*><span>Academy admin/, 'after Change password')
   assert.doesNotMatch(text(admin), /\broles?\b|\badmin\b(?! →)/i, 'the link text only')
 })

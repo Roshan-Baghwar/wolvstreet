@@ -52,3 +52,13 @@ export function resendVerification({ email }) {
 export function verifyEmail({ token, password }) {
   return apiRequest('/auth/verify-email', { method: 'POST', json: { token, password } })
 }
+
+// Authenticated password change (D-29). 204 with a new session cookie set for
+// this browser; every other session of the identity is revoked. Both
+// passwords go in the body only.
+export function changePassword({ currentPassword, newPassword }) {
+  return apiRequest('/auth/change-password', {
+    method: 'POST',
+    json: { current_password: currentPassword, new_password: newPassword },
+  })
+}

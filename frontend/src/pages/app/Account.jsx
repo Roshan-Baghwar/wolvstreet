@@ -20,7 +20,8 @@ const PARTICIPATING = ENVIRONMENTS.filter(item => !item.internal)
 // same page; the note under the environments is for someone who verified on
 // another device, where no intent is held. Shown only inside RequireSession; the details are the last
 // /auth/me answer. The admin console is linked only for the admin role
-// (Milestone B-1); role names themselves are never shown. "Your Academy
+// (Milestone B-1); role names themselves are never shown. "Change password"
+// leads to /account/password (Issue #134, G-1). "Your Academy
 // events" (Issue #132, D-2) lists the server's upcoming group only; there is
 // no Continue action, and the page never reads the return intent.
 export default function Account() {
@@ -51,7 +52,10 @@ export default function Account() {
       <section className="ws-auth-part" aria-labelledby="account-title">
         <h2 id="account-title">Account</h2>
         <Facts items={[['Name', user.full_name], ['Email', user.email]]} />
-        {isAdmin(user) && <TextLink to="/admin">Academy admin</TextLink>}
+        <div className="ws-auth-aside">
+          <TextLink to="/account/password">Change password</TextLink>
+          {isAdmin(user) && <TextLink to="/admin">Academy admin</TextLink>}
+        </div>
       </section>
     </section>
   )

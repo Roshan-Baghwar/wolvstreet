@@ -9,6 +9,7 @@ import Academy from '../pages/Academy'
 import AcademyEvent from '../pages/AcademyEvent'
 import Access from '../pages/Access'
 import Account from '../pages/app/Account'
+import ChangePassword from '../pages/app/ChangePassword'
 import CheckEmail from '../pages/app/CheckEmail'
 import EventRegistration from '../pages/app/EventRegistration'
 import Register from '../pages/app/Register'
@@ -46,6 +47,7 @@ export default function App() {
         <Route path="/auth/check-email" element={<CheckEmail />} />
         <Route path="/auth/verify" element={<Verify />} />
         <Route path="/account" element={<RequireSession><Account /></RequireSession>} />
+        <Route path="/account/password" element={<RequireSession><ChangePassword /></RequireSession>} />
         <Route path="/my-academy/register/:slug" element={<EventRegistration />} />
         <Route path="/admin/*" element={<Suspense fallback={<AdminPending />}><AdminRoutes /></Suspense>} />
       </Route>
