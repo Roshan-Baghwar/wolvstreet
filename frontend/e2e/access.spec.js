@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import admin from './admin.json' with { type: 'json' }
 import identity from './identity.json' with { type: 'json' }
 
 // Issue #106: the Access screen (sign-in and WOLVSTREET ID creation on the
@@ -148,14 +149,22 @@ test('Your Academy events lists the server’s upcoming registrations, in its or
   await registerAt(page, 'e2e-open-session', 'Confirm registration')
   await registerAt(page, 'e2e-waitlist', 'Join waitlist')
 
-  // A valid held intent (D-18) for a confirmable event, as a person who left
-  // the destination early would have: the home neither offers to continue
-  // nor reads, consumes or clears it.
-  const held = await page.evaluate(key => {
-    const value = JSON.stringify({ v: 1, kind: 'academy.event.register', params: { slug: 'e2e-open-session' }, created_at: Date.now() })
+  // A valid held intent (D-18) for an event this person could still confirm,
+  // as someone who left the destination early would have: the home neither
+  // offers to continue nor reads, consumes or clears it. The event is a
+  // separate seeded one (published, covered, online, unlimited; no spec
+  // registers anyone for it), and the live API proves both premises here.
+  const { slug: heldSlug } = admin.roster_empty_event
+  const heldEvent = await (await page.request.get(`/api/v1/academy/events/${heldSlug}`)).json()
+  expect(heldEvent).toMatchObject({ status: 'published', registration_open: true })
+  expect(['unlimited', 'available', 'waitlist']).toContain(heldEvent.capacity_state)
+  const before = await (await page.request.get(REGISTRATIONS)).json()
+  expect(Object.values(before).flat().map(r => r.event_id)).not.toContain(heldEvent.id)
+  const held = await page.evaluate(([key, slug]) => {
+    const value = JSON.stringify({ v: 1, kind: 'academy.event.register', params: { slug }, created_at: Date.now() })
     localStorage.setItem(key, value)
     return value
-  }, KEY)
+  }, [KEY, heldSlug])
   await page.goto('/account')
   const events = page.getByRole('region', { name: 'Your Academy events' })
   const { upcoming } = await (await page.request.get(REGISTRATIONS)).json()
