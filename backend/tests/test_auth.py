@@ -148,8 +148,9 @@ def test_each_login_creates_its_own_session(client):
     assert client.get(ME, headers=first).status_code == client.get(ME, headers=second).status_code == 200
 
 
-def test_only_login_and_password_change_issue_and_only_logout_clears_the_cookie():
-    """No other code path hands a session token to a browser or clears it."""
+def test_only_login_and_password_change_issue_and_only_logout_and_reset_clear_the_cookie():
+    """No other code path hands a session token to a browser or clears it. A
+    completed password reset revokes every session and creates none (D-10)."""
     callers = {"set_session_cookie": set(), "clear_session_cookie": set()}
     for path in (BACKEND / "app").rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -160,7 +161,8 @@ def test_only_login_and_password_change_issue_and_only_logout_clears_the_cookie(
                     callers[name].add((path.relative_to(BACKEND).as_posix(), function.name))
     assert callers == {"set_session_cookie": {("app/api/routes/auth.py", "login"),
                                               ("app/api/routes/auth.py", "change_password")},
-                       "clear_session_cookie": {("app/api/routes/auth.py", "logout")}}
+                       "clear_session_cookie": {("app/api/routes/auth.py", "logout"),
+                                                ("app/api/routes/auth.py", "complete_password_reset")}}
 
 
 # --- Login: refusals ----------------------------------------------------------------

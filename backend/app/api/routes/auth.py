@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
-from app.core.api_errors import AUTHENTICATION_REQUIRED, coded
+from app.core.api_errors import AUTHENTICATION_REQUIRED, coded, coded_validation_error
 from app.core.client_ip import client_ip
 from app.core.config import get_settings
 from app.core.deps import current_session, get_session, session_cookie
@@ -19,6 +19,9 @@ from app.schemas.auth import (
     EmailVerificationResponse,
     LoginRequest,
     PasswordChangeRequest,
+    PasswordResetCompletion,
+    PasswordResetRequest,
+    PasswordResetRequestAcceptedResponse,
     RegistrationAcceptedResponse,
     RegistrationRequest,
     RegistrationTermsResponse,
@@ -33,15 +36,19 @@ from app.services.identity import (
     EmailVerificationRequired,
     LoginRefused,
     PasswordChangeRefused,
+    PasswordResetFailed,
     RegistrationError,
     apply_email_verification,
     apply_password_change,
+    apply_password_reset,
+    apply_password_reset_request,
     apply_registration,
     apply_verification_resend,
     establish_session,
     normalise_email,
     prepare_email_verification,
     prepare_password_change,
+    prepare_password_reset,
     prepare_registration,
     verify_login,
 )
@@ -49,6 +56,8 @@ from app.services.login_throttle import (
     record_email_verification_attempt,
     record_login_attempt,
     record_password_change_attempt,
+    record_password_reset_attempt,
+    record_password_reset_request_attempt,
     record_registration_attempt,
     record_verification_resend_attempt,
 )
@@ -371,6 +380,109 @@ def change_password(payload: PasswordChangeRequest, resolved: ResolvedSession = 
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=AUTHENTICATION_REQUIRED)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     set_session_cookie(response, issued.token, absolute_expires_at=issued.absolute_expires_at)
+    return response
+
+
+_PASSWORD_RESET_FAILED = coded("password_reset_failed", "Invalid or expired password reset link.")
+_PASSWORD_RESET_REQUEST_RESPONSES = {
+    403: {"model": CodedError, "description": "`request_origin_rejected`"},
+    429: {"model": CodedError, "description": "`password_reset_request_throttled` (per client, never per address); "
+                                              "see `Retry-After`"},
+}
+_PASSWORD_RESET_RESPONSES = {
+    400: {"model": CodedError, "description": "`password_reset_failed`: malformed, unknown, expired, consumed or "
+                                              "superseded token, or an identity that is no longer active (one "
+                                              "answer; nothing changed)"},
+    403: {"model": CodedError, "description": "`request_origin_rejected`"},
+    422: {"description": "Request shape (validation list), or `password_rejected`: the token is usable but the new "
+                         "password does not meet the password policy (the token is not consumed)"},
+    429: {"model": CodedError, "description": "`password_reset_throttled`; see `Retry-After`"},
+}
+
+
+@router.post("/password-reset/request", response_model=PasswordResetRequestAcceptedResponse,
+             status_code=status.HTTP_202_ACCEPTED, responses=_PASSWORD_RESET_REQUEST_RESPONSES)
+def request_password_reset(payload: PasswordResetRequest, request: Request,
+                           session: Session = Depends(get_session)) -> PasswordResetRequestAcceptedResponse:
+    """Ask for a password-reset email (D-10). Unauthenticated; creates no
+    session and changes no identity.
+
+    The response is the same whether the address is unknown, belongs to an
+    identity in any state, or the request merged into an unsent email,
+    queued a new one or was refused by the per-identity cooldown or budget,
+    so it cannot be used to discover accounts. Only an ACTIVE, verified
+    identity is ever emailed.
+
+    1. The request is counted per client IP and committed in its own
+       transaction before anything else (D-41 pattern); over the limit is 429.
+    2. One short transaction on the identity row decides and commits any new
+       password-reset intent.
+
+    No token is generated and no email is sent here (D-52.1).
+    """
+    _require_application_host(request)
+    decision = record_password_reset_request_attempt(session,
+                                                     client_ip=client_ip(request, settings.trusted_proxy_networks))
+    session.commit()  # independent of everything that follows: a failure below cannot roll it back
+    if not decision.allowed:
+        logger.warning("Password reset request throttled")
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"code": "password_reset_request_throttled", "message": "Too many requests. Try again later."},
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+        )
+    apply_password_reset_request(session, payload.email)
+    session.commit()
+    return PasswordResetRequestAcceptedResponse()
+
+
+# A token over the schema bound is a malformed token: the same 400 as any
+# other, not the validation list (Issue #136). Only when it is the request's
+# sole error; a missing or non-string token, or any other error, stays 422.
+coded_validation_error(f"{settings.API_V1_PREFIX}{router.prefix}/password-reset/complete", ("body", "token"),
+                       "string_too_long", status.HTTP_400_BAD_REQUEST, _PASSWORD_RESET_FAILED)
+
+
+@router.post("/password-reset/complete", status_code=status.HTTP_204_NO_CONTENT, response_class=Response,
+             responses=_PASSWORD_RESET_RESPONSES)
+def complete_password_reset(payload: PasswordResetCompletion, request: Request,
+                            session: Session = Depends(get_session)) -> Response:
+    """Set a new password with a reset token (D-10). On success every session
+    of the identity is revoked, this browser's session cookie is cleared, no
+    session is created and the body is empty: the person signs in with the
+    new password.
+
+    1. The attempt is counted per client IP and committed in its own
+       transaction, before the token is read (D-41 pattern); over the limit
+       is 429.
+    2. The token is checked, then the new password screened and hashed with
+       no transaction open.
+    3. One short transaction on the identity row re-checks both, consumes the
+       token, stores the credential and revokes every session.
+    """
+    _require_application_host(request)
+    decision = record_password_reset_attempt(session, client_ip=client_ip(request, settings.trusted_proxy_networks))
+    session.commit()  # independent of everything that follows: a failure below cannot roll it back
+    if not decision.allowed:
+        logger.warning("Password reset throttled")
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"code": "password_reset_throttled", "message": "Too many attempts. Try again later."},
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+        )
+    try:
+        prepared = prepare_password_reset(session, payload.token, payload.new_password)
+        apply_password_reset(session, prepared)
+        session.commit()
+    except PasswordResetFailed:
+        session.rollback()
+        logger.warning("Password reset rejected")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_PASSWORD_RESET_FAILED)
+    except PasswordRejected as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            detail=coded("password_rejected", str(exc)))
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_session_cookie(response)
     return response
 
 

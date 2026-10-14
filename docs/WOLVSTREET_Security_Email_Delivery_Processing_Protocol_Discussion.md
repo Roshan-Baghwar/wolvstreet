@@ -82,9 +82,13 @@ In scope: the processing protocol of a `security_email_intent` with purpose
 `EMAIL_VERIFICATION`, from `PENDING` to a terminal state — claim, validity
 re-check, token issuance, provider submission, outcome recording, retry,
 crash recovery, and races with registration, restart, verification and
-deletion. Password reset (D-10) shares D-52.1/.2/.4/.6 but is not built and
-does not share D-48 overlap; it is referenced only where the protocol must
-not preclude it.
+deletion. Password reset (D-10) shares D-52.1/.2/.4/.6 but does not share
+D-48 overlap; it is referenced only where the protocol must not preclude it.
+*(Implementation note, G-2A / Issue #136: the worker now also processes
+`PASSWORD_RESET` intents with this same protocol, P-1 to P-15 unchanged;
+only the send-time validity rule, token table and lifetime, message and the
+rule for earlier issuances differ — see
+`app/services/security_email_worker.py`.)*
 
 Out of scope (§17): implementation, provider selection, resend endpoint,
 D-48 overlap implementation, pending cleanup, templates, numeric settings.

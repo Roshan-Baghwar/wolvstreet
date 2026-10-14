@@ -53,11 +53,10 @@ class SecurityEmailPurpose(str, Enum):
     """What a durable security-email intent is for (architecture D-52).
 
     Stored as a constrained VARCHAR (``ck_security_email_intent_purpose``).
-    Only email verification exists so far; password reset (D-10) adds its
-    purpose when it is built.
     """
 
-    EMAIL_VERIFICATION = "EMAIL_VERIFICATION"
+    EMAIL_VERIFICATION = "EMAIL_VERIFICATION"  # D-48 to D-53: activates a pending identity
+    PASSWORD_RESET = "PASSWORD_RESET"          # D-10: replaces an ACTIVE identity's credential
 
 
 class SecurityEmailIntentState(str, Enum):

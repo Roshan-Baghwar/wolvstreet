@@ -79,6 +79,13 @@ class Settings(BaseSettings):
     # request-level limit), before any identity work. Independent of the
     # per-identity cooldown and budget below.
     RESEND_VERIFICATION_THROTTLE_MAX_ATTEMPTS_PER_IP: int = Field(default=20, gt=0)
+    # Password reset (D-10): requests and completions are each counted per
+    # client IP with the same secret, window and independent transaction as
+    # login (D-41), before any identity work. Never keyed by address, so a
+    # refusal reveals nothing about any account. Completion screens and hashes
+    # a password, so its limit also bounds that cost.
+    PASSWORD_RESET_REQUEST_THROTTLE_MAX_ATTEMPTS_PER_IP: int = Field(default=20, gt=0)
+    PASSWORD_RESET_THROTTLE_MAX_ATTEMPTS_PER_IP: int = Field(default=20, gt=0)
 
     # Per-identity verification-email abuse control (D-50, D-52.5), applied to
     # every new verification-email intent, registration restarts included
@@ -100,6 +107,18 @@ class Settings(BaseSettings):
     # earlier unconsumed tokens stay valid for at most this long after that.
     # Never longer than the token lifetime.
     EMAIL_VERIFICATION_TOKEN_OVERLAP_SECONDS: int = Field(default=10 * 60, gt=0, le=24 * 3600)
+
+    # Password reset (D-10, D-52; Issue #136). Per identity: a cooldown after
+    # the latest reset intent and a rolling budget of committed reset intents,
+    # whatever became of them; refusals are silent. A reset email is owed only
+    # while the person is waiting, so its send deadline is shorter than the
+    # shared one (Q4). The token lives about an hour from its generation at
+    # send time (D-10). Operational settings, not invariants.
+    PASSWORD_RESET_COOLDOWN_SECONDS: int = Field(default=60, ge=0)
+    PASSWORD_RESET_BUDGET: int = Field(default=5, gt=0)
+    PASSWORD_RESET_BUDGET_WINDOW_SECONDS: int = Field(default=60 * 60, gt=0)
+    PASSWORD_RESET_SEND_DEADLINE_SECONDS: int = Field(default=15 * 60, gt=0, le=24 * 3600)
+    PASSWORD_RESET_TOKEN_LIFETIME_SECONDS: int = Field(default=60 * 60, gt=0, le=24 * 3600)
     # Security-email worker (D-51; delivery protocol P-5, P-7, P-11). The
     # lease is how long a claimed attempt keeps other workers off its intent;
     # a provider adapter must give up well within it. Retries back off

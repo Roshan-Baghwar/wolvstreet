@@ -11,10 +11,12 @@ One attempt, for one due intent:
                           D-20). Then either finish the intent (CANCELLED /
                           FAILED) or claim one attempt: attempt_count + 1
                           (the fence), next_attempt_at = now + lease, a new
-                          token whose digest only is inserted, bound to the
-                          intent (the issuance, P-1); on the intent's first
-                          attempt, the D-48 overlap cap on earlier
-                          issuances' tokens (I-OVL, below). COMMIT.
+                          token whose digest only is inserted into the
+                          purpose's token table, bound to the intent (the
+                          issuance, P-1); on the intent's first attempt, the
+                          purpose's rule for earlier issuances' tokens
+                          (verification: the D-48 overlap cap, I-OVL;
+                          password reset: invalidation, I-NEW; below). COMMIT.
     --  provider          only after T1's commit is confirmed (P-4): build
                           the message in memory and submit it, with no
                           transaction open and no lock held (P-7, P-14)
@@ -38,9 +40,19 @@ cancellation committed while a provider call is in flight is never undone
 again once ``next_attempt_at`` passes, and the next attempt generates a fresh
 token for the same issuance (D-52.3). Delivery is at-least-once (D-51).
 
-Token validity never depends on the intent (P-13): verification
-(app/services/identity.py) checks the token and the current candidate
-credential, whatever became of the intent.
+Token validity never depends on the intent (P-13): verification and reset
+(app/services/identity.py) check the token and the identity's current state,
+whatever became of the intent.
+
+Purposes. Each purpose has its own send-time validity rule, token table,
+token lifetime, rule for earlier issuances and message:
+
+    EMAIL_VERIFICATION  PENDING_VERIFICATION, unverified, consent recorded;
+                        email_verification_token; D-48 overlap cap (I-OVL)
+    PASSWORD_RESET      ACTIVE and verified (D-10); password_reset_token;
+                        newest issuance wins (I-NEW)
+
+The worker raises on any other purpose.
 
 D-48 bounded overlap (I-OVL). One EMAIL_VERIFICATION intent is one
 verification issuance; every token generated while processing it -- retries
@@ -58,6 +70,16 @@ when no PENDING intent of the purpose remains
 PENDING again. A registration restart is invalidation, not overlap: it
 deletes every unconsumed token (D-53).
 
+Newest reset issuance wins (I-NEW; Issue #136, Q2). D-48 overlap does not
+apply to reset (D-52.3). In the T1 that commits a PASSWORD_RESET issuance's
+first token, every unconsumed reset token of the identity that belongs to
+another intent is deleted, in that same transaction. Committing a reset
+intent invalidates nothing, so an older link keeps working until a newer
+token actually exists; a T1 that fails or rolls back invalidates nothing;
+retries of the same intent never touch its own tokens (D-52.3). The same
+soundness argument as I-OVL applies: an older issuance can never mint a
+token after a newer one materialised.
+
 Logs carry intent ids, attempt numbers, outcomes and coarse reason codes,
 never a token, URL, body, recipient address or raw provider response
 (D-22, D-52.6).
@@ -73,7 +95,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Optional
 
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, select
 
@@ -82,6 +104,7 @@ from app.core.time import utc_now_naive
 from app.models import (
     AccountStatus,
     EmailVerificationToken,
+    PasswordResetToken,
     SecurityEmailFailureClass,
     SecurityEmailIntent,
     SecurityEmailIntentState,
@@ -93,13 +116,17 @@ from app.services.security_email import finish_exhausted_intent, finish_intent, 
 from app.services.security_email_delivery import (
     DeliveryOutcome,
     DeliveryResult,
+    SecurityEmailMessage,
     SecurityEmailProvider,
+    build_password_reset_email,
     build_verification_email,
 )
 
 logger = logging.getLogger("app.security_email")
 
 PENDING = SecurityEmailIntentState.PENDING.value
+VERIFICATION = SecurityEmailPurpose.EMAIL_VERIFICATION.value
+RESET = SecurityEmailPurpose.PASSWORD_RESET.value
 
 
 @dataclass(frozen=True)
@@ -111,6 +138,7 @@ class PreparedAttempt:
     intent_id: uuid.UUID
     user_id: uuid.UUID
     fence: int
+    purpose: SecurityEmailPurpose
     recipient: str = field(repr=False)
     token: str = field(repr=False)
 
@@ -177,15 +205,14 @@ def prepare_attempt(session: Session, intent_id: uuid.UUID, user_id: uuid.UUID, 
     if (intent is None or intent.user_id != user_id or intent.state != PENDING
             or intent.next_attempt_at > now):
         return None
-    if intent.purpose != SecurityEmailPurpose.EMAIL_VERIFICATION.value:
+    if intent.purpose not in (VERIFICATION, RESET):
         raise ValueError(f"No security-email worker handles purpose {intent.purpose!r}.")
     settings = get_settings()
 
-    # D-52.2 / D-20: an identity that can no longer be verified gets no email.
-    # (Every invalidating event already cancels the intent in its own
-    # transaction; this is the send-time hygiene check, not the boundary.)
-    if (user is None or user.status != AccountStatus.PENDING_VERIFICATION or user.email_verified_at is not None
-            or not has_registration_consent(session, user.id)):
+    # D-52.2: an identity the email can no longer serve gets no email. (Every
+    # invalidating event already cancels the intent in its own transaction;
+    # this is the send-time hygiene check, not the boundary.)
+    if user is None or not _still_valid(session, user, intent.purpose):
         finish_intent(intent, SecurityEmailIntentState.CANCELLED, now)
         session.add(intent)
         logger.info("security_email.finished intent=%s attempts=%d state=CANCELLED reason=invalid",
@@ -203,15 +230,31 @@ def prepare_attempt(session: Session, intent_id: uuid.UUID, user_id: uuid.UUID, 
     intent.attempt_count += 1
     intent.next_attempt_at = now + timedelta(seconds=settings.SECURITY_EMAIL_LEASE_SECONDS)
     session.add(intent)
-    session.add(EmailVerificationToken(
-        user_id=user.id, intent_id=intent.id, token_hash=verification_token_digest(token), created_at=now,
-        expires_at=now + timedelta(seconds=settings.EMAIL_VERIFICATION_TOKEN_LIFETIME_SECONDS)))
-    if intent.purpose == SecurityEmailPurpose.EMAIL_VERIFICATION.value and intent.attempt_count == 1:
-        # This verification issuance materialises now (I-OVL, D-48).
-        cap_earlier_issuances(session, user.id, intent.id, now=now)
+    if intent.purpose == VERIFICATION:
+        session.add(EmailVerificationToken(
+            user_id=user.id, intent_id=intent.id, token_hash=verification_token_digest(token), created_at=now,
+            expires_at=now + timedelta(seconds=settings.EMAIL_VERIFICATION_TOKEN_LIFETIME_SECONDS)))
+        if intent.attempt_count == 1:
+            # This verification issuance materialises now (I-OVL, D-48).
+            cap_earlier_issuances(session, user.id, intent.id, now=now)
+    else:
+        session.add(PasswordResetToken(
+            user_id=user.id, intent_id=intent.id, token_hash=verification_token_digest(token), created_at=now,
+            expires_at=now + timedelta(seconds=settings.PASSWORD_RESET_TOKEN_LIFETIME_SECONDS)))
+        if intent.attempt_count == 1:
+            # This reset issuance materialises now: the newest wins (I-NEW).
+            invalidate_earlier_reset_issuances(session, user.id, intent.id)
     session.flush()
     return PreparedAttempt(intent_id=intent.id, user_id=user.id, fence=intent.attempt_count,
-                           recipient=user.email, token=token)
+                           purpose=SecurityEmailPurpose(intent.purpose), recipient=user.email, token=token)
+
+
+def _still_valid(session: Session, user, purpose: str) -> bool:
+    """The send-time validity rule of ``purpose`` (D-52.2)."""
+    if purpose == VERIFICATION:  # D-20: only a completed registration is verified
+        return (user.status == AccountStatus.PENDING_VERIFICATION and user.email_verified_at is None
+                and has_registration_consent(session, user.id))
+    return user.status == AccountStatus.ACTIVE and user.email_verified_at is not None  # D-10
 
 
 def cap_earlier_issuances(session: Session, user_id: uuid.UUID, intent_id: uuid.UUID, *, now: datetime) -> int:
@@ -235,6 +278,32 @@ def cap_earlier_issuances(session: Session, user_id: uuid.UUID, intent_id: uuid.
         .execution_options(synchronize_session=False)
     )
     return result.rowcount
+
+
+def invalidate_earlier_reset_issuances(session: Session, user_id: uuid.UUID, intent_id: uuid.UUID) -> int:
+    """I-NEW: stage the deletion of every unconsumed reset token of the
+    identity that belongs to an intent other than ``intent_id`` -- the reset
+    issuance materialising now. Runs in T1, under the identity lock, so it
+    commits atomically with the issuance's first token, or not at all.
+    Returns how many."""
+    result = session.execute(
+        delete(PasswordResetToken)
+        .where(PasswordResetToken.user_id == user_id, PasswordResetToken.intent_id != intent_id,
+               PasswordResetToken.consumed_at.is_(None))
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount
+
+
+_MESSAGE_BUILDERS = {
+    SecurityEmailPurpose.EMAIL_VERIFICATION: build_verification_email,
+    SecurityEmailPurpose.PASSWORD_RESET: build_password_reset_email,
+}
+
+
+def build_message(attempt: PreparedAttempt) -> SecurityEmailMessage:
+    """The purpose's message for a claimed attempt, built in memory."""
+    return _MESSAGE_BUILDERS[attempt.purpose](attempt.recipient, attempt.token)
 
 
 # --- T2: record the provider's answer --------------------------------------------
@@ -300,7 +369,7 @@ def process_intent(engine: Engine, provider: SecurityEmailProvider, intent_id: u
 
     # The token's digest is durably committed: only now may the plaintext
     # become an email (P-4).
-    message = build_verification_email(attempt.recipient, attempt.token)
+    message = build_message(attempt)
     timeout = get_settings().SECURITY_EMAIL_PROVIDER_TIMEOUT_SECONDS
     started = time.monotonic()
     try:
