@@ -60,8 +60,12 @@
 > (Issue #106 Milestones B-1 to B-3).
 > - **Built:** events (list, create, edit), sessions, the publish, cancel and
 >   complete lifecycle, and a read-only registration roster.
-> - **API only:** registration actions, attendance, resources, hosts and
->   reports.
+> - **API only:** registration actions, attendance, resources and reports.
+>   Hosts and tags have no backend model yet.
+> - **Initial scope (Issue #144, 2026-10-14):** attendance, registration
+>   cancel and promote, and resources get admin screens in Gate F
+>   (milestone A-2); hosts, the participant directory and reports are
+>   deferred. See *Initial-scope exit gates* after §24.
 >
 > Where the statements below describe screens beyond this, they describe the
 > target. See §6.3 and §18.
@@ -293,7 +297,10 @@ The routes below are the intended information architecture. Built so far
 - session create and edit.
 
 Hosts, resources, attendance and the summary are not built (see the status
-note at the top of this document).
+note at the top of this document). In the initial scope agreed in Issue #144,
+attendance, resources and registration actions are in Gate F (milestone A-2);
+hosts, the participant directory and reports are deferred (*Initial-scope
+exit gates*, after §24).
 
 ```
 /admin/academy/events            Event list (all states), create
@@ -460,6 +467,14 @@ venue. **[assumption]** — revisit only if session-level registration is introd
 A session is not auto-completed by time; staff complete it (or a later
 reconciliation job may, see OQ-10). Attendance recording before `starts_at` is
 refused. **[assumption]**
+
+> **Decided, not implemented (Issue #144, 2026-10-14).** Completing a session
+> before its scheduled `starts_at` will be refused by the backend; once the
+> session has started, staff complete it manually. Today
+> `POST /academy/admin/sessions/{id}/complete` has no time check
+> (`backend/app/services/academy_events.py`); the guard is planned for
+> milestone A-2. This keeps completion manual and does **not** answer OQ-10
+> (auto-completion), which stays open.
 
 ### 8.4 Rescheduling
 
@@ -1125,6 +1140,11 @@ carried forward: for free, optional events "excused" has no consequence, and
 - Only `CONFIRMED` registrations can have attendance recorded. **[assumption]**
   A walk-in at a physical event is first registered by staff (source `ADMIN`),
   then marked attended.
+  > **Unresolved contradiction (Issue #144).** Staff registration conflicts
+  > with §9.9.6: there is no admin bypass of the participant's acknowledgement,
+  > and admin-add returns `409 academy_participant_acknowledgement_required`.
+  > Walk-in registration is outside the initial scope, and no bypass is
+  > proposed; the rule above is unchanged until it is resolved separately.
 - Attendance cannot be recorded for a `CANCELLED` session or before a session's `starts_at`.
 - A registration cancelled after attendance was recorded keeps that attendance history.
 - Online and physical attendance use the same record; `method` distinguishes
@@ -1450,7 +1470,9 @@ built (Issue #106 Milestones B-1 to B-3, frontend only).
   access-controlled, auditable operator procedure, preferably a small tested
   script (§9.9.6).
 
-Whether any of them needs a UI before public launch is not yet decided.
+Issue #144 (2026-10-14) chose admin screens, not an operator script, for
+attendance, registration cancel and promote, and resources (Gate F,
+milestone A-2). Reports and the participant directory are deferred.
 
 ### 18.1 Events
 
@@ -1841,6 +1863,30 @@ Academy V1 includes exactly:
 9. Admin APIs and screens inside the existing console for all of the above plus basic reporting (§18.7).
 10. Academy audit trail of state transitions.
 11. Tests pinning the business rules (§15) and authorisation boundaries (§19), including Academy ↛ Lab.
+
+### Initial-scope exit gates (Issue #144)
+
+Issue #144 (2026-10-14) is the canonical record of these gates, their scope
+and their acceptance criteria. This is a summary only.
+
+- **Gate F, feature-complete for the initial scope**, verified end to end
+  through the UI against the real API, with automated tests and green CI:
+  - participant: a1 cancel own registration; a2 event view with schedule and
+    join details; a3 registrant resources; a4 registrations and attendance
+    history (milestone A-1);
+  - admin: a5 attendance recording with correction audit; a6 registration
+    cancel and waitlist promotion; a7 resource management (milestone A-2);
+  - the `complete_session` guard (§8.3), milestone A-2.
+- **Gate L, operational launch readiness**, separate from Gate F: production
+  email delivery, published Terms and Privacy, approved and published OQ-4
+  wording, deployment, secrets, worker operation, backup and restore, and the
+  `dev` → `main` release review. Passing Gate F is not launch readiness.
+- **Deferred from both gates:** hosts and tags, the participant directory,
+  Academy-level participant suspension, cross-event reporting and summary
+  screens, extra event-list and past-event pages, OQ-6 completion display, CSV
+  export and roster pagination, the Academy profile, STAFF operations
+  (OQ-16), notifications (OQ-5), auto-completion (OQ-10) and walk-in
+  registration (§10.4).
 
 ---
 
