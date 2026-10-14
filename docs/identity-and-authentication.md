@@ -16,9 +16,9 @@ maps current vs target. Product intent lives in
 | Label | Scope | Sections below |
 |---|---|---|
 | **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle; **slice 2**: the security-email worker (send-time tokens, lease and attempt fence, retries, deadline) and the provider abstraction, without a vendor adapter; **slice 3**: verification-email resend and the D-48 bounded overlap; **slice 4**: D-17 pending cleanup; **browser contract surface** (Issue #94): consent-version discovery, the `/auth/verify` link, stable error codes, validation errors that do not echo input; **password reset backend (G-2A)**: request and completion endpoints, reset tokens, the worker's reset purpose, invalidation hooks; **ADMIN identity lifecycle backend (G-3A)**: exact-address lookup, read, suspend and restore | *Browser error contract*, *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification*, *Security-email delivery*, *Resend and token overlap*, *Pending cleanup*, *Password reset*, *ADMIN identity lifecycle* |
-| **IMPLEMENTED (frontend)** | The browser lifecycle on the application host (Issue #98): sign-in, `/auth/me` session restoration, sign-out, the D-18 return-intent module, intent-gated registration with consent discovery, check-email and resend, verification at `/auth/verify`; the D-18 Academy event-registration destination with end-to-end resumption (Issue #106 Slice D-b); the ADMIN identity lifecycle console screen (G-3B, Issue #142) | *Frontend lifecycle*, *ADMIN identity lifecycle* |
+| **IMPLEMENTED (frontend)** | The browser lifecycle on the application host (Issue #98): sign-in, `/auth/me` session restoration, sign-out, the D-18 return-intent module, intent-gated registration with consent discovery, check-email and resend, verification at `/auth/verify`; the D-18 Academy event-registration destination with end-to-end resumption (Issue #106 Slice D-b); the password reset pages `/auth/forgot` and `/auth/reset` (G-2B, Issue #138); the ADMIN identity lifecycle console screen (G-3B, Issue #142) | *Frontend lifecycle*, *Password reset*, *ADMIN identity lifecycle* |
 | **ARCHITECTURE / TARGET** | What remains of the target: the production transactional email vendor adapter (D-22; vendor selection deferred); publication of the Academy participation policy, without which registration stays closed in production (wording review pending) | *Remaining target lifecycle* |
-| **DEFERRED / OPEN** | Password reset pages (G-2B), MFA, passkeys, social login, email change and others | *Deferred and separate* |
+| **DEFERRED / OPEN** | MFA, passkeys, social login, email change and others | *Deferred and separate* |
 | **LEGACY / RETIRED** | JWT, bearer tokens, `/auth/token`, CORS, bcrypt, `ACTIVE`/`DISABLED`, the `MEMBER` role, ACTIVE-unverified self-registration | Mentioned only where they explain a migration |
 
 ## Rule
@@ -531,10 +531,11 @@ reaches `pending_cleanup_deadline(user)` = `created_at` + 7 days
   restart, resend, T1 and T2 in both orders, a provider call in flight,
   rollback, `SKIP LOCKED`, concurrent passes).
 
-## Password reset (IMPLEMENTED V2 — G-2A, backend only)
+## Password reset (IMPLEMENTED V2 — G-2A backend, G-2B pages)
 
 D-10 (architecture §6.5), on the security-email outbox and worker (D-52;
-Issue #136). There are no frontend pages yet (G-2B), and no vendor adapter, so
+Issue #136). The `/auth/forgot` and `/auth/reset` pages are implemented (G-2B,
+Issue #138). There is no vendor adapter, so
 no reset email reaches a real inbox outside development and test (C-20).
 
 ```
@@ -781,8 +782,6 @@ implementation detail unless a decision constrains them (see
 
 ## Deferred and separate
 
-- **Password reset frontend (G-2B):** the `/auth/forgot` and `/auth/reset`
-  pages are not built; the backend is (see "Password reset" below).
 - **A "your password was changed" notification email:** D-22 mentions
   security notifications, but none is designed.
 - **MFA, passkeys, OAuth/social login, magic-link and email-OTP login**:
