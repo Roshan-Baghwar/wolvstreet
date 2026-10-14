@@ -638,8 +638,10 @@ MENTOR and both included).
   rows are locked in ascending id order — the actor `FOR SHARE`, the target
   `FOR UPDATE` — so two administrators acting on each other queue rather
   than deadlock. The actor is re-checked under its lock: still ACTIVE and
-  verified, the request's own session still unrevoked and unexpired (else
-  401 `authentication_required`), and still holding ADMIN (else 403
+  verified, the request's own session still valid by the canonical rule —
+  unrevoked, before its absolute expiry and before its idle deadline for the
+  actor's roles as re-read under the lock (else 401
+  `authentication_required`), and still holding ADMIN (else 403
   `forbidden`). The request was authorized from an earlier snapshot, and
   every concurrent change that could invalidate it — suspension, ADMIN
   removal, password change or reset — locks the same row `FOR UPDATE` and

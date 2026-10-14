@@ -39,7 +39,12 @@ from app.models import (
     UserRole,
 )
 from app.services import identity as identity_service
-from app.services.auth_sessions import SESSION_ABSOLUTE_LIFETIME, create_session, revoke_all_sessions
+from app.services.auth_sessions import (
+    ADMIN_SESSION_IDLE_TIMEOUT,
+    SESSION_ABSOLUTE_LIFETIME,
+    create_session,
+    revoke_all_sessions,
+)
 from app.services.identity import (
     ActingIdentityNotActive,
     ActingIdentityNotAdmin,
@@ -447,10 +452,20 @@ def revoke_actor_sessions(session, actor_id):
     session.flush()
 
 
+def idle_expire_actor_sessions(session, actor_id):
+    """The actor's session goes idle past the ADMIN timeout while the action
+    waits: it was valid when the request resolved it."""
+    for row in session.exec(select(AuthSession).where(AuthSession.user_id == actor_id)).all():
+        row.created_at = row.last_seen_at = utc_now_naive() - ADMIN_SESSION_IDLE_TIMEOUT - timedelta(seconds=1)
+    session.flush()
+
+
 @pytest.mark.parametrize("change,expected", [(drop_admin, (403, FORBIDDEN)),
                                              (suspend_actor, (401, AUTHENTICATION_REQUIRED)),
-                                             (revoke_actor_sessions, (401, AUTHENTICATION_REQUIRED))],
-                         ids=["admin_removed", "actor_suspended", "actor_session_revoked"])
+                                             (revoke_actor_sessions, (401, AUTHENTICATION_REQUIRED)),
+                                             (idle_expire_actor_sessions, (401, AUTHENTICATION_REQUIRED))],
+                         ids=["admin_removed", "actor_suspended", "actor_session_revoked",
+                              "actor_session_idle_expired"])
 @pytest.mark.parametrize("action", ["suspend", "restore"])
 def test_the_acting_identity_is_rechecked_inside_the_action(monkeypatch, change, expected, action):
     """Authorization came from the request's session snapshot; the action
@@ -478,6 +493,7 @@ def test_service_refusals_stage_nothing(apply):
                                                                                             other_admin))
     revoked = session_id_for(admin_id)
     expired = session_id_for(admin_id, now=utc_now_naive() - SESSION_ABSOLUTE_LIFETIME - timedelta(minutes=1))
+    idle = session_id_for(admin_id, now=utc_now_naive() - ADMIN_SESSION_IDLE_TIMEOUT - timedelta(seconds=1))
     with Session(engine) as session:
         revoked_row = session.get(AuthSession, revoked)
         revoked_row.revoked_at, revoked_row.revoked_reason = utc_now_naive(), SessionRevocationReason.LOGOUT.value
@@ -492,6 +508,7 @@ def test_service_refusals_stage_nothing(apply):
             (uuid.uuid4(), admin_session, staff, ActingIdentityNotActive),
             (admin_id, revoked, target, ActingIdentityNotActive),
             (admin_id, expired, target, ActingIdentityNotActive),
+            (admin_id, idle, target, ActingIdentityNotActive),                 # idle past the ADMIN timeout
             (admin_id, uuid.uuid4(), target, ActingIdentityNotActive),        # no such session
             (admin_id, other_admin_session, target, ActingIdentityNotActive),  # another identity's session
     ):
@@ -500,6 +517,21 @@ def test_service_refusals_stage_nothing(apply):
                 apply(session, actor_id=actor, actor_session_id=actor_session, target_id=target_id)
             assert not session.new and not session.dirty and not session.deleted
     assert account(target).status == AccountStatus.ACTIVE
+
+
+def test_the_idle_deadline_follows_the_actors_current_roles():
+    """ADMIN's idle timeout (12 hours, D-16) applies: a session idle just
+    under it acts; one idle just over it is refused with nothing changed."""
+    admin_id = make_user("admin@example.com", IdentityRole.ADMIN)
+    first, second = make_user("first@example.com"), make_user("second@example.com")
+    fresh_enough = session_id_for(admin_id, now=utc_now_naive() - ADMIN_SESSION_IDLE_TIMEOUT + timedelta(minutes=1))
+    too_idle = session_id_for(admin_id, now=utc_now_naive() - ADMIN_SESSION_IDLE_TIMEOUT - timedelta(minutes=1))
+    with Session(engine) as session:
+        admin_suspend_identity(session, actor_id=admin_id, actor_session_id=fresh_enough, target_id=first)
+        session.commit()
+    with Session(engine) as session, pytest.raises(ActingIdentityNotActive):
+        admin_suspend_identity(session, actor_id=admin_id, actor_session_id=too_idle, target_id=second)
+    assert (account(first).status, account(second).status) == (AccountStatus.SUSPENDED, AccountStatus.ACTIVE)
 
 
 def test_both_identity_rows_are_locked_in_ascending_id_order(monkeypatch):

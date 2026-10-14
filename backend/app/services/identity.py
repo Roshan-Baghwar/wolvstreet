@@ -40,6 +40,7 @@ from app.models import (
 from app.services.auth_sessions import (
     IssuedSession,
     create_session,
+    idle_timeout_for,
     lock_identity,
     revoke_all_sessions,
     revoke_session,
@@ -201,7 +202,8 @@ def restore_identity(session: Session, user_id) -> UserAccount:
 #      the target FOR UPDATE -- so two administrators acting on each other
 #      queue instead of deadlocking;
 #   3. re-check the actor: still ACTIVE, verified and holding ADMIN, and the
-#      session the request came with still unrevoked and unexpired (the
+#      session the request came with still valid -- unrevoked, unexpired and
+#      not idle past the timeout for the actor's current roles (the
 #      request was authorized from an earlier snapshot; a concurrent
 #      suspension, ADMIN removal, password change or reset of the actor locks
 #      its row FOR UPDATE and revokes its sessions in that transaction, so it
@@ -219,7 +221,8 @@ class AdminLifecycleRefused(Exception):
 
 class ActingIdentityNotActive(AdminLifecycleRefused):
     """The acting identity is gone, no longer ACTIVE or unverified, or the
-    session the request came with has been revoked or has expired."""
+    session the request came with has been revoked or has expired (absolute
+    or idle)."""
 
 
 class ActingIdentityNotAdmin(AdminLifecycleRefused):
@@ -250,12 +253,18 @@ def _share_lock_identity(session: Session, user_id: uuid.UUID) -> Optional[UserA
     ).first()
 
 
-def _acting_session_valid(session: Session, actor_id: uuid.UUID, actor_session_id: uuid.UUID) -> bool:
+def _acting_session_valid(session: Session, actor_id: uuid.UUID, actor_session_id: uuid.UUID,
+                          actor_roles: frozenset[IdentityRole]) -> bool:
+    """The request's session is still valid by the canonical rule
+    (``session_is_valid``): unrevoked, before its absolute expiry, and before
+    its idle deadline for the actor's roles as re-read under the lock."""
     auth_session = session.exec(
         select(AuthSession).where(AuthSession.id == actor_session_id).execution_options(populate_existing=True)
     ).first()
+    now = utc_now_naive()
     return (auth_session is not None and auth_session.user_id == actor_id and auth_session.revoked_at is None
-            and utc_now_naive() < auth_session.absolute_expires_at)
+            and now < auth_session.absolute_expires_at
+            and now < auth_session.last_seen_at + idle_timeout_for(actor_roles))
 
 
 def _admin_lifecycle(session: Session, actor_id: uuid.UUID, actor_session_id: uuid.UUID, target_id: uuid.UUID,
@@ -267,10 +276,11 @@ def _admin_lifecycle(session: Session, actor_id: uuid.UUID, actor_session_id: uu
         lock = lock_identity if user_id == target_id else _share_lock_identity
         locked[user_id] = lock(session, user_id)
     actor, target = locked[actor_id], locked[target_id]
+    actor_roles = roles_of(session, actor_id)
     if (actor is None or actor.status != AccountStatus.ACTIVE or actor.email_verified_at is None
-            or not _acting_session_valid(session, actor_id, actor_session_id)):
+            or not _acting_session_valid(session, actor_id, actor_session_id, actor_roles)):
         raise ActingIdentityNotActive()
-    if IdentityRole.ADMIN not in roles_of(session, actor_id):
+    if IdentityRole.ADMIN not in actor_roles:
         raise ActingIdentityNotAdmin()
     if target is None:
         raise IdentityNotFound()
