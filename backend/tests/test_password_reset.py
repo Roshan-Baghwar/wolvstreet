@@ -583,6 +583,43 @@ def test_a_malformed_body_is_a_validation_error_that_echoes_nothing(body):
     assert NEW_PASSWORD not in response.text
 
 
+def test_the_token_field_keeps_a_schema_bound_whose_violation_is_the_shared_400():
+    """The schema caps the token at RESET_TOKEN_FIELD_MAX_LENGTH; exceeding it
+    is a malformed token like any other (one 400, nothing echoed), and the
+    service never runs. Exactly at the cap, the service refuses it the same
+    way."""
+    from app.core.api_errors import _CODED_VALIDATION_ERRORS
+    from app.schemas.auth import RESET_TOKEN_FIELD_MAX_LENGTH
+
+    # Registered for this route only; the requests below prove the path matches the mounted route.
+    assert {path for path, *_ in _CODED_VALIDATION_ERRORS} == {COMPLETE}
+    make_user()
+    for token in ("A" * RESET_TOKEN_FIELD_MAX_LENGTH, "A" * (RESET_TOKEN_FIELD_MAX_LENGTH + 1),
+                  "A" * 100_000, "!" * (RESET_TOKEN_FIELD_MAX_LENGTH + 1)):
+        response = post_complete(http(), token)
+        assert (response.status_code, response.json()) == (400, FAILED)
+        assert token not in response.text
+
+
+@pytest.mark.parametrize("extra", [{}, {"new_password": ""}, {"new_password": "x" * 257}, {"email": EMAIL}],
+                         ids=["no-password", "blank-password", "long-password", "extra-field"])
+def test_an_oversized_token_with_any_other_error_keeps_the_validation_list(extra):
+    body = {"token": "A" * 1025, **extra}
+    if extra == {"email": EMAIL}:
+        body["new_password"] = NEW_PASSWORD
+    response = http().post(COMPLETE, json=body)
+    assert response.status_code == 422
+    errors = response.json()["detail"]
+    assert len(errors) == 2 and all("input" not in error and "ctx" not in error for error in errors)
+    assert "A" * 1025 not in response.text and NEW_PASSWORD not in response.text
+
+
+def test_the_claimed_error_is_only_the_reset_tokens():
+    """Another route's token-too-long error stays a 422 list."""
+    response = http().post("/api/v1/auth/verify-email", json={"token": "A" * 129, "password": PASSWORD})
+    assert response.status_code == 422 and isinstance(response.json()["detail"], list)
+
+
 def rename(user_id):
     with Session(engine) as session:
         user = session.get(UserAccount, user_id)

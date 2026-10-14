@@ -579,10 +579,13 @@ POST /api/v1/auth/password-reset/complete  {token, new_password}
   Queueing an intent invalidates nothing; a T1 that fails invalidates
   nothing; retries never touch their own issuance's tokens (D-52.3). No
   D-48 overlap.
-- **Completion**: the schema requires only that `token` is a string;
+- **Completion**: the schema bounds `token` to a string of at most 1024
+  characters; over that bound, when it is the request's only validation
+  error, the answer is the same 400 as an unknown token
+  (`coded_validation_error` in `app/core/api_errors.py`), otherwise the
+  usual 422 list; a missing or non-string token is 422. Within the bound,
   `prepare_password_reset` rejects any token that is not 1–128 base64url
-  characters (length checked first, so an oversized one costs nothing) with
-  the same 400 as an unknown token, then reads the token and its identity, ends
+  characters with that same 400, then reads the token and its identity, ends
   the read, and only for a usable token (unconsumed, unexpired, identity
   ACTIVE and verified) screens and hashes the new password with nothing
   open. `apply_password_reset` locks the identity `FOR UPDATE`, re-checks it
@@ -818,7 +821,9 @@ same envelope with their own codes.
 
 Two answers have another shape:
 
-- **Request-schema validation** (422) keeps FastAPI's list,
+- **Request-schema validation** (422) keeps FastAPI's list (except where a
+  route claims one specific error for a coded answer: an over-long token on
+  password-reset completion is `400 password_reset_failed`),
   `{"detail": [{"type", "loc", "msg"}, …]}`, on every route. The
   `request_validation_error` handler drops `input` and `ctx`, so a
   submitted value (a password, for one) is never echoed back.

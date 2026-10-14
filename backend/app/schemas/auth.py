@@ -105,20 +105,24 @@ class PasswordResetRequestAcceptedResponse(BaseModel):
     deliberately empty, so it says nothing about any account."""
 
 
+RESET_TOKEN_FIELD_MAX_LENGTH = 1024
+
+
 class PasswordResetCompletion(BaseModel):
     """Complete a password reset: the token from the reset link and the new
-    password. The token must be a string, but its content and length are
-    judged only by the identity service (at most 128 base64url characters),
-    so every malformed token -- empty, oversized or with any other character
-    -- fails exactly like an unknown one (400 ``password_reset_failed``), not
-    as a validation error (Issue #136). A schema length limit would not bound
-    the request anyway: the body is parsed before any field is validated.
-    The new password is judged by the credential policy in the identity
-    service."""
+    password. The token is a string of at most ``RESET_TOKEN_FIELD_MAX_LENGTH``
+    characters; the identity service judges its content (1-128 base64url
+    characters). Every malformed string token -- empty, with any other
+    character, over 128 or over this schema bound -- fails exactly like an
+    unknown one (400 ``password_reset_failed``, Issue #136): the route claims
+    the schema's token-too-long error for that answer
+    (``coded_validation_error``). A missing or non-string token is a 422.
+    This bounds the field, not the HTTP body, which is parsed first. The new
+    password is judged by the credential policy in the identity service."""
 
     model_config = ConfigDict(extra="forbid")
 
-    token: str
+    token: str = Field(max_length=RESET_TOKEN_FIELD_MAX_LENGTH)
     new_password: str = Field(min_length=1, max_length=256)
 
 

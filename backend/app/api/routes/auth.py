@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
-from app.core.api_errors import AUTHENTICATION_REQUIRED, coded
+from app.core.api_errors import AUTHENTICATION_REQUIRED, coded, coded_validation_error
 from app.core.client_ip import client_ip
 from app.core.config import get_settings
 from app.core.deps import current_session, get_session, session_cookie
@@ -434,6 +434,13 @@ def request_password_reset(payload: PasswordResetRequest, request: Request,
     apply_password_reset_request(session, payload.email)
     session.commit()
     return PasswordResetRequestAcceptedResponse()
+
+
+# A token over the schema bound is a malformed token: the same 400 as any
+# other, not the validation list (Issue #136). Only when it is the request's
+# sole error; a missing or non-string token, or any other error, stays 422.
+coded_validation_error(f"{settings.API_V1_PREFIX}{router.prefix}/password-reset/complete", ("body", "token"),
+                       "string_too_long", status.HTTP_400_BAD_REQUEST, _PASSWORD_RESET_FAILED)
 
 
 @router.post("/password-reset/complete", status_code=status.HTTP_204_NO_CONTENT, response_class=Response,
