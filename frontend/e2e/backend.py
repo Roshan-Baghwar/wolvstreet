@@ -322,6 +322,25 @@ def seed_roster() -> None:
 
 seed_roster()
 
+
+def seed_identities() -> None:
+    """The identity lifecycle's fixture (G-3B): one ADMIN for the identities
+    spec and three role-less ACTIVE identities (e2e/admin.json), all through
+    the real create_user, so nothing depends on email."""
+    from app.models import IdentityRole
+
+    with Session(engine) as session:
+        create_user(session, email=ADMIN["identities_admin_email"], password=IDENTITY["password"],
+                    full_name="E2E Identities Admin", roles=[IdentityRole.ADMIN])
+        for key, name in (("identities_lifecycle_email", "E2E Lifecycle Person"),
+                          ("identities_stale_email", "E2E Stale Person"),
+                          ("identities_lost_email", "E2E Lost Person")):
+            create_user(session, email=ADMIN[key], password=IDENTITY["password"], full_name=name)
+        session.commit()
+
+
+seed_identities()
+
 stop_worker = threading.Event()
 threading.Thread(target=run_worker, args=(engine, LocalSmtpProvider(get_settings()), stop_worker), daemon=True).start()
 atexit.register(stop_worker.set)

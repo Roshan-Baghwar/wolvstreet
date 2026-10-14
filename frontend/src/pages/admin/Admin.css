@@ -88,3 +88,10 @@
 .ws-admin-lifecycle .ws-button.ws-button-secondary:disabled { background: transparent; color: var(--ws-muted); outline-color: var(--ws-rule); }
 .ws-admin-consequences { display: flex; flex-direction: column; gap: 4px; padding-left: 20px; list-style: disc; }
 .ws-admin-checklist { padding: 10px 0; border-block: 1px solid var(--ws-rule); }
+
+/* Identity lookup and lifecycle (G-3B). */
+.ws-admin-identity { display: flex; flex-direction: column; gap: 16px; padding-top: 24px; border-top: 2px solid var(--ws-ink); }
+.ws-admin-identity h2 { font-size: 24px; font-weight: 800; font-stretch: var(--ws-width-heading); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.ws-admin-identity h2:focus, .ws-admin-identity h3:focus, .ws-admin-identity .ws-auth-status:focus { outline: none; }
+.ws-admin-identity .ws-admin-lifecycle h3 { font-size: 20px; font-weight: 800; font-stretch: var(--ws-width-heading); }
+.ws-admin-identity .ws-admin-confirm p { overflow-wrap: anywhere; }

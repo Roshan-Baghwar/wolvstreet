@@ -16,7 +16,7 @@ maps current vs target. Product intent lives in
 | Label | Scope | Sections below |
 |---|---|---|
 | **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle; **slice 2**: the security-email worker (send-time tokens, lease and attempt fence, retries, deadline) and the provider abstraction, without a vendor adapter; **slice 3**: verification-email resend and the D-48 bounded overlap; **slice 4**: D-17 pending cleanup; **browser contract surface** (Issue #94): consent-version discovery, the `/auth/verify` link, stable error codes, validation errors that do not echo input; **password reset backend (G-2A)**: request and completion endpoints, reset tokens, the worker's reset purpose, invalidation hooks; **ADMIN identity lifecycle backend (G-3A)**: exact-address lookup, read, suspend and restore | *Browser error contract*, *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification*, *Security-email delivery*, *Resend and token overlap*, *Pending cleanup*, *Password reset*, *ADMIN identity lifecycle* |
-| **IMPLEMENTED (frontend)** | The browser lifecycle on the application host (Issue #98): sign-in, `/auth/me` session restoration, sign-out, the D-18 return-intent module, intent-gated registration with consent discovery, check-email and resend, verification at `/auth/verify`; the D-18 Academy event-registration destination with end-to-end resumption (Issue #106 Slice D-b) | *Frontend lifecycle* |
+| **IMPLEMENTED (frontend)** | The browser lifecycle on the application host (Issue #98): sign-in, `/auth/me` session restoration, sign-out, the D-18 return-intent module, intent-gated registration with consent discovery, check-email and resend, verification at `/auth/verify`; the D-18 Academy event-registration destination with end-to-end resumption (Issue #106 Slice D-b); the ADMIN identity lifecycle console screen (G-3B, Issue #142) | *Frontend lifecycle*, *ADMIN identity lifecycle* |
 | **ARCHITECTURE / TARGET** | What remains of the target: the production transactional email vendor adapter (D-22; vendor selection deferred); publication of the Academy participation policy, without which registration stays closed in production (wording review pending) | *Remaining target lifecycle* |
 | **DEFERRED / OPEN** | Password reset pages (G-2B), MFA, passkeys, social login, email change and others | *Deferred and separate* |
 | **LEGACY / RETIRED** | JWT, bearer tokens, `/auth/token`, CORS, bcrypt, `ACTIVE`/`DISABLED`, the `MEMBER` role, ACTIVE-unverified self-registration | Mentioned only where they explain a migration |
@@ -611,7 +611,7 @@ POST /api/v1/auth/password-reset/complete  {token, new_password}
   T1; concurrent requests), plus the schema, invariants and downgrade in
   `tests/test_postgres_migrations.py`.
 
-## ADMIN identity lifecycle (IMPLEMENTED V2 — G-3A, backend only)
+## ADMIN identity lifecycle (IMPLEMENTED V2 — G-3A backend, G-3B console)
 
 Issue #140, architecture §5.4, §5.6, §8.1. `app/api/routes/identity_admin.py`
 over `admin_suspend_identity` / `admin_restore_identity` in
@@ -663,6 +663,23 @@ MENTOR and both included).
   suspended or having its password reset in flight, the actor's own login in
   flight, the target gaining ADMIN in flight, two admins acting on each
   other).
+- **Console (G-3B, Issue #142).** `/admin/identities` in the ADMIN-gated
+  admin console (`frontend/src/pages/admin/AdminIdentities.jsx`, rules in
+  `frontend/src/components/admin/adminIdentity.js`, calls in
+  `frontend/src/api/identityAdmin.js`). One exact-address lookup form, sent
+  only in the POST body (never in a URL); no list, prefix search or
+  suggestions. It shows name, email, status, roles, verification and the
+  created/updated instants (UTC), nothing else. Suspend is offered for an
+  ACTIVE identity and restore for a SUSPENDED one, never for the signed-in
+  administrator or an identity holding ADMIN; these are affordances only,
+  and the server decides. Each action is confirmed with its consequences and
+  sent once (one request in flight at a time). A 409 reads the identity again
+  at once and says why; a 404 clears the identity from the page, leaving no
+  action; a lost answer (network failure, 5xx) is reported as
+  an unknown outcome, nothing is sent or read again by itself, and no action
+  is offered until a deliberate reload. 401 and 403 `forbidden` go to the
+  console's access-loss handling. Tests: `frontend/tests/adminIdentities.test.mjs`
+  and `frontend/e2e/adminIdentities.spec.js`.
 
 ## Maintenance entrypoint
 
@@ -775,7 +792,6 @@ implementation detail unless a decision constrains them (see
 - **Token purge job** for consumed/expired `email_verification_token` and
   `password_reset_token` rows: not built (implementation detail of the
   target lifecycle).
-- **Identity admin UI (G-3B)**: no screen yet for the G-3A API.
 - **Deactivation route, admin-on-admin lifecycle actions, a durable identity
   audit trail and step-up re-authentication**: not offered (Issue #140 D1,
   D2, D5, D7).
