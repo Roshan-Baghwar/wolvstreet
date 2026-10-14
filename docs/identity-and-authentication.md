@@ -637,11 +637,15 @@ MENTOR and both included).
 - **One transaction.** The self-target check runs first. Then both identity
   rows are locked in ascending id order — the actor `FOR SHARE`, the target
   `FOR UPDATE` — so two administrators acting on each other queue rather
-  than deadlock. The actor is re-checked under its lock (still ACTIVE,
-  verified and holding ADMIN; else 401 `authentication_required` or 403
-  `forbidden`), because the request was authorized from an earlier snapshot
-  and a concurrent suspension or ADMIN removal locks the same row. Roles are
-  read by query after the lock. The transition then revokes sessions and
+  than deadlock. The actor is re-checked under its lock: still ACTIVE and
+  verified, the request's own session still unrevoked and unexpired (else
+  401 `authentication_required`), and still holding ADMIN (else 403
+  `forbidden`). The request was authorized from an earlier snapshot, and
+  every concurrent change that could invalidate it — suspension, ADMIN
+  removal, password change or reset — locks the same row `FOR UPDATE` and
+  revokes the actor's sessions in that transaction, so it either committed
+  first and is seen, or waits for the action. Roles are read by query after
+  the lock. The transition then revokes sessions and
   reset proofs as above. Roles, consent and product participation are never
   touched.
 - **Log.** After the commit, one line on `wolvstreet.identity_admin`:
@@ -653,9 +657,10 @@ MENTOR and both included).
   re-check, lock order, log line), the route probe in
   `tests/test_authorization_boundaries.py`, and
   `tests/test_postgres_identity_admin.py` (two admins on one target,
-  suspension against login in both orders, the actor losing ADMIN or being
-  suspended in flight, the target gaining ADMIN in flight, two admins acting
-  on each other).
+  suspension against login in both orders, the actor losing ADMIN, being
+  suspended or having its password reset in flight, the actor's own login in
+  flight, the target gaining ADMIN in flight, two admins acting on each
+  other).
 
 ## Maintenance entrypoint
 

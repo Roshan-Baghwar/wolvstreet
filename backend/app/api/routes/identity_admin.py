@@ -9,9 +9,9 @@ cookie's ``Cache-Control: no-store``.
 
 The services decide (app/services/identity.py): the transition, its session
 and reset-proof revocation, and the guards, all in one transaction under the
-identity row locks, with the acting identity re-checked there. A refused
-action changes nothing. A stale or repeated action is 409
-``identity_invalid_transition``, never a silent success (D6).
+identity row locks, with the acting identity and the request's session
+re-checked there. A refused action changes nothing. A stale or repeated
+action is 409 ``identity_invalid_transition``, never a silent success (D6).
 
 A committed action writes one structured log line with the actor's and the
 target's ids and the states, never an address or secret (D5). It is an
@@ -25,10 +25,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session
 
 from app.core.api_errors import AUTHENTICATION_REQUIRED, FORBIDDEN, coded
-from app.core.deps import get_current_admin, get_session
+from app.core.deps import current_session, get_current_admin, get_session
 from app.models import AccountStatus, UserAccount
 from app.schemas.auth import CodedError
 from app.schemas.identity_admin import AdminIdentity, IdentityLookupRequest
+from app.services.auth_sessions import ResolvedSession
 from app.services.identity import (
     ActingIdentityNotActive,
     ActingIdentityNotAdmin,
@@ -60,7 +61,8 @@ _READ_RESPONSES = {
 _ACTION_RESPONSES = {
     **_READ_RESPONSES,
     401: {"model": CodedError, "description": "`authentication_required`, also when the acting identity stopped "
-                                              "being ACTIVE before the action applied (nothing changed)"},
+                                              "being ACTIVE, or the request's session was revoked, before the "
+                                              "action applied (nothing changed)"},
     403: {"model": CodedError, "description": "`forbidden` (not an ADMIN, also when ADMIN was removed before the "
                                               "action applied; nothing changed), or `request_origin_rejected`"},
     409: {"model": CodedError, "description": "`identity_invalid_transition` (the identity is not in the action's "
@@ -107,11 +109,11 @@ def read_identity(identity_id: uuid.UUID, admin: UserAccount = Depends(get_curre
     return _admin_identity(session, user)
 
 
-def _act(session: Session, admin: UserAccount, identity_id: uuid.UUID, action: str, apply: Callable,
+def _act(session: Session, resolved: ResolvedSession, identity_id: uuid.UUID, action: str, apply: Callable,
          source: AccountStatus, target: AccountStatus) -> AdminIdentity:
-    actor_id = admin.id
+    actor_id = resolved.user.id
     try:
-        user = apply(session, actor_id=actor_id, target_id=identity_id)
+        user = apply(session, actor_id=actor_id, actor_session_id=resolved.auth_session.id, target_id=identity_id)
         session.commit()
     except (AdminLifecycleRefused, IdentityTransitionError) as exc:
         session.rollback()
@@ -127,18 +129,20 @@ def _act(session: Session, admin: UserAccount, identity_id: uuid.UUID, action: s
 
 @router.post("/{identity_id}/suspend", response_model=AdminIdentity, responses=_ACTION_RESPONSES)
 def suspend(identity_id: uuid.UUID, admin: UserAccount = Depends(get_current_admin),
+            resolved: ResolvedSession = Depends(current_session),
             session: Session = Depends(get_session)) -> AdminIdentity:
     """ACTIVE -> SUSPENDED. Every session of the identity is revoked and every
     outstanding password-reset link invalidated, in the same transaction.
     Roles, consent and product participation are unchanged."""
-    return _act(session, admin, identity_id, "suspend", admin_suspend_identity,
+    return _act(session, resolved, identity_id, "suspend", admin_suspend_identity,
                 AccountStatus.ACTIVE, AccountStatus.SUSPENDED)
 
 
 @router.post("/{identity_id}/restore", response_model=AdminIdentity, responses=_ACTION_RESPONSES)
 def restore(identity_id: uuid.UUID, admin: UserAccount = Depends(get_current_admin),
+            resolved: ResolvedSession = Depends(current_session),
             session: Session = Depends(get_session)) -> AdminIdentity:
     """SUSPENDED -> ACTIVE. Revoked sessions stay revoked and no reset link
     returns: the person signs in again."""
-    return _act(session, admin, identity_id, "restore", admin_restore_identity,
+    return _act(session, resolved, identity_id, "restore", admin_restore_identity,
                 AccountStatus.SUSPENDED, AccountStatus.ACTIVE)

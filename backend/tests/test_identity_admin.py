@@ -39,6 +39,7 @@ from app.models import (
     UserRole,
 )
 from app.services import identity as identity_service
+from app.services.auth_sessions import SESSION_ABSOLUTE_LIFETIME, create_session, revoke_all_sessions
 from app.services.identity import (
     ActingIdentityNotActive,
     ActingIdentityNotAdmin,
@@ -100,6 +101,15 @@ def make_user(email=TARGET_EMAIL, *roles, status=AccountStatus.ACTIVE) -> uuid.U
 def make_admin(email="admin@example.com", *more_roles) -> tuple[uuid.UUID, dict]:
     admin_id = make_user(email, IdentityRole.ADMIN, *more_roles)
     return admin_id, session_for(engine, admin_id)
+
+
+def session_id_for(user_id, now=None) -> uuid.UUID:
+    """A new session of ``user_id``, as login creates it (at ``now``); its id."""
+    with Session(engine) as session:
+        verified_hash = session.get(UserAccount, user_id).hashed_password
+        issued = create_session(session, user_id=user_id, verified_password_hash=verified_hash, now=now)
+        session.commit()
+        return issued.session_id
 
 
 def account(user_id) -> UserAccount:
@@ -431,13 +441,20 @@ def suspend_actor(session, actor_id):
     session.flush()
 
 
+def revoke_actor_sessions(session, actor_id):
+    """What a password change or reset of the actor does, under its lock."""
+    revoke_all_sessions(session, actor_id, SessionRevocationReason.PASSWORD_RESET)
+    session.flush()
+
+
 @pytest.mark.parametrize("change,expected", [(drop_admin, (403, FORBIDDEN)),
-                                             (suspend_actor, (401, AUTHENTICATION_REQUIRED))],
-                         ids=["admin_removed", "actor_suspended"])
+                                             (suspend_actor, (401, AUTHENTICATION_REQUIRED)),
+                                             (revoke_actor_sessions, (401, AUTHENTICATION_REQUIRED))],
+                         ids=["admin_removed", "actor_suspended", "actor_session_revoked"])
 @pytest.mark.parametrize("action", ["suspend", "restore"])
 def test_the_acting_identity_is_rechecked_inside_the_action(monkeypatch, change, expected, action):
     """Authorization came from the request's session snapshot; the action
-    re-reads the actor's state and roles under its lock and refuses."""
+    re-reads the actor's state, roles and session under its lock and refuses."""
     target = make_user(status=AccountStatus.ACTIVE if action == "suspend" else AccountStatus.SUSPENDED)
     admin_id, headers = make_admin()
     before = account(target).status
@@ -446,6 +463,7 @@ def test_the_acting_identity_is_rechecked_inside_the_action(monkeypatch, change,
     assert (response.status_code, response.json()) == expected
     assert account(target).status == before
     assert IdentityRole.ADMIN in roles(admin_id) and account(admin_id).status == AccountStatus.ACTIVE  # rolled back
+    assert me(headers) == 200
 
 
 # --- Service ------------------------------------------------------------------------------
@@ -456,16 +474,32 @@ def test_service_refusals_stage_nothing(apply):
     staff = make_user("staff@example.com", IdentityRole.STAFF)
     other_admin = make_user("other@example.com", IdentityRole.ADMIN)
     pending = make_user("pending@example.com", status=AccountStatus.PENDING_VERIFICATION)
-    for actor, target, refusal in ((admin_id, admin_id, SelfTargetRefused),
-                                   (admin_id, other_admin, AdminTargetRefused),
-                                   (admin_id, uuid.uuid4(), IdentityNotFound),
-                                   (staff, pending, ActingIdentityNotAdmin),
-                                   (pending, staff, ActingIdentityNotActive),
-                                   (uuid.uuid4(), staff, ActingIdentityNotActive)):
+    admin_session, staff_session, other_admin_session = (session_id_for(user) for user in (admin_id, staff,
+                                                                                            other_admin))
+    revoked = session_id_for(admin_id)
+    expired = session_id_for(admin_id, now=utc_now_naive() - SESSION_ABSOLUTE_LIFETIME - timedelta(minutes=1))
+    with Session(engine) as session:
+        revoked_row = session.get(AuthSession, revoked)
+        revoked_row.revoked_at, revoked_row.revoked_reason = utc_now_naive(), SessionRevocationReason.LOGOUT.value
+        session.commit()
+    target = make_user("target@example.com")
+    for actor, actor_session, target_id, refusal in (
+            (admin_id, admin_session, admin_id, SelfTargetRefused),
+            (admin_id, admin_session, other_admin, AdminTargetRefused),
+            (admin_id, admin_session, uuid.uuid4(), IdentityNotFound),
+            (staff, staff_session, pending, ActingIdentityNotAdmin),
+            (pending, uuid.uuid4(), staff, ActingIdentityNotActive),
+            (uuid.uuid4(), admin_session, staff, ActingIdentityNotActive),
+            (admin_id, revoked, target, ActingIdentityNotActive),
+            (admin_id, expired, target, ActingIdentityNotActive),
+            (admin_id, uuid.uuid4(), target, ActingIdentityNotActive),        # no such session
+            (admin_id, other_admin_session, target, ActingIdentityNotActive),  # another identity's session
+    ):
         with Session(engine) as session:
             with pytest.raises(refusal):
-                apply(session, actor_id=actor, target_id=target)
+                apply(session, actor_id=actor, actor_session_id=actor_session, target_id=target_id)
             assert not session.new and not session.dirty and not session.deleted
+    assert account(target).status == AccountStatus.ACTIVE
 
 
 def test_both_identity_rows_are_locked_in_ascending_id_order(monkeypatch):
@@ -478,11 +512,12 @@ def test_both_identity_rows_are_locked_in_ascending_id_order(monkeypatch):
     monkeypatch.setattr(identity_service, "_share_lock_identity",
                         lambda session, user_id: taken.append(("share", user_id)) or real_share(session, user_id))
     admin_id = make_user("admin@example.com", IdentityRole.ADMIN)
+    admin_session = session_id_for(admin_id)
     for index in range(6):  # targets on both sides of the actor's id
         target = make_user(f"target{index}@example.com")
         taken.clear()
         with Session(engine) as session:
-            admin_suspend_identity(session, actor_id=admin_id, target_id=target)
+            admin_suspend_identity(session, actor_id=admin_id, actor_session_id=admin_session, target_id=target)
             session.commit()
         first_two = taken[:2]
         assert [user_id for _, user_id in first_two] == sorted((admin_id, target))
@@ -505,3 +540,26 @@ def test_a_committed_action_logs_ids_and_states_only(caplog):
         f"identity.lifecycle action=restore actor={admin_id} target={target} from=suspended to=active",
     ]
     assert not any("@" in record.getMessage() for record in caplog.records)
+
+
+def test_a_failure_after_the_transition_is_staged_rolls_everything_back_and_logs_nothing(monkeypatch, caplog):
+    """The status change, session revocation and reset-proof invalidation are
+    one transaction: a failure part-way through leaves none of them, and the
+    log line, written only after the commit, is never written."""
+    target = make_user()
+    browser = session_for(engine, target)
+    issue_reset_proofs(TARGET_EMAIL, target)
+    _, headers = make_admin()
+    real = identity_service._invalidate_reset_proofs
+
+    def failing(session, user_id, **kwargs):
+        real(session, user_id, **kwargs)  # staged, then the transaction fails
+        raise RuntimeError("database went away")
+
+    monkeypatch.setattr(identity_service, "_invalidate_reset_proofs", failing)
+    with caplog.at_level(logging.INFO, logger="wolvstreet.identity_admin"):
+        response = suspend(target, headers)
+    assert response.status_code == 500 and response.json()["detail"]["code"] == "internal_error"
+    assert account(target).status == AccountStatus.ACTIVE and me(browser) == 200
+    assert len(reset_tokens(target)) == 1 and intent_states(target) == ["SENT", "PENDING"]
+    assert not [record for record in caplog.records if record.name == "wolvstreet.identity_admin"]
