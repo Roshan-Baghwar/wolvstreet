@@ -933,9 +933,12 @@ class PreparedPasswordReset:
     new_hash: str = field(repr=False)
 
 
-# The worker's tokens are secrets.token_urlsafe(32): base64url. Anything else
-# is refused before hashing or database access, with the same failure.
-_RESET_TOKEN = re.compile(r"[A-Za-z0-9_-]{1,128}")
+# The worker's tokens are secrets.token_urlsafe(32): 43 base64url characters.
+# Anything that is not 1-128 base64url characters -- however long -- is
+# refused before hashing or database access, with the same failure. The
+# length is checked first, so an oversized value costs nothing more.
+RESET_TOKEN_MAX_LENGTH = 128
+_RESET_TOKEN = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def prepare_password_reset(session: Session, token: str, new_password: str, *, now: Optional[datetime] = None,
@@ -950,7 +953,7 @@ def prepare_password_reset(session: Session, token: str, new_password: str, *, n
     locked meanwhile: call it with nothing uncommitted (the route has already
     committed its throttle counter).
     """
-    if not _RESET_TOKEN.fullmatch(token):
+    if not 0 < len(token) <= RESET_TOKEN_MAX_LENGTH or not _RESET_TOKEN.fullmatch(token):
         raise PasswordResetFailed()
     now = now or utc_now_naive()
     row = session.exec(

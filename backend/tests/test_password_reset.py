@@ -509,11 +509,13 @@ def unknown_token():
     lambda now: "",
     lambda now: "has spaces and !punctuation",
     lambda now: "A" * 129,
+    lambda now: "A" * 1025,
+    lambda now: "A" * 100_000,
     lambda now: "tokén",
     lambda now: issued(now - LIFETIME - MINUTE),                          # expired
     lambda now: (complete(tok := issued(now), "an-other-new-passphrase"), tok)[1],  # consumed
     lambda now: (issued(now - 10 * MINUTE), request_reset(now), send(now))[0],  # superseded
-], ids=["unknown", "empty", "charset", "too-long", "non-ascii", "expired", "consumed", "superseded"])
+], ids=["unknown", "empty", "charset", "too-long", "oversized", "huge", "non-ascii", "expired", "consumed", "superseded"])
 def test_every_unusable_token_fails_with_one_answer_before_any_hashing(make_token, monkeypatch):
     user_id = make_user()
     token = make_token(utc_now_naive())
@@ -568,10 +570,10 @@ def test_a_rejected_new_password_is_422_and_leaves_the_token_usable(new_password
 
 @pytest.mark.parametrize("body", [
     {}, {"token": "A" * 43}, {"new_password": NEW_PASSWORD}, {"token": None, "new_password": NEW_PASSWORD},
+    {"token": 12345, "new_password": NEW_PASSWORD}, {"token": ["A" * 43], "new_password": NEW_PASSWORD},
     {"token": "A" * 43, "new_password": ""}, {"token": "A" * 43, "new_password": "x" * 257},
-    {"token": "A" * 1025, "new_password": NEW_PASSWORD},
     {"token": "A" * 43, "new_password": NEW_PASSWORD, "email": EMAIL},
-], ids=["empty", "no-password", "no-token", "null-token", "blank-password", "long-password", "huge-token",
+], ids=["empty", "no-password", "no-token", "null-token", "number-token", "list-token", "blank-password", "long-password",
         "extra-field"])
 def test_a_malformed_body_is_a_validation_error_that_echoes_nothing(body):
     make_user()

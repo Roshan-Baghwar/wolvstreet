@@ -579,8 +579,10 @@ POST /api/v1/auth/password-reset/complete  {token, new_password}
   Queueing an intent invalidates nothing; a T1 that fails invalidates
   nothing; retries never touch their own issuance's tokens (D-52.3). No
   D-48 overlap.
-- **Completion**: `prepare_password_reset` rejects a token that is not
-  1–128 base64url characters, then reads the token and its identity, ends
+- **Completion**: the schema requires only that `token` is a string;
+  `prepare_password_reset` rejects any token that is not 1–128 base64url
+  characters (length checked first, so an oversized one costs nothing) with
+  the same 400 as an unknown token, then reads the token and its identity, ends
   the read, and only for a usable token (unconsumed, unexpired, identity
   ACTIVE and verified) screens and hashes the new password with nothing
   open. `apply_password_reset` locks the identity `FOR UPDATE`, re-checks it
