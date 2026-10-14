@@ -224,3 +224,31 @@ test('reset: the route reads the fragment, never the query string', async () => 
     assert.match(render(path), /Reset link not available/, path)
   }
 })
+
+// --- The request page, rendered ------------------------------------------------------------
+
+test('forgot: one email field, an empty status region, and nothing about any address', async () => {
+  const { ForgotPasswordForm } = await load('/src/pages/app/ForgotPassword.jsx')
+  const html = inRouter(createElement(ForgotPasswordForm))
+  assert.equal(html.match(/<h1/g).length, 1)
+  assert.match(html, /<p class="ws-info">WOLVSTREET ID<\/p><h1 id="page-title">Reset your password<\/h1>/)
+  const inputs = [...html.matchAll(/<input [^>]*>/g)].map(match => match[0])
+  assert.equal(inputs.length, 1)
+  assert.match(inputs[0], /type="email"/)
+  assert.match(inputs[0], /name="email"/)
+  assert.match(inputs[0], /autoComplete="email"/)
+  assert.match(inputs[0], /required=""/)
+  assert.match(inputs[0], /value=""/, 'never pre-filled: no address is carried from another page')
+  assert.match(html, /<p class="ws-auth-status" role="status" hidden=""><\/p>/, 'the status region exists before it speaks')
+  assert.match(html, /<button type="submit" class="ws-button">Request reset link<\/button>/)
+  assert.match(html, /href="\/auth\/sign-in"/)
+  assert.match(text(html), /it does not sign you in/)
+  assert.equal(promises(text(html)), false)
+})
+
+test('the reset pages reach no storage, log nothing and leave the intent alone', async () => {
+  for (const name of ['ForgotPassword.jsx', 'ResetPassword.jsx']) {
+    const code = await source(`pages/app/${name}`)
+    assert.doesNotMatch(code, /localStorage|sessionStorage|fetch\(|console\.|returnIntent|pendingRegistration/, name)
+  }
+})

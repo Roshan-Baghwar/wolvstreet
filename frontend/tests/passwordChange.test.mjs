@@ -111,5 +111,5 @@ test('the form: one h1, two labelled password fields with the right autocomplete
   assert.match(text(html), /New password 12 to 128 characters\./)
   assert.match(html, /<button type="submit" class="ws-button">Change password<\/button>/)
   assert.match(html, /href="\/account"[^>]*><span>Back to Your WOLVSTREET/)
-  assert.doesNotMatch(text(html), /forgot|reset|recover/i, 'no reset, which does not exist')
+  assert.doesNotMatch(text(html), /forgot|reset|recover/i, 'a reset starts from sign-in, not here')
 })

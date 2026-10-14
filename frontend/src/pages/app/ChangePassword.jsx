@@ -17,8 +17,8 @@ import './Auth.css'
 // answer is reported as unconfirmed, never as a failure or a success, and is
 // never retried. Neither password is React state, logged, stored or put in
 // the address; the current one is cleared when it is refused, and both go
-// with the form on success. There is no password reset yet, so nothing here
-// mentions one.
+// with the form on success. A forgotten password is reset from the sign-in
+// page (/auth/forgot), not here: this page needs the current one.
 export default function ChangePassword() {
   useDocumentTitle('Change password')
   const { refresh } = useSession()

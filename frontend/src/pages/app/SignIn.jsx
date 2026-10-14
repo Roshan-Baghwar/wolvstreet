@@ -107,6 +107,7 @@ export function SignInForm({ refresh, signedOut = false, submit = signIn }) {
           {fieldError('password') && <p className="ws-field-error" id={`${id}-password-error`}>{fieldError('password')}</p>}
         </div>
         <button type="submit" className="ws-button" disabled={pending || wait > 0}>{pending ? 'Signing in' : 'Sign in'}</button>
+        <TextLink to="/auth/forgot" arrow={false}>Forgot your password?</TextLink>
       </form>
       <div className="ws-auth-aside">
         <p>New to WOLVSTREET?</p>
