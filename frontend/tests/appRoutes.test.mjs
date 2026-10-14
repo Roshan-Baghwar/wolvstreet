@@ -78,7 +78,7 @@ test('the Access screen: sign-in and ID creation on the ink plane, with a switch
     assert.doesNotMatch(text(ledger).replace('Open education', ''), /\bOpen\b|explorable|In development|Planned|Coming soon|Unavailable|Not yet|Status/, `${path}: no rollout or availability state`)
     assert.doesNotMatch(ledger, /<a /, `${path}: the ledger offers no participation action`)
   }
-  for (const path of ['/account', '/account/password', '/auth/check-email', '/auth/verify', '/my-academy/register/risk-fundamentals']) {
+  for (const path of ['/account', '/account/password', '/auth/check-email', '/auth/verify', '/auth/forgot', '/auth/reset', '/my-academy/register/risk-fundamentals']) {
     assert.match(await renderApp(path), /<div class="ws-site ws-app">/, `${path} stays on bone`)
   }
 })
@@ -148,7 +148,9 @@ test('the sign-in form: labelled fields, the right autocomplete, no stored passw
   const page = text(html)
   assert.match(page, /New to WOLVSTREET\? Create WOLVSTREET ID/)
   assert.match(html, /<a class="ws-text-link" href="\/auth\/register"[^>]*><span>Create WOLVSTREET ID/, 'creating an ID needs no intent (FQ-20 reversed)')
-  assert.doesNotMatch(page, /sign ?up|create (an |your )?account|register now|forgot/i, 'one term, WOLVSTREET ID, and no reset, which does not exist')
+  assert.doesNotMatch(page, /sign ?up|create (an |your )?account|register now/i, 'one term, WOLVSTREET ID')
+  // Issue #138 (G-2B): the way to a password reset, after the submit button.
+  assert.match(html, /Sign in<\/button><a class="ws-text-link" href="\/auth\/forgot"[^>]*><span>Forgot your password\?<\/span><\/a><\/form>/)
   assert.match(text(renderToStaticMarkup(createElement(MemoryRouter, null, createElement(SignInForm, { refresh: async () => null, signedOut: true })))), /You have signed out\./)
 })
 

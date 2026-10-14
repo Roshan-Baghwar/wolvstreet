@@ -62,3 +62,16 @@ export function changePassword({ currentPassword, newPassword }) {
     json: { current_password: currentPassword, new_password: newPassword },
   })
 }
+
+// 202 for every address and every outcome; never says whether the address
+// has an identity, nor whether a reset link was or will be issued (D-10).
+export function requestPasswordReset({ email }) {
+  return apiRequest('/auth/password-reset/request', { method: 'POST', json: { email } })
+}
+
+// The reset link's token and the new password, in the body only (D-10). 204
+// with every session of the identity revoked and this browser's cookie
+// cleared; creates no session.
+export function completePasswordReset({ token, newPassword }) {
+  return apiRequest('/auth/password-reset/complete', { method: 'POST', json: { token, new_password: newPassword } })
+}
