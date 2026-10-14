@@ -1602,15 +1602,15 @@ Acquisition follows the brand, not the other way round.
 
 # 64. (v2.1) Current Implementation State
 
-As of 2026-09-30. The authoritative engineering record is the
+As of 2026-09-30; the Identity and Academy public experience rows were updated on 2026-10-14 (Issue #145). The authoritative engineering record is the
 [Phase 2 Engineering State](WOLVSTREET_Phase2_Engineering_State.md).
 
 | Area | State | Notes |
 |---|---|---|
 | Backend platform | **Current** | FastAPI, SQLModel, PostgreSQL, Alembic; modular monolith; fresh V2 migration baseline after the pre-production clean-slate reset |
-| Identity | **Current** | `UserAccount`, platform roles, JWT, email verification, contextual account acquisition (`POST /auth/register`). Email delivery, resend verification, password reset and abuse protection are **deferred** |
+| Identity | **Current** | `UserAccount`, platform roles, server-side cookie sessions (no JWT), registration with consent and credential-bound email verification, resend verification, login and per-flow throttling, password change and password reset (backend and pages), ADMIN suspend and restore; the security-email worker runs without a production vendor adapter, so no email is delivered outside development and test (D-22 **deferred**) |
 | Academy backend | **Current** | Events, sessions, registrations (capacity, waitlist), attendance with correction audit, resources, operational reporting; public, participant and admin APIs |
-| Academy public experience | **Near-term** | Public event pages, registration flow and admin screens are not yet built on the new frontend; self-service launch waits on email delivery and abuse protection |
+| Academy public experience | **Current (partial)** | Public `/academy` and event pages, the registration flow at `/my-academy/register/:slug`, upcoming registrations on `/account`, and the admin console for events, sessions, the lifecycle and a read-only roster are built. Registration is closed in production until an OQ-4 policy version is published; self-service launch also waits on production email delivery (D-22) |
 | Public website | **Current (foundation)** | React + Vite on the C3 foundation: home, Academy, Lab, Floor, Mind, Desk, About, Access pages with working copy (not approved public copy) |
 | Portal | **Planned** | Location undecided |
 | Lab | **Near-term** | Fully specified ([Lab spec](WOLVS_Lab_Product_Specification.md)); no domain implemented; billing model open |
