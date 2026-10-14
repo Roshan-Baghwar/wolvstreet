@@ -78,7 +78,7 @@ test('the Access screen: sign-in and ID creation on the ink plane, with a switch
     assert.doesNotMatch(text(ledger).replace('Open education', ''), /\bOpen\b|explorable|In development|Planned|Coming soon|Unavailable|Not yet|Status/, `${path}: no rollout or availability state`)
     assert.doesNotMatch(ledger, /<a /, `${path}: the ledger offers no participation action`)
   }
-  for (const path of ['/account', '/account/password', '/auth/check-email', '/auth/verify', '/my-academy/register/risk-fundamentals']) {
+  for (const path of ['/account', '/account/password', '/auth/check-email', '/auth/verify', '/auth/reset', '/my-academy/register/risk-fundamentals']) {
     assert.match(await renderApp(path), /<div class="ws-site ws-app">/, `${path} stays on bone`)
   }
 })

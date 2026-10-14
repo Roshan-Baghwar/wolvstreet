@@ -13,6 +13,7 @@ import ChangePassword from '../pages/app/ChangePassword'
 import CheckEmail from '../pages/app/CheckEmail'
 import EventRegistration from '../pages/app/EventRegistration'
 import Register from '../pages/app/Register'
+import ResetPassword from '../pages/app/ResetPassword'
 import SignIn from '../pages/app/SignIn'
 import Verify from '../pages/app/Verify'
 import EnvironmentPage from '../pages/EnvironmentPage'
@@ -46,6 +47,7 @@ export default function App() {
         </Route>
         <Route path="/auth/check-email" element={<CheckEmail />} />
         <Route path="/auth/verify" element={<Verify />} />
+        <Route path="/auth/reset" element={<ResetPassword />} />
         <Route path="/account" element={<RequireSession><Account /></RequireSession>} />
         <Route path="/account/password" element={<RequireSession><ChangePassword /></RequireSession>} />
         <Route path="/my-academy/register/:slug" element={<EventRegistration />} />
