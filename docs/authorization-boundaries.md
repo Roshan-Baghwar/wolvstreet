@@ -191,6 +191,7 @@ After the clean-slate reset the application mounts only the foundation:
 | Class | Routes | Guard |
 |---|---|---|
 | Admin | `/academy/admin/…` (Phase 3 Task 05) | `get_current_admin` |
+| Admin | `/admin/identities/…` (G-3A, Issue #140): exact-address lookup, read, suspend, restore. **ADMIN-only**; STAFF and MENTOR get 403. The suspend and restore actions also re-check the acting identity's ACTIVE status, ADMIN role and request session inside the action's transaction | `get_current_admin` |
 | Identity | `GET /auth/me`, `POST /auth/change-password` (`current_session`); `/academy/me/…` (Phase 3 Task 05, `get_current_user`) | session cookie |
 | Public | `/`, `/health`, `/ready`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/registration-terms` (Issue #94), `POST /auth/register`, `POST /auth/verify-email`, `POST /auth/resend-verification`; `GET /academy/events…` (Phase 3 Task 05), `GET /academy/participation-policy` (OQ-4, Academy spec §9.9.4) | none (state-changing requests still need the application origin, D-44) |
 

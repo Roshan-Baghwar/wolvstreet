@@ -142,6 +142,33 @@ def test_forbidden_does_not_describe_the_missing_role(probe):
     assert response.json() == {"detail": {"code": "forbidden", "message": "You do not have access to this resource."}}
 
 
+# --- The ADMIN identity lifecycle routes (G-3A, Issue #140) ---------------------------
+
+def _admin_identity_routes() -> list[tuple[str, str]]:
+    """Every operation the real application documents under /admin/identities."""
+    target = str(uuid.uuid4())
+    return sorted((method.upper(), path.replace("{identity_id}", target))
+                  for path, operations in app.openapi()["paths"].items()
+                  if path.startswith("/api/v1/admin/identities") for method in operations)
+
+
+def test_admin_identity_routes_are_admin_only_on_every_layer():
+    routes = _admin_identity_routes()
+    # lookup, read, suspend, restore: no deactivation (D1), no listing or search (D4), no state-changing GET
+    assert sorted((method, path.rsplit("/", 1)[-1]) for method, path in routes
+                  if path.endswith(("lookup", "suspend", "restore"))) == [
+        ("POST", "lookup"), ("POST", "restore"), ("POST", "suspend")]
+    assert len(routes) == 4 and [method for method, _ in routes].count("GET") == 1
+    disabled = disabled_session()
+    for method, path in routes:
+        call = getattr(app_client(), method.lower())
+        assert call(path).status_code == 401, path
+        assert call(path, headers=disabled).status_code == 401, path
+        for held in ((), (IdentityRole.STAFF,), (IdentityRole.MENTOR,), (IdentityRole.STAFF, IdentityRole.MENTOR)):
+            headers = auth(make_user(f"{uuid.uuid4().hex}@example.com", *held))
+            assert call(path, headers=headers).status_code == 403, (path, held)
+
+
 # --- Layer separation ---------------------------------------------------------------
 
 IDENTITY_LAYER = ("app/core/deps.py", "app/services/identity.py", "app/models/identity.py",
@@ -149,7 +176,8 @@ IDENTITY_LAYER = ("app/core/deps.py", "app/services/identity.py", "app/models/id
                   "app/services/credentials/policy.py", "app/services/credentials/breach.py",
                   "app/services/auth_sessions.py", "app/core/session_cookie.py", "app/core/request_security.py",
                   "app/core/client_ip.py", "app/services/login_throttle.py", "app/core/api_errors.py",
-                  "app/services/security_email.py")  # D-47: security email is part of the identity layer
+                  "app/services/security_email.py",  # D-47: security email is part of the identity layer
+                  "app/api/routes/identity_admin.py", "app/schemas/identity_admin.py")  # G-3A, Issue #140
 
 # The only application modules the identity/platform-authorisation layer may
 # depend on. Product domains are layered on top of it, never underneath.
@@ -159,7 +187,7 @@ IDENTITY_LAYER_DEPENDENCIES = {
     "app.models", "app.models.enums", "app.models.identity",
     "app.schemas.auth", "app.services.identity", "app.services.auth_sessions", "app.core.session_cookie",
     "app.services.credentials", "app.services.credentials.breach", "app.services.credentials.policy",
-    "app.services.security_email",
+    "app.services.security_email", "app.schemas.identity_admin",
 }
 
 

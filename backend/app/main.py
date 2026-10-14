@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import academy_admin, academy_participant, academy_public, auth, health
+from app.api.routes import academy_admin, academy_participant, academy_public, auth, health, identity_admin
 from app.core.api_errors import INTERNAL_ERROR, request_validation_error
 from app.core.config import get_settings
 from app.core.request_security import RequestOriginGuard
@@ -50,6 +50,7 @@ app.include_router(auth.router, prefix=settings.API_V1_PREFIX)
 app.include_router(academy_public.router, prefix=settings.API_V1_PREFIX)
 app.include_router(academy_participant.router, prefix=settings.API_V1_PREFIX)
 app.include_router(academy_admin.router, prefix=settings.API_V1_PREFIX)
+app.include_router(identity_admin.router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/")

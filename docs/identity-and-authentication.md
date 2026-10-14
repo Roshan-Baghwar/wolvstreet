@@ -15,7 +15,7 @@ maps current vs target. Product intent lives in
 
 | Label | Scope | Sections below |
 |---|---|---|
-| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle; **slice 2**: the security-email worker (send-time tokens, lease and attempt fence, retries, deadline) and the provider abstraction, without a vendor adapter; **slice 3**: verification-email resend and the D-48 bounded overlap; **slice 4**: D-17 pending cleanup; **browser contract surface** (Issue #94): consent-version discovery, the `/auth/verify` link, stable error codes, validation errors that do not echo input; **password reset backend (G-2A)**: request and completion endpoints, reset tokens, the worker's reset purpose, invalidation hooks | *Browser error contract*, *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification*, *Security-email delivery*, *Resend and token overlap*, *Pending cleanup*, *Password reset* |
+| **IMPLEMENTED V2** | Identity model and lifecycle states, roles, credentials (Argon2id, policy, breach check), server-side sessions, cookie authentication, login/logout/me, login throttling, Origin + Fetch Metadata request security, pending-identity login refusal, password change, session concurrency protections; **pending-registration lifecycle slice 1**: registration with consent capture and a request-level limit, registration restart with its verification-email abuse control (cooldown and committed-intent budget), the durable verification-email intent (originating-transaction side of the outbox), credential-bound email verification with its D-20 consent guard and its throttle; **slice 2**: the security-email worker (send-time tokens, lease and attempt fence, retries, deadline) and the provider abstraction, without a vendor adapter; **slice 3**: verification-email resend and the D-48 bounded overlap; **slice 4**: D-17 pending cleanup; **browser contract surface** (Issue #94): consent-version discovery, the `/auth/verify` link, stable error codes, validation errors that do not echo input; **password reset backend (G-2A)**: request and completion endpoints, reset tokens, the worker's reset purpose, invalidation hooks; **ADMIN identity lifecycle backend (G-3A)**: exact-address lookup, read, suspend and restore | *Browser error contract*, *Model*, *Authentication*, *Server-side sessions*, *Password credentials*, *Authorisation primitives*, *Email verification*, *Registration and verification*, *Security-email delivery*, *Resend and token overlap*, *Pending cleanup*, *Password reset*, *ADMIN identity lifecycle* |
 | **IMPLEMENTED (frontend)** | The browser lifecycle on the application host (Issue #98): sign-in, `/auth/me` session restoration, sign-out, the D-18 return-intent module, intent-gated registration with consent discovery, check-email and resend, verification at `/auth/verify`; the D-18 Academy event-registration destination with end-to-end resumption (Issue #106 Slice D-b) | *Frontend lifecycle* |
 | **ARCHITECTURE / TARGET** | What remains of the target: the production transactional email vendor adapter (D-22; vendor selection deferred); publication of the Academy participation policy, without which registration stays closed in production (wording review pending) | *Remaining target lifecycle* |
 | **DEFERRED / OPEN** | Password reset pages (G-2B), MFA, passkeys, social login, email change and others | *Deferred and separate* |
@@ -57,12 +57,13 @@ closed). Only ACTIVE may authenticate: `UserAccount.is_active` is
 `status == ACTIVE`, so any other value is treated as inactive. SUSPENDED and
 DEACTIVATED identities are kept; their existing sessions stop working
 immediately. DEACTIVATED replaces the former DISABLED (revision
-`38eeed05f0b0`). `app/services/identity.py` provides the transitions as
-service operations only (no route): `suspend_identity` (ACTIVE → SUSPENDED)
-and `deactivate_identity` (ACTIVE → DEACTIVATED) lock the identity row and
-revoke every session in the same transaction; `restore_identity`
-(SUSPENDED → ACTIVE) revives no session. Other transitions raise
-`IdentityTransitionError`.
+`38eeed05f0b0`). `app/services/identity.py` provides the transitions:
+`suspend_identity` (ACTIVE → SUSPENDED) and `deactivate_identity`
+(ACTIVE → DEACTIVATED) lock the identity row and revoke every session and
+reset proof in the same transaction; `restore_identity` (SUSPENDED → ACTIVE)
+revives neither. Other transitions raise `IdentityTransitionError`. An ADMIN
+can suspend and restore through the API (see "ADMIN identity lifecycle"
+below); deactivation has no route.
 
 ### Email verification (IMPLEMENTED V2 — credential-bound, D-53)
 
@@ -124,7 +125,7 @@ verified.
 |---|---|
 | STAFF | Operational authority where an endpoint explicitly accepts it. No route uses it yet. |
 | MENTOR | Mentoring/instructor capability where an endpoint explicitly requires it. No route uses it yet. |
-| ADMIN | Platform-wide administrative authority; authorises every admin route (today the Academy admin API, `get_current_admin`) and the future admin console. |
+| ADMIN | Platform-wide administrative authority; authorises every admin route (today the Academy admin API and the identity admin API, `get_current_admin`) and the admin console. |
 
 Full semantics and the authorisation layering are in
 [authorization-boundaries.md](authorization-boundaries.md).
@@ -610,6 +611,59 @@ POST /api/v1/auth/password-reset/complete  {token, new_password}
   T1; concurrent requests), plus the schema, invariants and downgrade in
   `tests/test_postgres_migrations.py`.
 
+## ADMIN identity lifecycle (IMPLEMENTED V2 — G-3A, backend only)
+
+Issue #140, architecture §5.4, §5.6, §8.1. `app/api/routes/identity_admin.py`
+over `admin_suspend_identity` / `admin_restore_identity` in
+`app/services/identity.py`. Every route is ADMIN-only (`get_current_admin`):
+401 without a valid session, 403 `forbidden` for any other role set (STAFF,
+MENTOR and both included).
+
+| Route | Answer |
+|---|---|
+| `POST /admin/identities/lookup {email}` | 200 the identity whose address equals the trimmed, lower-cased input, in any state; 404 `identity_not_found`. POST so the address never appears in a URL or access log; no list, prefix or partial search; the input is bounded, not syntax-checked, so every stored address is findable |
+| `GET /admin/identities/{id}` | 200, or 404 `identity_not_found` |
+| `POST /admin/identities/{id}/suspend` | 200 ACTIVE → SUSPENDED |
+| `POST /admin/identities/{id}/restore` | 200 SUSPENDED → ACTIVE |
+
+- **Body.** `id, email, full_name, status, roles, email_verified_at,
+  created_at, updated_at`; never a credential, session, token or consent.
+  `Cache-Control: no-store` (the session cookie is present).
+- **Refusals, nothing changed.** 409 `identity_invalid_transition` (not in
+  the action's source state: a stale or repeated action is never a silent
+  success), 409 `identity_self_target`, 409 `identity_admin_target` (the
+  target holds ADMIN, in any state), 404 `identity_not_found`. Deactivation
+  has no route (D1).
+- **One transaction.** The self-target check runs first. Then both identity
+  rows are locked in ascending id order — the actor `FOR SHARE`, the target
+  `FOR UPDATE` — so two administrators acting on each other queue rather
+  than deadlock. The actor is re-checked under its lock: still ACTIVE and
+  verified, the request's own session still valid by the canonical rule —
+  unrevoked, before its absolute expiry and before its idle deadline for the
+  actor's roles as re-read under the lock (else 401
+  `authentication_required`), and still holding ADMIN (else 403
+  `forbidden`). The request was authorized from an earlier snapshot, and
+  every concurrent change that could invalidate it — suspension, ADMIN
+  removal, password change or reset — locks the same row `FOR UPDATE` and
+  revokes the actor's sessions in that transaction, so it either committed
+  first and is seen, or waits for the action. Roles are read by query after
+  the lock. The transition then revokes sessions and
+  reset proofs as above. Roles, consent and product participation are never
+  touched.
+- **Log.** After the commit, one line on `wolvstreet.identity_admin`:
+  `identity.lifecycle action=… actor=<id> target=<id> from=… to=…`. Ids and
+  states only, never an address. It is an application log, not a durable
+  audit trail (D5).
+- **Tests.** `tests/test_identity_admin.py` (SQLite: authorization, Origin
+  guard, lookup, the state × action matrix, side effects, guards, the actor
+  re-check, lock order, log line), the route probe in
+  `tests/test_authorization_boundaries.py`, and
+  `tests/test_postgres_identity_admin.py` (two admins on one target,
+  suspension against login in both orders, the actor losing ADMIN, being
+  suspended or having its password reset in flight, the actor's own login in
+  flight, the target gaining ADMIN in flight, two admins acting on each
+  other).
+
 ## Maintenance entrypoint
 
 `python -m app.scripts.maintenance` (`app/scripts/maintenance.py`, Issue #90
@@ -721,8 +775,14 @@ implementation detail unless a decision constrains them (see
 - **Token purge job** for consumed/expired `email_verification_token` and
   `password_reset_token` rows: not built (implementation detail of the
   target lifecycle).
-- **Admin lifecycle routes / admin UI** for suspend, restore and deactivate:
-  the services exist; no route or screen.
+- **Identity admin UI (G-3B)**: no screen yet for the G-3A API.
+- **Deactivation route, admin-on-admin lifecycle actions, a durable identity
+  audit trail and step-up re-authentication**: not offered (Issue #140 D1,
+  D2, D5, D7).
+- **Administrator recovery** (Issue #140 D8, operational gap): if no
+  administrator can act, nothing in the API or CLI restores an identity or
+  promotes an existing one (`create_admin` refuses an existing address).
+  Recovery is direct database access or a new administrator address.
 
 ## Authentication (Phase 03B)
 
