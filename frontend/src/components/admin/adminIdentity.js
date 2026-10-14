@@ -93,6 +93,7 @@ export const LOOKUP_MESSAGES = {
   empty: 'Enter the identity’s full email address.',
   invalid: 'Enter the identity’s full email address, up to 320 characters.',
   'not-found': 'No identity has exactly this email address.',
+  gone: 'This identity can no longer be found. Nothing was changed. Look it up again by its email address.',
   'origin-rejected': 'The lookup couldn’t be sent. Reload the page and try again.',
   unreachable: 'WOLVSTREET could not be reached. Nothing was changed. Try again.',
   failed: 'The lookup could not be completed. Nothing was changed. Try again.',
@@ -103,6 +104,7 @@ const VERB = { suspend: 'suspended', restore: 'restored' }
 // What an action's refusal or lost answer says, and what follows:
 //   refresh  the identity is read again at once (409: its state decides)
 //   unknown  the outcome is unknown: no action is offered until a deliberate reload
+//   gone     the identity no longer exists: the loaded one is cleared, never left with an action
 export function actionRefusal(kind, action) {
   switch (kind) {
     case 'stale': return { message: `This identity’s status had changed, so it wasn’t ${VERB[action]}. Nothing was changed. Its current state is shown.`, refresh: true }
@@ -110,7 +112,7 @@ export function actionRefusal(kind, action) {
     case 'admin': return { message: 'This action isn’t available for an administrator’s account. Nothing was changed. Its current state is shown.', refresh: true }
     case 'unreachable': return { message: `The outcome is unknown: the identity may or may not have been ${VERB[action]}. Nothing will be sent again by itself. Reload the identity to check.`, unknown: true }
     case 'origin-rejected': return { message: 'This change couldn’t be sent. Nothing was changed. Reload the identity and try again.', unknown: false }
-    case 'not-found': return { message: 'This identity can no longer be found. Nothing was changed.', unknown: false }
+    case 'not-found': return { message: LOOKUP_MESSAGES.gone, gone: true }
     default: return { message: 'The change was not accepted. Nothing was changed. Reload the identity to check its state.', unknown: false }
   }
 }

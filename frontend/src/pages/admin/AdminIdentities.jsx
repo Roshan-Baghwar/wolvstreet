@@ -48,6 +48,13 @@ export default function AdminIdentities() {
   }
 
   const show = (identity, notice = null) => setResult(current => ({ identity, notice, unknown: false, round: (current?.round ?? 0) + 1 }))
+  // The identity no longer exists: nothing of it, and no action, stays on
+  // the page; the lookup form says so.
+  const gone = () => {
+    setResult(null)
+    setLookupError('gone')
+    setLookupAttempt(value => value + 1)
+  }
   const uncertain = notice => setResult(current => ({ ...current, notice, unknown: true, round: current.round + 1 }))
 
   const onLookup = submitted => {
@@ -80,8 +87,8 @@ export default function AdminIdentities() {
     } catch (error) {
       const kind = identityFailure(error)
       if (onAccessLost(kind)) return
-      const lost = kind === 'not-found' ? 'This identity can no longer be found.' : 'The identity could not be reloaded, so its current state is unknown.'
-      uncertain({ text: [message, lost].filter(Boolean).join(' '), tone: 'error' })
+      if (kind === 'not-found') return gone()
+      uncertain({ text: [message, 'The identity could not be reloaded, so its current state is unknown.'].filter(Boolean).join(' '), tone: 'error' })
     }
   }
 
@@ -96,7 +103,8 @@ export default function AdminIdentities() {
       const kind = identityFailure(error)
       if (onAccessLost(kind)) return
       const refusal = actionRefusal(kind, action)
-      if (refusal.refresh) await reread(id, refusal.message)
+      if (refusal.gone) gone()
+      else if (refusal.refresh) await reread(id, refusal.message)
       else if (refusal.unknown) uncertain({ text: refusal.message, tone: 'error' })
       else setResult(current => ({ ...current, notice: { text: refusal.message, tone: 'error' }, round: current.round + 1 }))
     }

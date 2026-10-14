@@ -188,6 +188,40 @@ test('unknown outcome: stated, never sent again or read by itself; no action unt
   }
 })
 
+test('an identity no longer found at action time: cleared, no action left, nothing retried', async ({ page }) => {
+  await signIn(page)
+  const seen = recordRequests(page)
+  await page.goto('/admin/identities')
+  const notFound = route => route.fulfill({ status: 404, json: { detail: { code: 'identity_not_found', message: 'x' } } })
+
+  // The action itself answers 404.
+  await find(page, admin.identities_lost_email)
+  await page.route(`**${API}/*/suspend`, notFound)
+  await result(page).getByRole('button', { name: 'Suspend identity' }).click()
+  await panel(page).getByRole('button', { name: 'Suspend identity' }).click()
+  await expect(page.locator('.ws-form-error')).toHaveText('Error: This identity can no longer be found. Nothing was changed. Look it up again by its email address.')
+  await expect(page.locator('.ws-form-error')).toBeFocused()
+  await expect(result(page)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Suspend|Restore|Reload/ })).toHaveCount(0)
+  await page.waitForTimeout(1000)
+  expect(posts(seen, 'suspend')).toBe(1)
+  expect(seen.filter(({ call }) => call.startsWith('GET'))).toHaveLength(0)
+  await page.unrouteAll({ behavior: 'wait' })
+
+  // A 409 whose re-read answers 404.
+  await find(page, admin.identities_lost_email)
+  await page.route(`**${API}/*/suspend`, route => route.fulfill({ status: 409, json: { detail: { code: 'identity_invalid_transition', message: 'x' } } }))
+  await page.route(/\/api\/v1\/admin\/identities\/[0-9a-f-]{36}$/, notFound)
+  await result(page).getByRole('button', { name: 'Suspend identity' }).click()
+  await panel(page).getByRole('button', { name: 'Suspend identity' }).click()
+  await expect(page.locator('.ws-form-error')).toContainText('This identity can no longer be found.')
+  await expect(result(page)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Suspend|Restore|Reload/ })).toHaveCount(0)
+  expect(posts(seen, 'suspend')).toBe(2)
+  expect(seen.filter(({ call }) => call.startsWith('GET'))).toHaveLength(1)
+  await page.unrouteAll({ behavior: 'wait' })
+})
+
 test('access lost mid-session: 403 forbidden replaces the console; 401 is the session’s', async ({ page }) => {
   await signIn(page)
   await page.goto('/admin/identities')

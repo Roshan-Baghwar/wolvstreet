@@ -139,6 +139,13 @@ test('failures by status and code: 409 reloads, a lost answer is unknown and nev
     assert.match(lost.message, new RegExp(`outcome is unknown: the identity may or may not have been ${action === 'suspend' ? 'suspended' : 'restored'}`))
   }
   for (const kind of ['origin-rejected', 'not-found', 'failed']) assert.match(actionRefusal(kind, 'suspend').message, /Nothing was changed/)
+  for (const action of ['suspend', 'restore']) {
+    const gone = actionRefusal('not-found', action)
+    assert.equal(gone.gone, true, 'a vanished identity is cleared, never left with its action')
+    assert.equal(gone.refresh, undefined)
+    assert.equal(gone.unknown, undefined)
+    assert.match(gone.message, /can no longer be found\. Nothing was changed\./)
+  }
   assert.equal(LOOKUP_MESSAGES['not-found'], 'No identity has exactly this email address.')
 })
 

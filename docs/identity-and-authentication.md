@@ -674,7 +674,8 @@ MENTOR and both included).
   administrator or an identity holding ADMIN; these are affordances only,
   and the server decides. Each action is confirmed with its consequences and
   sent once (one request in flight at a time). A 409 reads the identity again
-  at once and says why; a lost answer (network failure, 5xx) is reported as
+  at once and says why; a 404 clears the identity from the page, leaving no
+  action; a lost answer (network failure, 5xx) is reported as
   an unknown outcome, nothing is sent or read again by itself, and no action
   is offered until a deliberate reload. 401 and 403 `forbidden` go to the
   console's access-loss handling. Tests: `frontend/tests/adminIdentities.test.mjs`
