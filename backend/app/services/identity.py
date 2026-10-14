@@ -190,6 +190,95 @@ def restore_identity(session: Session, user_id) -> UserAccount:
     return _transition(session, user_id, AccountStatus.SUSPENDED, AccountStatus.ACTIVE)
 
 
+# --- ADMIN identity lifecycle (G-3A, Issue #140) ---------------------------------
+#
+# An ADMIN suspends or restores another identity through the services above.
+# Deactivation is not offered (Issue #140 D1). One transaction:
+#
+#   1. refuse a self-target before anything is locked or read;
+#   2. lock both identity rows in ascending id order -- the actor FOR SHARE,
+#      the target FOR UPDATE -- so two administrators acting on each other
+#      queue instead of deadlocking;
+#   3. re-check the actor: still ACTIVE, verified and holding ADMIN (the
+#      request was authorized from an earlier snapshot; a concurrent
+#      suspension or ADMIN removal of the actor locks its row FOR UPDATE, so
+#      it has either committed and is seen here or waits for this commit);
+#   4. refuse a target that holds ADMIN (D2: admin-on-admin is not offered);
+#   5. apply the transition, which revokes sessions and reset proofs as above.
+#
+# Roles are read with an explicit query after the row lock, never from an
+# already-loaded ``role_grants`` collection: the actor's was loaded when the
+# request resolved its session. The caller commits.
+
+class AdminLifecycleRefused(Exception):
+    """An ADMIN lifecycle action refused before any change."""
+
+
+class ActingIdentityNotActive(AdminLifecycleRefused):
+    """The acting identity is gone, no longer ACTIVE or unverified."""
+
+
+class ActingIdentityNotAdmin(AdminLifecycleRefused):
+    """The acting identity no longer holds ADMIN."""
+
+
+class SelfTargetRefused(AdminLifecycleRefused):
+    """An ADMIN may not change their own lifecycle state (D3)."""
+
+
+class AdminTargetRefused(AdminLifecycleRefused):
+    """The target holds ADMIN; admin-on-admin lifecycle actions are not offered (D2)."""
+
+
+class IdentityNotFound(AdminLifecycleRefused, LookupError):
+    """No identity has that id."""
+
+
+def roles_of(session: Session, user_id: uuid.UUID) -> frozenset[IdentityRole]:
+    """The identity's roles as currently stored, read by query."""
+    return frozenset(session.exec(select(UserRole.role).where(UserRole.user_id == user_id)).all())
+
+
+def _share_lock_identity(session: Session, user_id: uuid.UUID) -> Optional[UserAccount]:
+    return session.exec(
+        select(UserAccount).where(UserAccount.id == user_id)
+        .with_for_update(read=True).execution_options(populate_existing=True)
+    ).first()
+
+
+def _admin_lifecycle(session: Session, actor_id: uuid.UUID, target_id: uuid.UUID, apply) -> UserAccount:
+    if actor_id == target_id:
+        raise SelfTargetRefused()
+    locked = {}
+    for user_id in sorted((actor_id, target_id)):
+        lock = lock_identity if user_id == target_id else _share_lock_identity
+        locked[user_id] = lock(session, user_id)
+    actor, target = locked[actor_id], locked[target_id]
+    if actor is None or actor.status != AccountStatus.ACTIVE or actor.email_verified_at is None:
+        raise ActingIdentityNotActive()
+    if IdentityRole.ADMIN not in roles_of(session, actor_id):
+        raise ActingIdentityNotAdmin()
+    if target is None:
+        raise IdentityNotFound()
+    if IdentityRole.ADMIN in roles_of(session, target_id):
+        raise AdminTargetRefused()
+    return apply(target_id)
+
+
+def admin_suspend_identity(session: Session, *, actor_id: uuid.UUID, target_id: uuid.UUID,
+                           now: Optional[datetime] = None) -> UserAccount:
+    """``actor_id`` suspends ``target_id`` (ACTIVE -> SUSPENDED); see above.
+    Raises an ``AdminLifecycleRefused`` or ``IdentityTransitionError`` with
+    nothing staged."""
+    return _admin_lifecycle(session, actor_id, target_id, lambda user_id: suspend_identity(session, user_id, now=now))
+
+
+def admin_restore_identity(session: Session, *, actor_id: uuid.UUID, target_id: uuid.UUID) -> UserAccount:
+    """``actor_id`` restores ``target_id`` (SUSPENDED -> ACTIVE); no session
+    or reset proof comes back. Raises as ``admin_suspend_identity``."""
+    return _admin_lifecycle(session, actor_id, target_id, lambda user_id: restore_identity(session, user_id))
+
+
 # --- Login (D-09, D-17, D-39, D-45) ---------------------------------------------
 #
 #   verify_login        read the identity, END the read transaction, then run

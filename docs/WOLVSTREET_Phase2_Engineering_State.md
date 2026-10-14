@@ -590,7 +590,7 @@ subsection only summarises.
 | Pending login | Correct password on a pending identity → `403 email_verification_required`, no session | D-45 |
 | Password change | `POST /auth/change-password`: current password verified, all sessions revoked, one new session for the changing browser, throttled per identity | D-10, D-29 |
 | Session concurrency | `UserAccount` row as serialization anchor; session creation re-checks state and credential hash under `FOR SHARE`; no lock held during hashing; PostgreSQL race tests in CI | D-36, D-39 |
-| Lifecycle services | `suspend_identity`, `deactivate_identity`, `restore_identity` as services only (no route, no admin UI) | D-11, D-19 |
+| Lifecycle services | `suspend_identity`, `deactivate_identity`, `restore_identity`. ADMIN-only API for suspend and restore (G-3A, Issue #140): `POST /admin/identities/lookup` (exact address), `GET /admin/identities/{id}`, `POST /admin/identities/{id}/suspend` and `/restore`; self-targets and identities holding ADMIN refused (409); the actor re-checked under its row lock, both rows locked in ascending id order; post-commit log line with ids and states only. No deactivation route, no admin UI (G-3B), no durable audit trail | D-11, D-19; Issue #140 |
 | Registration (slice 1) | `POST /auth/register`: fields + accepted Terms/Privacy versions (must match the configured published versions); candidate password screened and Argon2id-hashed before one short transaction on the identity row; identity change + two `legal_consent` rows + one verification-email intent commit together; generic 202 for new, restarted and unchanged; no token, email or session | D-06, D-08, D-17, D-20, D-21, D-51, D-52.1 |
 | Registration restart (slice 1) | Registration for a `PENDING_VERIFICATION` address replaces the candidate credential (`hashed_password`) and name, deletes unconsumed tokens, cancels unsent verification intents and commits a new intent, atomically; `created_at` (7-day pending deadline) unchanged; any other state is left unchanged. Gated first, under the identity lock, by the D-49 cooldown and the D-50/D-52.5 rolling budget of committed verification intents (all states count); a refused restart changes nothing. Registration requests are limited per client IP before any Argon2id work | D-17, D-49, D-50, D-52.2, D-52.5, D-53 |
 | Verification-email intent (slice 1) | `security_email_intent` outbox rows (purpose, state PENDING/SENT/FAILED/CANCELLED, send deadline, attempt scheduling, failure class); at most one unsent per identity and purpose; no token, URL, body, recipient or credential; tokens now belong to an intent (`intent_id`); revision `fbf22b5d1b4c` | D-51, D-52.2, D-52.3, D-52.4, D-52.6 |
@@ -655,8 +655,9 @@ Terms and Privacy pages (Layer 1 C-21, launch blocker).
 - **Layer 2+ identity redesign** — out of scope; Layer 1 is the identity.
 - **Infrastructure for sophistication alone** — no Redis, Kafka, RabbitMQ or
   event bus; the outbox is PostgreSQL-backed (D-04, D-51, Layer 1 §12.1).
-- Admin lifecycle routes and admin UI, session-management UI and email change
-  are not part of the next seam.
+- The identity admin UI (G-3B), a deactivation route, admin-on-admin lifecycle
+  actions, session-management UI and email change are not part of the next
+  seam. The ADMIN suspend/restore API exists (G-3A, Issue #140).
 
 **Frontend.** The frontend authentication lifecycle (registration,
 verification page, sign-in, account screens) follows the backend lifecycle
