@@ -1,8 +1,8 @@
 # WOLVSTREET — Phase 2 Engineering State
 
 **Status:** Engineering checkpoint (not a product specification)
-**Checkpoint baseline:** `dev` at `118513d` (merge of PR #93, local SMTP catcher), 2026-10-08, plus the Issue #94 browser contract surface and the Issue #98 frontend lifecycle (through PR #102, `3dd00f9`) recorded below, plus the Academy OQ-4 acknowledgement contract agreed in Issue #106 and its backend (Slices A–C, through PR #112, `8c48d4d`), and the frontend registration journey (Slice D-a, PR #115, `800b20f`; Slice D-b, PR #116, `aed3dd3`; Slice D complete; close-out PR #117, `d914694`), plus the Academy admin console, Milestones B-1 to B-3 (PR #118, `73fa25f`; PR #119, `5b85b76`; PR #120, `9f4905b`; PR #121, `8aea2cb`), frontend only, plus the post-smoke-test work of 2026-10-12: the documentation checkpoint (PR #122, `59ab8f4`), the F-1 registration-bridge fix (PR #123, `cec009a`), the FQ-20 reversal recorded (PR #124, `9dc1a16`) and the WOLVSTREET Access screen with standalone WOLVSTREET ID creation (PR #125, `71ac443`), frontend and documentation only. **Current `dev`: `71ac443`, 2026-10-12.** Earlier checkpoints: `e23dc0f` (PR #82, D-53 recorded), `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
-**Alembic head:** `91f916993193` (Academy registration acknowledgement evidence, OQ-4 Slice C). Active lineage: `67d220efa493` (V2 foundation baseline) → `36509b07b02c` → `15cfe65f434a` → `3ae223a8368d` → `38eeed05f0b0` → `643cc0a017ba` → `d27a193d68ca` → `fbf22b5d1b4c` → `5c8e2a7d4f19` → `1a3c9ef407e6` → `91f916993193` (§6.1, §7.2)
+**Checkpoint baseline:** `dev` at `118513d` (merge of PR #93, local SMTP catcher), 2026-10-08, plus the Issue #94 browser contract surface and the Issue #98 frontend lifecycle (through PR #102, `3dd00f9`) recorded below, plus the Academy OQ-4 acknowledgement contract agreed in Issue #106 and its backend (Slices A–C, through PR #112, `8c48d4d`), and the frontend registration journey (Slice D-a, PR #115, `800b20f`; Slice D-b, PR #116, `aed3dd3`; Slice D complete; close-out PR #117, `d914694`), plus the Academy admin console, Milestones B-1 to B-3 (PR #118, `73fa25f`; PR #119, `5b85b76`; PR #120, `9f4905b`; PR #121, `8aea2cb`), frontend only, plus the post-smoke-test work of 2026-10-12: the documentation checkpoint (PR #122, `59ab8f4`), the F-1 registration-bridge fix (PR #123, `cec009a`), the FQ-20 reversal recorded (PR #124, `9dc1a16`) and the WOLVSTREET Access screen with standalone WOLVSTREET ID creation (PR #125, `71ac443`), frontend and documentation only, then the work of 2026-10-12 to 2026-10-14 recorded at the M-1 reconciliation (Issue #145; decisions in Issue #144): the checkpoint after Access (PR #126, `b4111ef`), the F-2 and F-3 fixes (PR #127, `46072c9`; PR #128, `f0eafd8`), the account layer D-1 and D-2 (PR #131, `c1887a2`; PR #133, `26ba6fb`), password change G-1 (PR #135, `18b148d`), password reset G-2A and G-2B (PR #137, `fe2e2c0`; PR #139, `145be75`) and ADMIN identity suspend and restore G-3A and G-3B (PR #141, `70a5067`; PR #143, `d97940c`). **Current `dev`: `d97940c`, 2026-10-14.** Previous checkpoint: `71ac443` (PR #125, 2026-10-12). Earlier checkpoints: `e23dc0f` (PR #82, D-53 recorded), `527eea4` (PR #45, Task 06), `051c52d` (Task 09), Task 10 (PR #49)
+**Alembic head:** `c4e7a19b2d63` (password reset tokens and the `PASSWORD_RESET` security-email purpose, G-2A). Active lineage: `67d220efa493` (V2 foundation baseline) → `36509b07b02c` → `15cfe65f434a` → `3ae223a8368d` → `38eeed05f0b0` → `643cc0a017ba` → `d27a193d68ca` → `fbf22b5d1b4c` → `5c8e2a7d4f19` → `1a3c9ef407e6` → `91f916993193` → `c4e7a19b2d63` (§6.1, §7.2)
 
 > **Where WOLVSTREET v2 stands (2026-10-06).** v2 is a clean architectural
 > reset; legacy implementation and documentation are **not** compatibility
@@ -193,9 +193,16 @@ Layer 1 authentication tasks (canonical record:
 | — | Milestone B-3, Academy registration roster (Issue #106): a read-only Registrations section on the admin event page, in every event status, from the existing `GET /academy/admin/events/{id}/registrations` (its own read; loading, failure, empty and populated are distinct, and a failed read never looks empty; Refresh re-reads only the roster). Grouped Confirmed, Waitlisted, Cancelled: confirmed and cancelled in the response's order, the waitlist sorted by `waitlisted_at` then id (the service's FIFO order), with no positions. Each row: name, email, the current status with that status's time only, first registration, a suspension marker and the current policy acknowledgement (or that none is recorded). Never an ID or `cancellation_reason`; no row controls. **V1 trade-off:** the endpoint is unpaginated and every row is rendered, with no client-side paging; larger rosters need server pagination, a separate backend task. The e2e harness seeds a roster ADMIN, four participants and three events through the real services. No backend change | **IMPLEMENTED V2** (frontend) | Issue #106 B-3 contract |
 | — | F-1 fix (Issue #106, PR #123), from the 2026-10-11 browser smoke test: the anonymous event-registration bridge and an `academy.event.register` intent on `/auth/register` offer sign-in or account creation only while the live event could be confirmed (`canConfirm`: published, `registration_open`, a place or a waitlist), the same rule as the public Register action and the destination; otherwise the event's state, "This event isn't available", a neutral loading state or a retry, and that event's held intent is dropped. The destination and the server still decide at registration. No backend change | **IMPLEMENTED V2** (frontend) | Issue #106 F-1 |
 | — | WOLVSTREET Access screen and standalone WOLVSTREET ID (Issue #106, PR #125; FQ-20 reversed, PR #124): `AccessLayout` around `/auth/sign-in` and `/auth/register` on the C3 ink plane (the only application surface there; header included), a two-link switch with `aria-current`, the four environments with their public descriptions and no rollout or availability state; `/auth/register` creates an ID with no intent (an event intent adds the event context and keeps the F-1 gate); an intent-less ID leads to `/account` after verification and sign-in, with nothing registered; "WOLVSTREET ID" in user-facing copy; the application header shows "Back to WOLVSTREET" on the Access screen (`siteUrl()`, build-time `VITE_SITE_ORIGIN`) and a Sign in link elsewhere for signed-out visitors; public `/access` explains the participation journey and the principle (one ID; each environment owns its participation rules) without rollout state. Production account creation stays fail-closed (no Terms/Privacy version). No backend change | **IMPLEMENTED V2** (frontend) | UX spec §12.4; C3 foundation |
-| — | Smoke-test defects F-2 (roster secondary lines rendered as uppercase micro-caps, so the case-sensitive policy identifier is shown in capitals) and F-3 (closing an admin confirmation panel without acting drops keyboard focus to the page instead of returning it to its trigger): both approved by the Council as small, separate fixes in Issue #106, not yet implemented | **OPEN** (approved fixes) | Issue #106 smoke report |
-| — | **Known backend gap** (recorded in B-2a, not fixed): `POST /academy/admin/sessions/{id}/complete` (`complete_session`, `backend/app/services/academy_events.py`) does not check the time, so a scheduled session can be marked completed before its scheduled end. The admin UI warns and requires an explicit confirmation; that is not a server guarantee. Whether the backend should refuse it awaits a separate decision | **OPEN** (decision pending) | Issue #106 B-2 contract §4 |
-| **Next** | Two tracks (Issue #106, 2026-10-12; §10). **Engineering continues:** this documentation checkpoint; then a dashboard UX proposal for the signed-in `/account` as a separate increment; the approved F-2/F-3 fixes; later environments scoped independently. **Launch workstreams, on hold** for budget, domain, hosting and legal review: the email provider (D-22; no paid commitment), the Terms/Privacy pages on public-site routes and their publication, the OQ-4 wording and its publication, password recovery (D-10, a public-launch requirement), deployment acceptance against the launch checklist (§10.1), then a `dev` → `main` readiness review, which plans the release and doesn't authorise the merge. The 2026-10-11 release sequence's steps 1–3 are done (checkpoint #122, smoke test, F-1 in #123). **Separately scoped:** the safe identity suspension/deactivation operator path; the `complete_session` decision above; roster pagination, if rosters outgrow one response | **IN PROGRESS** (engineering track) | §7.2, §10 |
+| — | D-1, the account layer (Issue #130, PR #131, `c1887a2`): "Your WOLVSTREET" on `/account`, the thin signed-in home: who is signed in and where they can go, the four environments as peers without rollout status, the admin console linked for the admin role only; not an aggregated dashboard | **IMPLEMENTED V2** (frontend) | `frontend/src/pages/app/Account.jsx` |
+| — | D-2, Your Academy events (Issue #132, PR #133, `26ba6fb`): the server's upcoming group of Academy registrations on `/account`, from `GET /academy/me/registrations`; no cancel, join, resources or history | **IMPLEMENTED V2** (frontend) | `frontend/src/pages/app/Account.jsx` |
+| G-1 | Self-service password change page (Issue #134, PR #135, `18b148d`): `/account/password` on `POST /auth/change-password` (D-29) | **IMPLEMENTED V2** (frontend) | `frontend/src/pages/app/ChangePassword.jsx`; [frontend/README.md](../frontend/README.md) |
+| G-2A | Password reset backend (Issue #136, PR #137, `fe2e2c0`): `POST /auth/password-reset/request` (always 202) and `POST /auth/password-reset/complete` (every session revoked, none created), reset tokens and the worker's `PASSWORD_RESET` purpose (revision `c4e7a19b2d63`) | **IMPLEMENTED V2** | [identity-and-authentication.md](identity-and-authentication.md) *Password reset* |
+| G-2B | Password reset frontend (Issue #138, PR #139, `145be75`): `/auth/forgot` (request page, sign-in entry) and `/auth/reset` (the reset link's consumer), with browser journeys against the real API and mailbox | **IMPLEMENTED V2** (frontend) | `frontend/src/pages/app/ForgotPassword.jsx`, `ResetPassword.jsx` |
+| G-3A | ADMIN identity suspend and restore API (Issue #140, PR #141, `70a5067`): lookup by exact address, read, suspend, restore under `/admin/identities` (§7.2 *Lifecycle services*) | **IMPLEMENTED V2** | `backend/app/api/routes/identity_admin.py` |
+| G-3B | ADMIN identity console screen (Issue #142, PR #143, `d97940c`): `/admin/identities`, exact-address lookup, suspend and restore with confirmations | **IMPLEMENTED V2** (frontend) | `frontend/src/pages/admin/AdminIdentities.jsx` |
+| — | Smoke-test defects F-2 (roster secondary lines rendered as uppercase micro-caps, so the case-sensitive policy identifier is shown in capitals) and F-3 (closing an admin confirmation panel without acting drops keyboard focus to the page instead of returning it to its trigger): both approved by the Council as small, separate fixes in Issue #106; F-2 fixed in PR #127 (`46072c9`), F-3 in PR #128 (`f0eafd8`), frontend only | **CLOSED** | Issue #106 smoke report; PRs #127, #128 |
+| — | **Known backend gap** (recorded in B-2a, not fixed): `POST /academy/admin/sessions/{id}/complete` (`complete_session`, `backend/app/services/academy_events.py`) does not check the time, so a scheduled session can be marked completed before its scheduled end. The admin UI warns and requires an explicit confirmation; that is not a server guarantee. Decided in Issue #144 (option (ii)): the backend will refuse completion before the session's `starts_at`; once it has started, staff complete it manually; nothing completes by time (OQ-10 stays open) | **DECIDED, not implemented** (planned for A-2) | Issue #106 B-2 contract §4; Issue #144 |
+| **Next** | Decided in Issue #144 (2026-10-14; §10): **Layer 1 first.** Desk stays on hold under the existing guardrail; Lab, Floor and Mind stay deferred. Academy has two separate exit gates: **Gate F**, feature-complete for the agreed initial scope (a1–a7 and the `complete_session` guard above), and **Gate L**, operational launch readiness (§10.1). Passing Gate F is not launch readiness. Order: this reconciliation (M-1, Issue #145), then A-1 (participant a1–a4), then A-2 (admin a5–a7 and the guard), each separately scoped and authorized. Deferred from both gates: hosts and tags, participant directory, Academy-level participant suspension, cross-event reporting and summary screens, extra event-list pages, OQ-6 completion display, CSV export and roster pagination, Academy profile, STAFF operations (OQ-16), notifications (OQ-5), auto-completion (OQ-10) and walk-in registration. Scope and acceptance criteria: Issue #144 | **IN PROGRESS** (M-1) | §10; Issue #144 |
 | — | Transactional email vendor adapter | **DEFERRED** (vendor selection) | §7.2 |
 
 ---
@@ -647,17 +654,31 @@ Terms and Privacy pages (Layer 1 C-21, launch blocker).
 
 **DEFERRED / SEPARATE** (not part of the next seam):
 
-- **Password recovery (reset).** Its policy is locked (D-10, Layer 1 §6.5)
-  and it will share the D-51/D-52 email substrate, but it is a separate,
-  later task and is not part of the pending flow (§5.2).
+- ~~**Password recovery (reset).**~~ **Done**: the backend (G-2A, PR #137)
+  and the `/auth/forgot` and `/auth/reset` pages (G-2B, PR #139), on the
+  D-51/D-52 email substrate (D-10, Layer 1 §6.5). Outside development and
+  test no reset email is delivered until a vendor adapter exists (D-22).
 - **MFA, passkeys, social/federated login, magic-link and email-OTP login,
   username and phone** — DEFERRED (Layer 1 §12.1).
 - **Layer 2+ identity redesign** — out of scope; Layer 1 is the identity.
 - **Infrastructure for sophistication alone** — no Redis, Kafka, RabbitMQ or
   event bus; the outbox is PostgreSQL-backed (D-04, D-51, Layer 1 §12.1).
 - A deactivation route, admin-on-admin lifecycle actions, session-management
-  UI and email change are not part of the next seam. The ADMIN suspend/restore
-  API (G-3A, Issue #140) and its console screen (G-3B, Issue #142) exist.
+  UI and email change are not part of the next seam. ADMIN suspend and
+  restore exist (*Lifecycle services* above; G-3A and G-3B in §2).
+- **Open follow-ups, no decision implied** (recorded from the Issue #144
+  audit):
+  - no durable identity audit trail: an ADMIN suspend or restore writes an
+    application log line only (`backend/app/api/routes/identity_admin.py`,
+    module docstring);
+  - no MFA for ADMIN (MFA is deferred, Layer 1 §12.1);
+  - no sign-out-everywhere endpoint: the `SIGN_OUT_ALL` revocation reason
+    exists (`backend/app/models/enums.py`) but no route uses it.
+- **Recorded design, not an open item:** the breached-password check fails
+  open by design (`backend/app/services/credentials/breach.py`). If the
+  provider cannot be reached, the local password policy still applies and the
+  password is accepted, so during a provider outage a password that appears
+  in breach lists is not screened.
 
 **Frontend.** The frontend authentication lifecycle (registration,
 verification page, sign-in, account screens) follows the backend lifecycle
@@ -842,11 +863,12 @@ change after product/architecture review, especially as the open decisions in
    - deployment acceptance.
    ~~Agreed release sequence (Issue #106, 2026-10-11): checkpoint, smoke
    test, defect fixes~~ — **done** (PR #122; the smoke report in Issue #106;
-   F-1 in PR #123; F-2 and F-3 approved and still open). The `dev` → `main`
+   F-1 in PR #123; F-2 and F-3 in PRs #127 and #128). The `dev` → `main`
    review moved to the launch track below.
    ~~Access screen and standalone WOLVSTREET ID~~ — **done** (PR #125).
-5. Password recovery (D-10), on the same security-email substrate: a
-   public-launch requirement, now launch track (b) below.
+5. ~~Password recovery (D-10), on the same security-email substrate~~ —
+   **done** (G-2A, PR #137; G-2B, PR #139). Real delivery still needs the
+   vendor adapter (launch gate below).
 6. Lab domain model & persistence design (from the Lab spec, including the V2
    billing design; no legacy migration), then Lab implementation slices.
 7. Experience / frontend integration (participant and member workspaces,
@@ -856,30 +878,47 @@ change after product/architecture review, especially as the open decisions in
 8. Applied practice capabilities.
 9. Later: simulation / trading infrastructure.
 
-**Two tracks from 2026-10-12 (Issue #106).** Production launch is blocked by
-budget, domain, hosting and legal review, which are Roshan's. That does not
-stop engineering, and engineering does not weaken the launch gates.
+**Direction from 2026-10-14 (decided in Issue #144, the canonical record).**
+Production launch is still blocked by budget, domain, hosting and legal
+review, which are Roshan's. That does not stop engineering, and engineering
+does not weaken the launch gates. The 2026-10-12 tracks (Issue #106) are done
+on the engineering side: the checkpoint (PR #126), the F-2 and F-3 fixes
+(PRs #127, #128), the `/account` layer (D-1, D-2) and, from the launch track,
+password recovery (G-2A, G-2B).
 
-- **(a) Engineering, continuing:**
-  1. this documentation checkpoint;
-  2. the F-2 and F-3 fixes, each a small PR;
-  3. a dashboard UX proposal for the signed-in `/account`, then its
-     smallest slice, as a separate product increment. It uses only what
-     the existing APIs support and invents no participation, eligibility or
-     Lab/Floor/Mind state;
-  4. later environments, each scoped against the shared identity and
-     participation boundary rather than cloned from Academy.
-- **(b) Launch workstreams, on hold until their prerequisites exist:**
-  1. the email provider (D-22): no paid commitment; a vendor-neutral
-     no-cost comparison may be posted first; then the adapter;
-  2. the Terms/Privacy pages on public-site routes, with Roshan's
-     legally reviewed text;
-  3. password recovery (D-10), on the same email foundation;
-  4. the OQ-4 wording: legal review and Roshan's approval, then the
-     frontend knows the version before the backend publishes it;
-  5. deployment acceptance on the real staging topology (§10.1);
-  6. a `dev` → `main` release-readiness review. It plans the release and
-     doesn't authorise the merge; green CI alone never starts it.
+- **Layer 1 first.** Desk stays on hold under the existing guardrail; Lab,
+  Floor and Mind stay deferred.
+- **Academy has two separate exit gates:**
+  - **Gate F**, feature-complete for the agreed initial scope: participant
+    a1–a4 (cancel, event view with join details, registrant resources,
+    registration and attendance history), admin a5–a7 (attendance,
+    registration cancel and promote, resources, as UI) and the
+    `complete_session` guard (option (ii)). Acceptance criteria are in
+    Issue #144.
+  - **Gate L**, operational launch readiness, on hold until its inputs
+    exist:
+    1. the email provider (D-22): no paid commitment; then the adapter;
+    2. the Terms/Privacy pages on public-site routes, with Roshan's legally
+       reviewed text;
+    3. the OQ-4 wording: legal review and Roshan's approval, then the
+       frontend knows the version before the backend publishes it;
+    4. deployment acceptance on the real staging topology (§10.1);
+    5. a `dev` → `main` release-readiness review. It plans the release and
+       doesn't authorise the merge; green CI alone never starts it.
+
+  Passing Gate F is not launch readiness.
+- **Order:** this reconciliation (M-1, Issue #145), then A-1 (a1–a4), then
+  A-2 (a5–a7 and the guard). Each is separately scoped and authorized.
+- **Deferred from both gates:** hosts and tags, the participant directory,
+  Academy-level participant suspension, cross-event reporting and summary
+  screens, extra event-list pages, OQ-6 completion display, CSV export and
+  roster pagination, the Academy profile, STAFF operations (OQ-16),
+  notifications (OQ-5), auto-completion (OQ-10) and walk-in registration.
+- **Known contradiction, unresolved:** Academy spec §10.4 has staff register
+  a walk-in before marking attendance, but §9.9.6 allows no admin bypass of
+  the participant's acknowledgement, and admin-add returns
+  `409 academy_participant_acknowledgement_required`. No bypass is proposed;
+  it needs a separate resolution (Issue #144).
 
 **Ordering rules:**
 - Terms/Privacy versions are enabled in production only after verification
