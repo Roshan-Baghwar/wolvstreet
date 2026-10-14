@@ -1,32 +1,13 @@
-# WOLVS
+# WOLVS (retired placeholder)
 
-This is the flagship social trading application within the WOLVSTREET ecosystem.
+**Retired.** This directory once described "WOLVS", a social trading network
+for traders (profiles, follower networks, verified trading performance, trade
+sharing and reputation). That product is **retired** in the canonical
+architecture: see [WOLVSTREET Architecture §11, Canonical implementation and
+retired architecture](../../docs/WOLVSTREET_ARCHITECTURE.md#11-canonical-implementation-and-retired-architecture),
+which lists "the WOLVS social trading network" as retired and not a design
+input.
 
-## Goal
-
-WOLVS is the social network for traders.
-
-It should support:
-
-- trader profiles
-- follower networks
-- strategy discovery
-- verified trading performance
-- trade sharing
-- comments and engagement
-- notifications and reputation
-
-## Current status
-
-This directory is intentionally scaffolded as the future home of the WOLVS product. It does not replace the current backend or website yet.
-
-## Architectural boundary
-
-WOLVS uses the same WOLVSTREET identity and platform infrastructure, but it should remain conceptually distinct from:
-
-- WOLVSTREET public website
-- WOLVS Academy
-- WOLVS Floor
-- WOLVS Desk
-
-The application should evolve on top of the shared backend instead of becoming its own disconnected project.
+The directory holds no code. It is not planned work and creates no
+implementation scope. The current products are defined in
+[Product Architecture v2](../../docs/WOLVSTREET_PRODUCT_ARCHITECTURE_v2.md).

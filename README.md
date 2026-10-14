@@ -55,8 +55,12 @@ npm run dev
 - `/` — the C3 opening and the five environments
 - `/academy`, `/lab`, `/floor`, `/mind`, `/desk` — one foundation page per environment
 - `/about`, `/access` — foundation pages
+- `/auth/sign-in`, `/auth/register`, `/auth/check-email`, `/auth/verify`, `/auth/forgot`, `/auth/reset` — the WOLVSTREET ID lifecycle
+- `/account`, `/account/password` — signed-in only
+- `/my-academy/register/:slug` — Academy event registration
+- `/admin/*` — the ADMIN-only console (Academy events, sessions and roster; identity suspend and restore)
 
-The frontend was reset in September 2026: the previous public pages, login and admin console were removed and are rebuilt on the C3 foundation in later tasks (see [frontend/README.md](frontend/README.md)). Pages do not require authentication. Direct links and refreshes work through Vite's SPA fallback. The backend root at port 8000 is an API status response, not the website. Port 5174 is strict: Vite reports a port conflict rather than silently moving the app.
+The frontend was reset in September 2026 and rebuilt on the C3 foundation (see [frontend/README.md](frontend/README.md)). The public pages need no sign-in; `/account`, `/account/password` and `/admin/*` do, and `/admin/*` is for the admin role only. Direct links and refreshes work through Vite's SPA fallback. The backend root at port 8000 is an API status response, not the website. Port 5174 is strict: Vite reports a port conflict rather than silently moving the app.
 
 ### First-time setup only
 
@@ -79,7 +83,7 @@ Inside `frontend/`:
 
 ```powershell
 npm run lint
-node --test tests/*.test.mjs
+node --test
 npm run build
 ```
 
