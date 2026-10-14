@@ -80,7 +80,7 @@ test('the admin guard: the four session states, then the role', async () => {
     assert.doesNotMatch(html, /ADMIN PAGE|Academy admin|aria-label="Admin"|\/api|academy\/admin|forbidden|403/, `${JSON.stringify(roles)}: names nothing`)
   }
   const admin = await renderAdmin({ status: 'authenticated', user: person(['admin']) })
-  assert.match(admin, /<nav class="ws-admin-nav" aria-label="Admin"><p class="ws-info">Academy admin<\/p><a aria-current="page" class="active" href="\/admin\/academy\/events"[^>]*>Events<\/a><\/nav><p>ADMIN PAGE<\/p>/)
+  assert.match(admin, /<nav class="ws-admin-nav" aria-label="Admin"><p class="ws-info">Academy admin<\/p><a aria-current="page" class="active" href="\/admin\/academy\/events"[^>]*>Events<\/a><a class="" href="\/admin\/identities"[^>]*>Identities<\/a><\/nav><p>ADMIN PAGE<\/p>/)
 })
 
 test('/account links the console only for the admin role, and names no role', async () => {

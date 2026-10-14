@@ -7,8 +7,8 @@ import { ANONYMOUS, AUTHENTICATED, UNAVAILABLE } from '../session/sessionModel'
 import { useSession } from '../session/useSession'
 import '../pages/admin/Admin.css'
 
-// /admin/* (Milestone B-1, Issue #106): the Academy admin console, inside the
-// application shell (AppLayout holds the session). The same four session
+// /admin/* (Milestone B-1, Issue #106; identities, G-3B Issue #142): the
+// admin console, inside the application shell (AppLayout holds the session). The same four session
 // states as RequireSession; signed in, only the exact `admin` role sees the
 // console. Anyone else gets one neutral state that names no endpoint, and
 // the console's pages, the only callers of the admin API, never render for
@@ -34,6 +34,7 @@ export default function AdminLayout() {
       <nav className="ws-admin-nav" aria-label="Admin">
         <p className="ws-info">Academy admin</p>
         <NavLink to="/admin/academy/events">Events</NavLink>
+        <NavLink to="/admin/identities">Identities</NavLink>
       </nav>
       <Outlet context={{ onAccessLost }} />
     </>
